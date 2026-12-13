@@ -56,7 +56,6 @@ public enum MacGameFixEmbed {
 
     /// The Recomp page's installers, for the Store's own Recomp button.
     @MainActor private static let recomp = NativeInstallersModel()
-    @MainActor private static var recompLoaded = false
 
     @MainActor private static var catalogLoaded = false
     @MainActor private static var started = false
@@ -91,14 +90,26 @@ public enum MacGameFixEmbed {
     @MainActor
     public static func view(for screen: Screen) -> AnyView {
         start()
+        // MacGameFix's own window carries a status line and a progress bar under
+        // its tabs, and every install, remove and scan writes one line there. Its
+        // pages are hosted one at a time here, so each one brings that line with
+        // it: without it a click that starts a minute of work looks like a click
+        // that did nothing.
+        let page: AnyView
         switch screen {
-        case .games: return AnyView(GamesView(model: model).padding(.top, 6))
-        case .improvements: return AnyView(EngineView(model: model).padding(.top, 6))
-        case .recomp: return AnyView(NativeBuildsView(model: model).padding(.top, 6))
-        case .gameFeel: return AnyView(ControllersView(model: model).padding(.top, 6))
-        case .report: return AnyView(ReportView(model: model).padding(.top, 6))
-        case .settings: return AnyView(SettingsView(model: model).padding(.top, 6))
+        case .games: page = AnyView(GamesView(model: model))
+        case .improvements: page = AnyView(EngineView(model: model))
+        case .recomp: page = AnyView(NativeBuildsView(model: model))
+        case .gameFeel: page = AnyView(ControllersView(model: model))
+        case .report: page = AnyView(ReportView(model: model))
+        case .settings: page = AnyView(SettingsView(model: model))
         }
+        return AnyView(
+            VStack(spacing: 0) {
+                page.padding(.top, 6)
+                MacGameFixStatus(model: model)
+            }
+        )
     }
 
     // MARK: - The Store
@@ -115,6 +126,9 @@ public enum MacGameFixEmbed {
         public let cannotInstall: String?
         public let instructions: String?
         public let folder: URL
+        /// True when the fix is switched on in NotProton's launch options, which
+        /// Steam writes over while it runs: changing it means quitting Steam.
+        public let usesRows: Bool
     }
 
     /// The fix MacGameFix carries for the game in this folder, if any.
@@ -132,7 +146,8 @@ public enum MacGameFixEmbed {
             needsAttention: [.half, .broken].contains(fresh.state),
             cannotInstall: fresh.blocker,
             instructions: fresh.game.instructionsText(in: model.resources),
-            folder: fresh.folder
+            folder: fresh.folder,
+            usesRows: model.usesRows(fresh)
         )
     }
 
@@ -152,9 +167,13 @@ public enum MacGameFixEmbed {
     @MainActor
     private static func act(install: Bool, folder: URL) async -> String {
         prepare()
-        guard let hit = await find(folder: folder) else {
+        guard var hit = await find(folder: folder) else {
             return "MacGameFix carries no fix for this game."
         }
+        // Looked at, then installed: which way the fix goes in (the game's folder,
+        // or NotProton's launch options) is what looking at it decides, and the
+        // window always installs from a list it has looked at.
+        hit = await model.probe(hit)
         // The window installs from its list, so the game goes in it first, as if
         // the player had found the same game in its folder.
         if !model.hits.contains(where: { $0.id == hit.id }) { model.hits.append(hit) }
@@ -182,12 +201,16 @@ public enum MacGameFixEmbed {
 
     // MARK: - Recomp
 
-    /// The table of ports, read once; the Recomp page reads its own copy.
-    @MainActor
-    private static func loadRecomps(extra: [URL]) {
-        guard !recompLoaded else { return }
-        recompLoaded = true
-        recomp.refresh(extra: extra)
+    /// The ports MacGameFix carries an installer for. Read here rather than through
+    /// the Recomp page's model, whose table arrives in its own task: a Store row
+    /// asks once and needs the answer now.
+    private static func ports() async -> [NativeInstallers.Port] {
+        await Task.detached { NativeInstallers.ports() }.value
+    }
+
+    /// The port for a Steam app, if MacGameFix carries one.
+    private static func port(for appID: Int) async -> NativeInstallers.Port? {
+        await ports().first { $0.steamApp == String(appID) }
     }
 
     /// A game with a build of its own: a port that recompiles it for Apple
@@ -203,8 +226,7 @@ public enum MacGameFixEmbed {
     @MainActor
     public static func storeRecomp(appID: Int, folder: URL?) async -> StoreRecomp? {
         prepare()
-        loadRecomps(extra: folder.map { [$0] } ?? [])
-        if let port = recomp.ports.first(where: { $0.steamApp == String(appID) }) {
+        if let port = await port(for: appID) {
             let state = await Task.detached { NativeInstallers.state(port) }.value
             switch state {
             case .installed(let version):
@@ -230,10 +252,7 @@ public enum MacGameFixEmbed {
     public static func installRecomp(appID: Int, folder: URL?) async -> String? {
         prepare()
         let extra = folder.map { [$0] } ?? []
-        loadRecomps(extra: extra)
-        guard let port = recomp.ports.first(where: { $0.steamApp == String(appID) }) else {
-            return nil
-        }
+        guard let port = await port(for: appID) else { return nil }
         recomp.install(port, extra: extra)
         var waited = 0.0
         while recomp.busy != nil && waited < 600 {
@@ -250,5 +269,46 @@ extension Game {
     func instructionsText(in dir: URL) -> String? {
         guard let name = instructions else { return nil }
         return try? String(contentsOf: dir.appendingPathComponent(name), encoding: .utf8)
+    }
+}
+
+/// The line MacGameFix's window shows under its tabs: what it is doing, how far
+/// along, and what it last did.
+struct MacGameFixStatus: View {
+    @ObservedObject var model: Model
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if model.busy {
+                if let progress = model.progress {
+                    ProgressView(value: progress).frame(width: 140)
+                } else {
+                    ProgressView().controlSize(.small)
+                }
+            } else {
+                Image(systemName: "info.circle")
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+            Text(model.status)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .truncationMode(.tail)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if !model.busy, !model.selected.isEmpty {
+                Button("Install \(model.selected.count)…") { model.apply(install: true) }
+                    .buttonStyle(.glass)
+                Button("Remove \(model.selected.count)…") { model.apply(install: false) }
+                    .buttonStyle(.glass)
+            }
+        }
+        .animation(.smooth(duration: 0.25), value: model.status)
+        .animation(.smooth(duration: 0.25), value: model.busy)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
     }
 }

@@ -406,14 +406,20 @@ own, and the fixes are the same ones his app installs:
 
 The Store's rows also carry what MacGameFix knows about a game: a **Fix** button beside any
 supported title, and **Recomp** beside one with a build of its own, so a game can be fixed from
-where you found it. `./build.sh` gathers MacGameFix's catalog, its installers and their payloads
+where you found it. The same card sits on **Steam's own store page for the game**, in the client,
+under the purchase box: the symptom in MacGameFix's words, the button, and one line saying where
+the fix goes and whether it is in place, so a game can be fixed without leaving Steam. A fix that
+is switched on in NotProton's launch options needs Steam closed to change, since Steam writes
+those options over while it runs: the card says so, Steam quits for a moment, the fix is put in
+place, and Steam starts again on the same page. `./build.sh` gathers MacGameFix's catalog, its installers and their payloads
 and puts them in `macSteam.app` (`macgamefix/app/make-resources.sh`), so nothing else has to be
 installed for them to work. Its app does not update itself here: its fixes and modules update
 from their own catalogs, and a newer MacGameFix arrives with the next macSteam.
 
-macSteam activates CrossOver without a CodeWeavers licence, and the Install button says so before
-anything is downloaded: we do not condone piracy, and buying CrossOver at
-[codeweavers.com/store](https://www.codeweavers.com/store) is what keeps it coming.
+macSteam activates CrossOver without a CodeWeavers licence, and says so before anything is
+downloaded: `Install CrossOver` in macSteam, and again in NotProton's Status page when CrossOver is
+already there, ask first and put the store in front of you. We do not condone piracy, and buying
+CrossOver at [codeweavers.com/store](https://www.codeweavers.com/store) is what keeps it coming.
 
 ## Contributing
 

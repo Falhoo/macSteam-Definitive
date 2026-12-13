@@ -80,6 +80,27 @@ enum SteamRestarter {
         _ = await waitForStart(seconds: 120)
     }
 
+    /// Quits Steam, does `work`, and starts Steam again: a fix that is switched on
+    /// in the game's launch options cannot be changed while Steam runs, since
+    /// Steam writes those options over on its way out and in.
+    static func withSteamClosed(_ work: @escaping @Sendable () async -> Void) async {
+        guard begin() else { return }
+        defer { end() }
+
+        // Let the store page's reply reach it before the page goes away.
+        try? await Task.sleep(for: .milliseconds(600))
+        _ = Subprocess.run("/usr/bin/open", ["steam://exit"])
+        let exited = await waitForExit(seconds: 20)
+        note("fix: Steam quit \(exited ? "by itself" : "by force")")
+        if !exited {
+            Subprocess.killSteam()
+            _ = await waitForExit(seconds: 10)
+        }
+        await work()
+        _ = Subprocess.run("/usr/bin/open", [Paths.steamApp.path])
+        _ = await waitForStart(seconds: 120)
+    }
+
     /// Appends one line to macSteam's log, so a restart can be followed.
     private static func note(_ text: String) {
         let formatter = DateFormatter()

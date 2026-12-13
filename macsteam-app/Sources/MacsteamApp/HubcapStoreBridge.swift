@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Darwin
+import MacGameFixKit
 import OnlineFixApp
 
 /// CDP's runtime binding carries only app IDs and results. Hubcap credentials stay native.
@@ -333,6 +334,10 @@ private final class HubcapStorePage {
     private func handle(_ request: Request, context: Int) async {
         var response: [String: Any]
         var restartMode: String?
+        // A fix that lives in NotProton's launch options is changed with Steam
+        // out of the way; the reply goes first, so the card says what is about to
+        // happen before the page goes with Steam.
+        var mgfAfter: (@Sendable () async -> Void)?
         do {
             // Revalidate the live top frame, including AppID, before any mutation.
             let location = try await call("Runtime.evaluate", ["expression": "location.href", "contextId": context])
@@ -356,6 +361,13 @@ private final class HubcapStorePage {
             case "fix-manifest", "fix-install", "fix-undo", "fix-open":
                 guard let fixID = request.fixID, !fixID.isEmpty else { return }
                 response = await fixes.perform(request.action, appID: request.appID, fixID: fixID)
+            case "mgf", "mgf-install", "mgf-remove", "mgf-recomp":
+                (response, mgfAfter) = await Self.macGameFix(request.action, appID: request.appID)
+            case "mgf-open":
+                // The Store page is Steam's; the work is macSteam's, where a game
+                // can be read about properly. Bring the app up, and answer anyway.
+                NSWorkspace.shared.open(Bundle.main.bundleURL)
+                response = ["opened": true]
             case "onlinefix-uninstall":
                 response = try Self.encode(OnlineFixEmbed.storeUninstall(appID: request.appID))
                 // The game left My Games, so its AppID 480 routing has to leave
@@ -515,6 +527,9 @@ private final class HubcapStorePage {
         let arguments = String(decoding: data, as: UTF8.self)
         _ = try? await call("Runtime.evaluate", ["contextId": context,
             "expression": "window.__macsteamHubcap?.reply(...\(arguments))"])
+        if let mgfAfter {
+            Task { await mgfAfter() }
+        }
         if let restartMode {
             let appID = request.appID
             Task.detached(priority: .userInitiated) {
@@ -525,6 +540,70 @@ private final class HubcapStorePage {
                 }
             }
         }
+    }
+
+    /// What MacGameFix carries for a game, and the three things a Store page can
+    /// ask of it: install its fix, take it out, or open its recomp's installer.
+    /// The work is MacGameFix's own, the same calls macSteam's Game Fixes page
+    /// makes; a game with neither gets `present: false` and no card.
+    @MainActor
+    static func macGameFix(_ action: String, appID: Int) async
+        -> (reply: [String: Any], after: (@Sendable () async -> Void)?) {
+        let folder = SteamLibrary.installDir(appID: appID)
+        var reply: [String: Any] = ["present": false]
+        var after: (@Sendable () async -> Void)?
+        switch action {
+        case "mgf-install", "mgf-remove":
+            guard let folder else {
+                reply["message"] = "Steam has no folder for this game yet: install it first."
+                return (reply, nil)
+            }
+            if let fix = await MacGameFixEmbed.storeFix(folder: folder),
+               fix.usesRows, HubcapStoreBridge.steamIsRunning() {
+                // Switched on in the launch options: Steam has to be out of the way
+                // or the installer refuses, and Steam could not write its own
+                // options back over the change.
+                reply["message"] = "Quitting Steam to change this fix. Steam starts again with it in place.\n"
+                    + "Its place is NotProton's launch options, which Steam writes over while it runs."
+                reply["restarting"] = true
+                after = {
+                    await SteamRestarter.withSteamClosed {
+                        if action == "mgf-install" {
+                            _ = await MacGameFixEmbed.installFix(folder: folder)
+                        } else {
+                            _ = await MacGameFixEmbed.removeFix(folder: folder)
+                        }
+                    }
+                }
+            } else {
+                reply["message"] = action == "mgf-install"
+                    ? await MacGameFixEmbed.installFix(folder: folder)
+                    : await MacGameFixEmbed.removeFix(folder: folder)
+            }
+        case "mgf-recomp":
+            let said = await MacGameFixEmbed.installRecomp(appID: appID, folder: folder)
+            reply["message"] = said ?? "MacGameFix carries no build of its own for this game."
+        default:
+            break
+        }
+        if let folder, let fix = await MacGameFixEmbed.storeFix(folder: folder) {
+            reply["present"] = true
+            reply["title"] = fix.title
+            reply["symptom"] = fix.symptom
+            reply["why"] = fix.why
+            reply["state"] = fix.state
+            reply["installed"] = fix.installed
+            reply["blocked"] = fix.cannotInstall ?? ""
+            reply["instructions"] = fix.instructions ?? ""
+            reply["usesRows"] = fix.usesRows
+        }
+        if let recomp = await MacGameFixEmbed.storeRecomp(appID: appID, folder: folder) {
+            reply["recomp"] = ["title": recomp.title,
+                               "summary": recomp.summary,
+                               "installed": recomp.installed,
+                               "version": recomp.version ?? ""]
+        }
+        return (reply, after)
     }
 
     private static func encode<T: Encodable>(_ value: T) throws -> [String: Any] {
@@ -574,6 +653,8 @@ private final class HubcapStorePage {
                                            "onlinefix-status", "onlinefix-install",
                                            "onlinefix-test", "onlinefix-test-cancel",
                                            "onlinefix-uninstall", "onlinefix-keep-id",
-                                           "onlinefix-spacewar"]
+                                           "onlinefix-spacewar",
+                                           "mgf", "mgf-install", "mgf-remove", "mgf-recomp",
+                                           "mgf-open"]
     }
 }

@@ -34,6 +34,11 @@
     let onlineProbe = null;
     let onlineProbeFor = 0;
     let onlineProbeBusy = false;
+    // MacGameFix: Mathias Kowoll's fix for this game, and the recomp build for the
+    // titles that carry one. Both are installed by the macSteam app's copy of it,
+    // so the buttons here are the same ones its own Game Fixes page has.
+    let mgfRoot = null, mgfStatusLine = null, mgfNote = null, mgfBusy = false, mgfLoading = false;
+    let mgfSignature = '';
     let onlineWindows = false;
     let onlineNativeTool = '';
     let onlineNativePoll = 0;
@@ -1316,6 +1321,194 @@
     // A game added while Steam runs only gets its achievement list the next time
     // the client starts, so the card offers to do that here and open the game's
     // library page once Steam is back.
+    // MacGameFix: a card of its own, only for the games it carries something for.
+    function removeMacGameFix() {
+        mgfRoot?.remove();
+        mgfRoot = null;
+        mgfStatusLine = null;
+        mgfNote = null;
+        mgfSignature = '';
+    }
+    function renderMacGameFix(result) {
+        if (!root?.isConnected) return;
+        const fix = result && result.present ? result : null;
+        const recomp = result && result.recomp ? result.recomp : null;
+        if (!fix && !recomp) {
+            removeMacGameFix();
+            return;
+        }
+        const signature = JSON.stringify({
+            fix: fix ? [fix.title, fix.state, !!fix.installed, fix.blocked || ''] : null,
+            recomp: recomp ? [recomp.title, !!recomp.installed, recomp.version || ''] : null,
+        });
+        // The same card, still saying the same thing: keep it (and its buttons)
+        // rather than rebuilding under the pointer.
+        if (mgfRoot?.isConnected && signature === mgfSignature) {
+            if (mgfNote && result.message) mgfNote.textContent = result.message;
+            return;
+        }
+        removeMacGameFix();
+        mgfSignature = signature;
+        mgfRoot = document.createElement('div');
+        mgfRoot.id = 'macsteam-macgamefix';
+        mgfRoot.className = 'game_area_purchase_game';
+        const title = document.createElement('h2');
+        title.className = 'title';
+        title.textContent = 'Fix it with MacGameFix';
+        const badge = document.createElement('span');
+        badge.textContent = 'MacGameFix';
+        badge.style.cssText = 'display:inline-block;margin-left:6px;padding:2px 8px;border:1px solid rgba(198,212,223,.28);border-radius:999px;color:#c6d4df;font-size:.72em;line-height:1.4;vertical-align:2px';
+        title.appendChild(badge);
+        mgfRoot.appendChild(title);
+
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0';
+        const info = document.createElement('div');
+        const name = document.createElement('div');
+        name.textContent = (fix ? fix.title : recomp.title);
+        name.style.cssText = 'color:#fff;font-size:14px';
+        info.appendChild(name);
+        // What the fix is for, in the installer's own words: the symptom is the
+        // part a player recognises, not the fix's name.
+        if (fix && fix.symptom) {
+            const symptom = document.createElement('div');
+            symptom.textContent = fix.symptom;
+            symptom.style.cssText = 'color:#acb2b8;font-size:12px;margin-top:2px;max-width:520px';
+            info.appendChild(symptom);
+        }
+        if (recomp && recomp.summary && !fix) {
+            const summary = document.createElement('div');
+            summary.textContent = recomp.summary;
+            summary.style.cssText = 'color:#acb2b8;font-size:12px;margin-top:2px;max-width:520px';
+            info.appendChild(summary);
+        }
+        const actions = document.createElement('div');
+        actions.style.cssText = 'white-space:nowrap';
+        if (fix) {
+            const label = fix.installed ? 'Remove fix' : 'Install fix';
+            const button = actionButton(label, () => mgfRun(fix.installed ? 'mgf-remove' : 'mgf-install'));
+            button.className = fix.installed ? 'btn_grey_steamui btn_small' : 'btn_green_steamui btn_medium';
+            if (fix.blocked) {
+                button.disabled = true;
+                button.title = fix.blocked;
+            } else {
+                button.title = (fix.installed
+                    ? 'Take the fix out and put the game\'s own files back.'
+                    : 'Puts the fix in place. Nothing in CrossOver changes.')
+                    + (fix.usesRows
+                        ? '\n\nIt is switched on in NotProton\'s launch options, which Steam writes over '
+                          + 'while it runs: Steam quits for a moment and starts again with the fix in place.'
+                        : '');
+            }
+            actions.appendChild(button);
+        }
+        if (recomp) {
+            const button = actionButton(recomp.installed ? 'Recomp again' : 'Recomp', () => mgfRun('mgf-recomp'));
+            button.className = 'btn_grey_steamui btn_small';
+            button.title = recomp.summary + '\n\nOpens its installer, which builds the game from the copy you own.';
+            actions.appendChild(button);
+        }
+        const open = actionButton('Open macSteam', () => { void request('mgf-open'); });
+        open.className = 'btn_grey_steamui btn_small';
+        open.title = 'Show this game in macSteam\'s Game Fixes page.';
+        actions.appendChild(open);
+        row.append(info, actions);
+        mgfRoot.appendChild(row);
+
+        // How the fix stands, in the same words the app's page uses.
+        mgfStatusLine = document.createElement('div');
+        mgfStatusLine.setAttribute('role', 'status');
+        mgfStatusLine.setAttribute('aria-live', 'polite');
+        mgfStatusLine.style.cssText = 'font-size:12px;margin-top:6px;max-width:560px;line-height:1.45';
+        if (fix) {
+            mgfStatusLine.style.color = fix.blocked ? '#e8a54b'
+                : fix.installed ? '#a4d007' : '#acb2b8';
+            // MacGameFix's own word for the state ("Installed", "Not installed",
+            // "An older build of the fix is in place..."), then where it goes.
+            mgfStatusLine.textContent = fix.blocked
+                ? fix.blocked
+                : (fix.state || (fix.installed ? 'Installed' : 'Not installed'))
+                    + (fix.usesRows
+                        ? ' — its place is NotProton\'s launch options, so changing it needs Steam closed for a moment.'
+                        : ' — beside the game, in its own folder.');
+        } else if (recomp) {
+            mgfStatusLine.style.color = recomp.installed ? '#a4d007' : '#acb2b8';
+            mgfStatusLine.textContent = recomp.installed
+                ? 'Built on this Mac' + (recomp.version ? ' (' + recomp.version + ')' : '') + '.'
+                : 'Not built yet' + (recomp.version ? '; installer ' + recomp.version : '') + '.';
+        }
+        mgfRoot.appendChild(mgfStatusLine);
+        mgfNote = document.createElement('div');
+        mgfNote.style.cssText = 'font-size:12px;color:#a4d007;margin-top:6px;max-width:560px;line-height:1.45';
+        mgfNote.hidden = !(result && result.message);
+        if (result && result.message) mgfNote.textContent = result.message;
+        mgfRoot.appendChild(mgfNote);
+        // The installer's own instructions, when the fix has some.
+        if (fix && fix.instructions) {
+            const more = document.createElement('details');
+            more.style.cssText = 'font-size:12px;color:#acb2b8;margin-top:6px;max-width:560px;line-height:1.45';
+            const summary = document.createElement('summary');
+            summary.textContent = 'Special instructions';
+            summary.style.cssText = 'cursor:pointer;color:#66c0f4';
+            const body = document.createElement('div');
+            body.textContent = fix.instructions;
+            body.style.cssText = 'white-space:pre-wrap;margin-top:4px';
+            more.append(summary, body);
+            mgfRoot.appendChild(more);
+        }
+        (onlineRoot?.isConnected ? onlineRoot : (fixesRoot?.isConnected ? fixesRoot : root)).after(mgfRoot);
+    }
+    async function loadMacGameFix() {
+        if (mgfBusy || mgfLoading) return;
+        mgfLoading = true;
+        const requestedApp = appID;
+        const result = await request('mgf');
+        mgfLoading = false;
+        if (requestedApp !== appID) return;
+        if (result.error) {
+            removeMacGameFix();
+            return;
+        }
+        renderMacGameFix(result);
+    }
+    async function mgfRun(action) {
+        if (mgfBusy) return;
+        mgfBusy = true;
+        if (mgfStatusLine) {
+            mgfStatusLine.hidden = false;
+            mgfStatusLine.style.color = '#acb2b8';
+            mgfStatusLine.textContent = action === 'mgf-recomp'
+                ? 'Getting its installer…'
+                : action === 'mgf-remove' ? 'Taking the fix out…' : 'Installing the fix…';
+        }
+        const requestedApp = appID;
+        const result = await request(action);
+        mgfBusy = false;
+        if (requestedApp !== appID) return;
+        if (result.error) {
+            if (mgfStatusLine) {
+                mgfStatusLine.style.color = '#e8a54b';
+                mgfStatusLine.textContent = 'MacGameFix could not do it: ' + result.error;
+            }
+            return;
+        }
+        if (result.restarting) {
+            // Steam is about to quit and come back with the fix in place; this page
+            // goes with it, so say what is happening and stop.
+            if (mgfStatusLine) {
+                mgfStatusLine.style.color = '#acb2b8';
+                mgfStatusLine.textContent = result.message || 'Quitting Steam to change this fix…';
+            }
+            if (mgfNote) {
+                mgfNote.hidden = false;
+                mgfNote.textContent = 'Steam restarts on its own; this page comes back with the fix.';
+            }
+            return;
+        }
+        // Answer with the whole state again: the buttons change with it.
+        mgfSignature = '';
+        renderMacGameFix(result);
+    }
     async function restartSteam(label, action = 'restart') {
         if (restarting) return;
         restarting = true;
@@ -1457,6 +1650,9 @@
             addedNow = false;
             removeFixes();
             removeOnlineFix();
+            removeMacGameFix();
+            mgfBusy = false;
+            mgfLoading = false;
             luaOnlineFix = null;
             onlineFixInstalled = false;
             fixBusy = false;
@@ -1573,6 +1769,7 @@
         if (!busy) void refresh();
         void loadFixes();
         void loadOnlineFix();
+        void loadMacGameFix();
     }
     new MutationObserver(mount).observe(document, { childList: true, subtree: true });
     window.addEventListener('popstate', mount);

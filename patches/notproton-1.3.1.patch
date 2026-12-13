@@ -575,7 +575,7 @@ index 5d5c67b..f7c9e28 100644
  }
  
 diff --git a/app/Sources/NotProtonApp/SystemStatus.swift b/app/Sources/NotProtonApp/SystemStatus.swift
-index 1dba592..9ef6d49 100644
+index 1dba592..e31b768 100644
 --- a/app/Sources/NotProtonApp/SystemStatus.swift
 +++ b/app/Sources/NotProtonApp/SystemStatus.swift
 @@ -9,7 +9,11 @@ enum AppVersion {
@@ -639,7 +639,7 @@ index 1dba592..9ef6d49 100644
      func requestCompatibilityTool(
          from chosen: CrossOverInstall? = nil, replacingExisting: Bool = false
      ) async {
-@@ -286,6 +324,36 @@ final class SystemStatus {
+@@ -286,6 +324,60 @@ final class SystemStatus {
          await refresh()
      }
  
@@ -649,14 +649,38 @@ index 1dba592..9ef6d49 100644
 +    func installCrossOver() async {
 +        guard isIdle else { return }
 +
++        // Nothing is downloaded until this says what it is and what it costs:
++        // macSteam activates CrossOver without a CodeWeavers licence, and a
++        // licence bought at their store is what keeps CrossOver coming. The
++        // button that says so is not a formality, so it comes before the
++        // download in both cases: a fresh install and a replacement.
 +        let target = CrossOverInstaller.target
-+        if FileManager.default.fileExists(atPath: target.path(percentEncoded: false)) {
-+            let alert = NSAlert()
-+            alert.messageText = String(localized: "CrossOver is already in /Applications.")
-+            alert.informativeText = String(localized: "Install CrossOver \(CrossOverInstaller.defaultVersion) over it? The copy in /Applications is replaced.")
-+            alert.addButton(withTitle: String(localized: "Install"))
-+            alert.addButton(withTitle: String(localized: "Cancel"))
-+            guard alert.runModal() == .alertFirstButtonReturn else { return }
++        let present = FileManager.default.fileExists(atPath: target.path(percentEncoded: false))
++        let alert = NSAlert()
++        alert.alertStyle = .informational
++        alert.messageText = present
++            ? String(localized: "Install CrossOver \(CrossOverInstaller.defaultVersion) again?")
++            : String(localized: "Install CrossOver?")
++        alert.informativeText = [
++            present
++                ? String(localized: "The copy in /Applications is replaced. The download is close to a gigabyte, from CodeWeavers.")
++                : String(localized: "The download is close to a gigabyte, from CodeWeavers, and macOS asks for your administrator password."),
++            String(localized: "macSteam activates CrossOver without a licence so that games Steam no longer runs work out of the box. We do not condone piracy: if you can, buy CrossOver from CodeWeavers. It is the one company shipping this, and buying it is what keeps CrossOver coming."),
++            String(localized: "Buy it at https://www.codeweavers.com/store"),
++        ].joined(separator: "\n\n")
++        alert.addButton(withTitle: present
++            ? String(localized: "Install Again…")
++            : String(localized: "Download CrossOver…"))
++        alert.addButton(withTitle: String(localized: "Buy CrossOver…"))
++        alert.addButton(withTitle: String(localized: "Cancel"))
++        switch alert.runModal() {
++        case .alertFirstButtonReturn:
++            break
++        case .alertSecondButtonReturn:
++            NSWorkspace.shared.open(URL(string: "https://www.codeweavers.com/store")!)
++            return
++        default:
++            return
 +        }
 +
 +        await perform(from: String(localized: "Installing CrossOver…")) { progress in
@@ -1134,7 +1158,7 @@ index d924a8c..6699fee 100644
      }
  }
 diff --git a/app/Sources/NotProtonApp/Views/StatusView.swift b/app/Sources/NotProtonApp/Views/StatusView.swift
-index 672954f..e28b55f 100644
+index 672954f..35a5201 100644
 --- a/app/Sources/NotProtonApp/Views/StatusView.swift
 +++ b/app/Sources/NotProtonApp/Views/StatusView.swift
 @@ -1,29 +1,22 @@
@@ -1319,7 +1343,7 @@ index 672954f..e28b55f 100644
          .confirmationDialog(
              String(localized: "Block Steam client updates?"),
              isPresented: asking(.blockUpdates),
-@@ -282,55 +276,48 @@ struct StatusView: View {
+@@ -282,55 +276,40 @@ struct StatusView: View {
          }
      }
  
@@ -1387,7 +1411,7 @@ index 672954f..e28b55f 100644
 +                            help: String(localized: "Use a copy of Steam from another folder or drive."),
 +                            isEnabled: status.isIdle
 +                        ) { Task { await status.chooseSteam() } }
-+                    )
+                     )
 +                    steamRow(snapshot.steam, payload: snapshot.payload)
 +                    if snapshot.steamRunning {
 +                        StatusRow(
@@ -1398,20 +1422,12 @@ index 672954f..e28b55f 100644
 +                        .transition(.opacity)
 +                    }
 +                    updateBlockRow(snapshot.updateBlocked)
-+                    StatusRow(
-+                        title: String(localized: "Controller permission"),
-+                        value: String(localized: "Clear Steam's controller permission so macOS asks for it again."),
-+                        action: StatusAction(
-+                            label: String(localized: "Reset"),
-+                            isEnabled: status.isIdle
-+                        ) { Task { await status.resetControllerPermission() } }
-                     )
                  }
 -                updateBlockRow(snapshot.updateBlocked)
                  StatusRow(
                      title: String(localized: "Enable support for Rumble/Haptics when using Steam Input"),
                      toggle: rumble
-@@ -345,28 +332,73 @@ struct StatusView: View {
+@@ -345,28 +324,73 @@ struct StatusView: View {
                  )
              }
  
@@ -1497,7 +1513,7 @@ index 672954f..e28b55f 100644
              StatusRow(
                  title: String(localized: "Repair Steam"),
                  value: String(localized: "Restore Steam to its original state."),
-@@ -376,6 +408,7 @@ struct StatusView: View {
+@@ -376,6 +400,7 @@ struct StatusView: View {
                      isEnabled: status.isIdle
                  ) { status.pendingConfirmation = .replaceSteam }
              )
@@ -1505,7 +1521,7 @@ index 672954f..e28b55f 100644
              StatusRow(
                  title: String(localized: "Remove Everything"),
                  value: String(localized: "Remove NotProton and restore Steam to its original state."),
-@@ -548,6 +581,7 @@ struct StatusView: View {
+@@ -548,6 +573,7 @@ struct StatusView: View {
          }
          let tools = SupportedRunners.tools(for: snapshot.installedRunners)
          ForEach(rows) { row in
@@ -1513,7 +1529,7 @@ index 672954f..e28b55f 100644
              StatusRow(
                  title: row.title,
                  value: crossOverValue(row),
-@@ -558,15 +592,16 @@ struct StatusView: View {
+@@ -558,15 +584,16 @@ struct StatusView: View {
                  menu: crossOverMenu(row)
              )
              .background {
@@ -1532,7 +1548,7 @@ index 672954f..e28b55f 100644
              StatusRow(
                  title: String(localized: "Compatibility Tool"),
                  value: String(localized: "Patched components are missing."),
-@@ -727,11 +762,11 @@ struct StatusView: View {
+@@ -727,11 +754,11 @@ struct StatusView: View {
      @ViewBuilder
      private func componentsSection(_ payload: PayloadState) -> some View {
          if let problem = payload.manifestProblem {
@@ -1546,7 +1562,7 @@ index 672954f..e28b55f 100644
                  StatusRow(
                      title: String(localized: "Components"), value: String(localized: "Ready."), tone: .ok,
                      trailing: status.bridgeCopyBytes > 0
-@@ -739,25 +774,28 @@ struct StatusView: View {
+@@ -739,25 +766,28 @@ struct StatusView: View {
                  )
              }
          } else if payload.isEmpty {
