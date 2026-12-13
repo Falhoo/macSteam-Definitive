@@ -74,6 +74,8 @@ final class InstallModel: ObservableObject {
         }
 
         canInstall = bundledDylib != nil && status != .steamMissing
+        // The sidebar's other tabs follow this.
+        InstallGate.shared.refresh()
     }
 
     private func summarize(status: SteamInstaller.Status, blockOn: Bool)

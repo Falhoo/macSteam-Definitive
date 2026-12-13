@@ -423,6 +423,13 @@ and puts them in `macSteam.app` (`macgamefix/app/make-resources.sh`), so nothing
 installed for them to work. Its app does not update itself here: its fixes and modules update
 from their own catalogs, and a newer MacGameFix arrives with the next macSteam.
 
+Until the dylibs are in Steam there is nothing for the tabs to work on, so the sidebar shows
+only macSteam's own pages and the app opens on Install: Library, OnlineFix, NotProton and
+MacGameFix appear once `Install` has run, and go away again if you uninstall. CrossOver is
+checked first, because NotProton will not install without it — the Install button asks before
+it downloads anything, and activates CrossOver in the same pass, with a warning that a
+CodeWeavers licence is what actually buys it.
+
 macSteam activates CrossOver without a CodeWeavers licence, and says so before anything is
 downloaded: `Install CrossOver` in macSteam, and again in NotProton's Status page when CrossOver is
 already there, ask first and put the store in front of you. We do not condone piracy, and buying

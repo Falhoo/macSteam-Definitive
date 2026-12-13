@@ -123,6 +123,33 @@ enum AppAppearance: String, CaseIterable, Identifiable {
     var nsAppearance: NSAppearance? { NSAppearance(named: self == .dark ? .darkAqua : .aqua) }
 }
 
+// MARK: - Installed?
+
+/// Whether the dylibs are in Steam. Until they are, the Library, OnlineFix, NotProton
+/// and MacGameFix tabs have nothing to work on — an empty Store and a game list of
+/// nothing — so they stay out of the sidebar and the app opens on Install.
+@MainActor
+final class InstallGate: ObservableObject {
+    static let shared = InstallGate()
+
+    @Published private(set) var installed = InstallGate.read()
+
+    /// A deployed dylib is what every other page needs. `.outdated` is still a dylib
+    /// at work (Install says there is a newer one); `.needsOnlineFix` is not, since
+    /// this build ships OnlineFix as its own dylib and Steam is not loading it yet.
+    private static func read() -> Bool {
+        switch SteamInstaller.status() {
+        case .installed, .outdated: return true
+        case .needsOnlineFix, .notInstalled, .foreign, .steamMissing: return false
+        }
+    }
+
+    func refresh() {
+        let now = InstallGate.read()
+        if now != installed { installed = now }
+    }
+}
+
 // MARK: - Shell
 
 @MainActor
@@ -132,7 +159,17 @@ final class ShellModel: ObservableObject {
 
     init(pages: PageControllers) {
         self.pages = pages
+        // Nothing installed yet: Install is the only page with something to do.
+        if !InstallGate.shared.installed { selection = .install }
         pages.willShow(selection, leaving: nil)
+    }
+
+    /// Called when the dylibs go in or come out: leaves a page the sidebar no longer
+    /// shows rather than standing on it.
+    func installStateChanged() {
+        guard !InstallGate.shared.installed else { return }
+        guard !SidebarSection.macSteam.pages.contains(selection) else { return }
+        select(.install)
     }
 
     func select(_ page: Page) {
@@ -144,12 +181,13 @@ final class ShellModel: ObservableObject {
 
 struct GlassShell: View {
     @ObservedObject var model: ShellModel
+    @StateObject private var gate = InstallGate.shared
     @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .dark
 
     var body: some View {
         // Visibility is pinned to .all so the sidebar can never be collapsed.
         NavigationSplitView(columnVisibility: .constant(.all)) {
-            Sidebar(selection: selection)
+            Sidebar(selection: selection, installed: gate.installed)
                 // Inside an AppKit window the split view ignores the ideal width, so pin it.
                 .frame(minWidth: 220, idealWidth: 236, maxWidth: 290)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 236, max: 290)
@@ -173,6 +211,12 @@ struct GlassShell: View {
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         }
         .preferredColorScheme(appearance.colorScheme)
+        // Installing is done by Steam's own files changing under us, so look again
+        // when the player comes back to the app rather than on a timer.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            gate.refresh()
+        }
+        .onChange(of: gate.installed) { _, _ in model.installStateChanged() }
     }
 
     @ViewBuilder
