@@ -13,7 +13,9 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var hideWhatsNew = false
     @Published private(set) var hideCloudErrors = false
     @Published private(set) var autoCheckForUpdates = false
+    @Published private(set) var autoDownloadUpdates = false
     @Published private(set) var canCheckForUpdates = false
+    @Published private(set) var updateState = UpdaterManager.State.idle
     @Published private(set) var accountText = "Not signed in"
     @Published private(set) var isSignedIn = false
     @Published private(set) var isAuthBusy = false
@@ -30,6 +32,10 @@ final class SettingsModel: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] can in self?.canCheckForUpdates = can }
             .store(in: &subscriptions)
+        UpdaterManager.shared.$state
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] state in self?.updateState = state }
+            .store(in: &subscriptions)
         reload()
     }
 
@@ -39,6 +45,7 @@ final class SettingsModel: ObservableObject {
         hideWhatsNew = store.config.hideWhatsNew
         hideCloudErrors = store.config.hideCloudErrors
         autoCheckForUpdates = UpdaterManager.shared.automaticallyChecksForUpdates
+        autoDownloadUpdates = UpdaterManager.shared.automaticallyDownloadsUpdates
         refreshLuaToolsAuth()
     }
 
@@ -95,8 +102,45 @@ final class SettingsModel: ObservableObject {
         autoCheckForUpdates = UpdaterManager.shared.automaticallyChecksForUpdates
     }
 
+    func setAutoDownloadUpdates(_ on: Bool) {
+        UpdaterManager.shared.automaticallyDownloadsUpdates = on
+        autoDownloadUpdates = UpdaterManager.shared.automaticallyDownloadsUpdates
+    }
+
     func checkForUpdates() {
         UpdaterManager.shared.checkForUpdates()
+    }
+
+    /// The Updates section's row: what the corner badge is showing, in words.
+    var updaterTitle: String {
+        switch updateState {
+        case .idle: "Check for Updates"
+        case .checking: "Looking for updates…"
+        case .upToDate: "macSteam is up to date"
+        case .available(let version): "Update \(version) available"
+        case .downloading(let version): "Downloading \(version)…"
+        case .ready(let version): "Update \(version) ready"
+        case .failed: "Update check failed"
+        }
+    }
+
+    var updaterDetail: String {
+        switch updateState {
+        case .idle: "The badge in the corner of the window checks in the background."
+        case .checking: "Asking GitHub for the latest release."
+        case .upToDate: "There is no newer macSteam than this build."
+        case .available: "Fetching it now; it installs when you quit macSteam."
+        case .downloading: "Downloading in the background. The app keeps working."
+        case .ready: "Quit macSteam and the update is installed, then it reopens."
+        case .failed(let why): why
+        }
+    }
+
+    var updaterButton: String {
+        switch updateState {
+        case .available, .downloading, .ready: "Restart to Update…"
+        default: "Check for Updates…"
+        }
     }
 
     private func persisting(_ work: () throws -> Void) {
@@ -183,10 +227,19 @@ struct SettingsPage: View {
                         .labelsHidden()
                 }
                 RowDivider()
-                GlassRow(title: "Check for Updates") {
-                    Button("Check for Updates…") { model.checkForUpdates() }
+                GlassRow(title: "Download and install updates automatically",
+                         subtitle: "A new version is fetched in the background and installed when "
+                             + "you quit macSteam. The badge in the window's corner says where it is.") {
+                    Toggle("Download and install updates automatically",
+                           isOn: Binding(get: { model.autoDownloadUpdates },
+                                         set: { model.setAutoDownloadUpdates($0) }))
+                        .labelsHidden()
+                }
+                RowDivider()
+                GlassRow(title: model.updaterTitle, subtitle: model.updaterDetail) {
+                    Button(model.updaterButton) { model.checkForUpdates() }
                         .buttonStyle(.glass)
-                        .disabled(!model.canCheckForUpdates)
+                        .disabled(!model.canCheckForUpdates && model.updaterButton != "Restart to Update…")
                 }
             }
         }

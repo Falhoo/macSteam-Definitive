@@ -423,6 +423,15 @@ and puts them in `macSteam.app` (`macgamefix/app/make-resources.sh`), so nothing
 installed for them to work. Its app does not update itself here: its fixes and modules update
 from their own catalogs, and a newer MacGameFix arrives with the next macSteam.
 
+macSteam updates itself. It carries Sparkle with the feed named by `SUFeedURL` and the
+EdDSA key that signs every release, so a new build arrives without anyone downloading a disk
+image: the badge in the window's corner says what it is doing — looking, a version found,
+downloading it, ready to restart — and a click takes you to Sparkle's own window. Checks run at
+launch and every three hours, an update downloads on its own, and it installs when you quit
+macSteam. `scripts/appcast-add.sh` signs each release into `appcast.xml`; that file being pushed
+is what makes the update visible. Settings › Updates has the switches (check automatically,
+download and install automatically) and what the badge is showing.
+
 Until the dylibs are in Steam there is nothing for the tabs to work on, so the sidebar shows
 only macSteam's own pages and the app opens on Install: Library, OnlineFix, NotProton and
 MacGameFix appear once `Install` has run, and go away again if you uninstall. CrossOver is

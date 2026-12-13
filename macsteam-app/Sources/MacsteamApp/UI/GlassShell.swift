@@ -209,6 +209,14 @@ struct GlassShell: View {
             .navigationTitle(page.title)
             .background { FrostedBackground() }
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+            // The corner of the window: whether a newer macSteam is out, and how far
+            // it has got. Sparkle does the work, this is where you can see it.
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    UpdateBadge()
+                        .padding(.trailing, 2)
+                }
+            }
         }
         .preferredColorScheme(appearance.colorScheme)
         // Installing is done by Steam's own files changing under us, so look again
