@@ -5,6 +5,39 @@
     <description>Combined macSteam + NotProton releases. Add each one with scripts/appcast-add.sh.</description>
     <language>en</language>
     <item>
+      <title>Version 0.8.28</title>
+      <pubDate>Sun, 13 Dec 2026 10:07:05 GMT</pubDate>
+      <sparkle:version>0.8.28</sparkle:version>
+      <sparkle:shortVersionString>0.8.28</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<div style="white-space: pre-wrap">## What&#x27;s new in 0.8.28
+
+**The MacGameFix pages show up.** Game Fixes, Improvements, Recomp and Game Feel were laid out
+by their own idea of how tall they are — the list of every supported game is taller than the
+window — so in the shell&#x27;s split view the whole page grew past the top of the window and the
+pane came up blank, with only the title on it. They now take the height the window gives them
+and scroll inside it, and MacGameFix&#x27;s status line sits under them where it belongs, so a scan
+that takes twenty seconds says *Looking…* and then *N game(s) found.* instead of looking dead.
+
+**LuaTools&#x27; OnlineFix rows are out of Steam&#x27;s store page.** When the only thing LuaTools carries
+for a game is the OnlineFix, the &quot;Game fixes with LuaTools&quot; card no longer appears at all: the
+OnlineFix card is the one that says so, and it is the one that installs it. Games with a real
+LuaTools fix keep their card, with only those rows on it.
+
+**Both fixes, together.** MacGameFix&#x27;s fixes and OnlineFix&#x27;s are not a choice: OnlineFix replaces
+the game&#x27;s `steam_api64.dll` with its own Steam emulator, and MacGameFix&#x27;s fixes on that same DLL
+are proxies that move it aside and forward every export to it — so the fix wraps OnlineFix&#x27;s
+emulator and both are in effect (Buckshot Roulette, for one). Install OnlineFix first, then the
+MacGameFix fix; the Store&#x27;s plugin way leaves the game&#x27;s files alone entirely. LuaTools fixes are
+the exception, since they patch the same files: pick one.
+
+NotProton stays pinned at 1.3.1, as a matched pair with this build.</div>]]></description>
+      <enclosure url="https://github.com/Falhoo/macsteam/releases/download/v0.8.28/macSteam-0.8.28.dmg"
+                 type="application/octet-stream"
+                 sparkle:edSignature="rGFDBEgDRICaac+t8XpPbMBCYUKv6eC9OW8b84qVjAJBR+NPiCdUUlyvJ0yGK+d07M84A0qEqIcY9oTEXyE7BQ=="
+                 length="108874843" />
+    </item>
+    <item>
       <title>Version 0.8.27</title>
       <pubDate>Sun, 13 Dec 2026 09:33:24 GMT</pubDate>
       <sparkle:version>0.8.27</sparkle:version>
