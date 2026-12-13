@@ -5,6 +5,44 @@
     <description>Combined macSteam + NotProton releases. Add each one with scripts/appcast-add.sh.</description>
     <language>en</language>
     <item>
+      <title>Version 0.8.27</title>
+      <pubDate>Sun, 13 Dec 2026 09:33:24 GMT</pubDate>
+      <sparkle:version>0.8.27</sparkle:version>
+      <sparkle:shortVersionString>0.8.27</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<div style="white-space: pre-wrap">## What&#x27;s new in 0.8.27
+
+**MacGameFix on Steam&#x27;s own store page.** Every game MacGameFix supports now carries its card
+in the Steam client&#x27;s store page, under the purchase box: the symptom in MacGameFix&#x27;s words, a
+**Fix** button (or **Remove fix**), a **Recomp** button for the titles that have a build of
+their own, and a line saying where the fix goes and whether it is in place. Same card, same
+work: the buttons call the code the Game Fixes page calls.
+
+- A fix that is switched on in NotProton&#x27;s launch options is now installed the way the
+  MacGameFix window installs it. Before, a Store install put the files beside the game instead.
+- A launch-options fix needs Steam out of the way to change, since Steam writes those options
+  over: the card says what is happening, Steam quits for a moment, the fix goes in, and Steam
+  starts again on the same page.
+- The button answers now. macSteam&#x27;s Game Fixes, Improvements, Recomp and Game Feel pages show
+  MacGameFix&#x27;s status line under the work, so a click that starts a download says so instead of
+  looking dead.
+- **Recomp in the Store works**: the port table is read when the card asks, rather than waiting
+  on the Recomp page&#x27;s own load, so DOOM, Wolfenstein and Ori show **Recomp** and it opens the
+  port&#x27;s installer.
+
+**CrossOver&#x27;s warning, in both places.** `Install CrossOver` in macSteam always asked first; now
+NotProton&#x27;s Status page does too, even when CrossOver is already installed and the button reads
+*Install Again…*. It says plainly that macSteam activates CrossOver without a CodeWeavers licence,
+that we do not condone piracy, and that buying it at
+[codeweavers.com/store](https://www.codeweavers.com/store) is what keeps CrossOver coming.
+
+NotProton stays pinned at 1.3.1, as a matched pair with this build.</div>]]></description>
+      <enclosure url="https://github.com/Falhoo/macsteam/releases/download/v0.8.27/macSteam-0.8.27.dmg"
+                 type="application/octet-stream"
+                 sparkle:edSignature="f6CgksTs8V6YotHiNQRkYXCF3MOk2uBauzQ3BSTIbrEQD0PZaNgMFPtoLsRptUJF1haX3cyE2Ye7Uvu6ddF0CQ=="
+                 length="108873603" />
+    </item>
+    <item>
       <title>Version 0.8.26</title>
       <pubDate>Sun, 13 Dec 2026 08:29:07 GMT</pubDate>
       <sparkle:version>0.8.26</sparkle:version>
