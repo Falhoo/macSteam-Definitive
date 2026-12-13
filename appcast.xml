@@ -5,6 +5,40 @@
     <description>Combined macSteam + NotProton releases. Add each one with scripts/appcast-add.sh.</description>
     <language>en</language>
     <item>
+      <title>Version 0.8.29</title>
+      <pubDate>Sun, 13 Dec 2026 10:41:03 GMT</pubDate>
+      <sparkle:version>0.8.29</sparkle:version>
+      <sparkle:shortVersionString>0.8.29</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<div style="white-space: pre-wrap">## What&#x27;s new in 0.8.29
+
+**Nothing to show until the dylibs are in.** The sidebar used to open on a Store and a game
+list that had nothing behind them. Now, until `Install` has put the dylibs into Steam, the
+sidebar carries only macSteam&#x27;s own pages (Install, Repair Steam, Settings, Cloud Saves) and the
+app opens on Install; **Library, OnlineFix, NotProton and MacGameFix** appear once the install
+is done, and go away again if you uninstall macSteam. It notices the change when you come back
+to the app, or straight after the install finishes, so there is nothing to restart.
+
+**CrossOver is checked before anything is written.** Pressing `Install` (or `Update`) looks for
+CrossOver first, because NotProton will not install without it:
+
+- **Found and activated** — nothing to ask, the install carries on.
+- **Found but not activated** — macSteam activates it in the same pass.
+- **Not found** — a sheet asks first: what CrossOver is for, that the download is about 700 MB
+  from CodeWeavers, and that macSteam activates it without a licence. It says plainly that we do
+  not condone piracy and that buying CrossOver at
+  [codeweavers.com/store](https://www.codeweavers.com/store) is what keeps it coming, with a
+  **Buy CrossOver…** button beside **Cancel** and **Download CrossOver**. Saying yes runs the
+  sealed installer script, which downloads vanilla CrossOver, puts it in /Applications and
+  activates it.
+
+NotProton stays pinned at 1.3.1, as a matched pair with this build.</div>]]></description>
+      <enclosure url="https://github.com/Falhoo/macsteam/releases/download/v0.8.29/macSteam-0.8.29.dmg"
+                 type="application/octet-stream"
+                 sparkle:edSignature="86LlLAJf+fkeUQj4aNzKvY3MzlV2cvRMxiE21dIOVocXxDicSDZHdt0OhAl1ue/qwYrKknr5WMO/TP93Ehf4AA=="
+                 length="108877418" />
+    </item>
+    <item>
       <title>Version 0.8.28</title>
       <pubDate>Sun, 13 Dec 2026 10:07:05 GMT</pubDate>
       <sparkle:version>0.8.28</sparkle:version>
