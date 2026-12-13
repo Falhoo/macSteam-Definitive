@@ -5,16 +5,23 @@ import SwiftUI
 
 struct Sidebar: View {
     @Binding var selection: Page?
+    /// macSteam's dylib is in Steam: until it is, only the macSteam pages are shown,
+    /// since the rest have nothing to list.
+    var installed: Bool
     @Namespace private var selectionNamespace
     @State private var hovered: Page?
 
-    private let allPages = SidebarSection.allCases.flatMap(\.pages)
+    private var sections: [SidebarSection] {
+        SidebarSection.allCases.filter { installed || $0 == .macSteam }
+    }
+
+    private var allPages: [Page] { sections.flatMap(\.pages) }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 11) {
                 brand
-                ForEach(SidebarSection.allCases) { section in
+                ForEach(sections) { section in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(section.rawValue)
                             .font(.caption2.weight(.semibold))
