@@ -235,6 +235,18 @@ done
 
 # OnlineFix Manager's parts: My Games and Add Games are compiled into the app; its
 # dylib, 7-Zip and Steam build profiles are installed by the OnlineFix script.
+# MacGameFix's parts: its catalog (games.json, catalog.json, modules.json,
+# plugins.json), the installers under fixes/ with the payloads they install, the
+# Wine modules, and the plugins for NotProton. macSteam hosts MacGameFix's pages
+# (macgamefix/Sources), and they read all of this from Bundle.main's Resources.
+say "Gathering MacGameFix's catalog and fixes"
+( cd "$ROOT/macgamefix/app" && bash make-resources.sh > "$DIST/macgamefix.log" 2>&1 ) \
+    || die "MacGameFix's resources didn't gather; see $DIST/macgamefix.log"
+MGF_RES="$ROOT/macgamefix/app/MacGameFix.app/Contents/Resources"
+[ -f "$MGF_RES/games.json" ] || die "MacGameFix's game list wasn't written."
+ditto "$MGF_RES" "$APP/Contents/Resources"
+[ -f "$APP/Contents/Resources/games.json" ] || die "MacGameFix's game list didn't make it into the app."
+
 say "Building CloudRedirect's cloud runtime"
 "$ROOT/scripts/build-cloudredirect.sh" "$APP"
 
@@ -314,6 +326,14 @@ mkdir -p "$APP/Contents/Resources/Licenses"
 for f in LICENSE NOTICE LICENSE.lsteamclient LICENSE.steam-shim LICENSE.fonts; do
     [ -f "$NP_DIR/$f" ] && cp "$NP_DIR/$f" "$APP/Contents/Resources/Licenses/${f}.notproton"
 done
+[ -f macgamefix/LICENSE ] && cp macgamefix/LICENSE "$APP/Contents/Resources/Licenses/LICENSE.macgamefix"
+
+# The helpers MacGameFix carries are Mach-O files of its own: its fan control is
+# built by make-resources.sh ad hoc unsigned (MacGameFix's own build signs the
+# whole app deep), so sign it here the way this app is signed.
+find "$APP/Contents/Resources" -maxdepth 2 -type f \
+    \( -name 'io.github.macgamefix.*' -o -name 'sm2-shadertool' \) -print0 \
+    | while IFS= read -r -d '' bin; do codesign -f -s - "$bin" >/dev/null 2>&1 || true; done
 
 xattr -cr "$APP" 2>/dev/null || true
 codesign -f -s - "$APP"

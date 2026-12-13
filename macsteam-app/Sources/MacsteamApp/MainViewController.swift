@@ -3,6 +3,7 @@ import AppKit
 import SwiftUI
 import NotProtonApp
 import OnlineFixApp
+import MacGameFixKit
 
 final class MainViewController: NSHostingController<GlassShell> {
     let store: ConfigStore
@@ -119,6 +120,10 @@ final class PageControllers {
         case .status: .native(NotProtonEmbed.view(for: .status))
         case .prefixes: .native(NotProtonEmbed.view(for: .prefixes))
         case .prefixBackups: .native(NotProtonEmbed.view(for: .backups))
+        case .gameFixes: .native(MacGameFixEmbed.view(for: .games))
+        case .improvements: .native(MacGameFixEmbed.view(for: .improvements))
+        case .recomp: .native(MacGameFixEmbed.view(for: .recomp))
+        case .gameFeel: .native(MacGameFixEmbed.view(for: .gameFeel))
         }
     }
 

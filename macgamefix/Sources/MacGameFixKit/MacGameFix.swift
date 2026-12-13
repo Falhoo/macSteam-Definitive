@@ -1,0 +1,4061 @@
+// MacGameFix -- fixes that go into a game's own folder, and Wine modules.
+//
+// Every game fix this app carries lives in a game's own folder: a proxy DLL
+// beside the game, and for a few titles registry keys in that game's own prefix.
+// NINJA GAIDEN 3's is the one that lives in the prefix instead: DLLs in the
+// system32 of its bottle or Steam Play prefix, and overrides for that executable
+// alone. None of them changes CrossOver, so they work with CrossOver as
+// CodeWeavers ships it, with CrossOver Preview, and with a Steam Play tool such
+// as NotProton. Cyberpunk 2077's is for a macOS game, with no Wine: it changes
+// four bytes of the game's executable, from a recipe for each build of the
+// game, and signs its app again ad hoc.
+// The one exception is its own tab: the Wine modules (Engine.swift), which go
+// into a CrossOver app or a NotProton runner.
+//
+// The app decides nothing about a fix. The installers under Resources are the
+// same files fixes/ holds, and they answer every question about a game folder
+// themselves: --status says what is there, a plain run installs, --restore
+// undoes. This file is the window: it finds the folders, asks, and shows the
+// answers. Core.swift runs the installers; Automation.swift keeps marked fixes
+// applied in the background and takes newer fixes from the releases; MenuBar.swift
+// is that background agent's menu bar item.
+//
+// Part of MacGameFix -- https://github.com/MathiasKowoll/MacGameFix
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import SwiftUI
+import AppKit
+import CryptoKit
+import UniformTypeIdentifiers
+
+// MARK: - State
+
+/// What this window changed since it opened, which Settings shows as its Log: one list for every
+/// tab. Until 2026-11-28 it was the Games model's own, so only a fix or a Wine module installed
+/// left a line; the NotProton plugins, the Recomp tab and Game Feel left none, and an empty Log
+/// read as a log that had failed. It is kept in memory only, and goes with the window.
+@MainActor
+final class WindowLog: ObservableObject {
+    static let shared = WindowLog()
+    @Published var lines: [String] = []
+
+    /// What the Log says while the window has changed nothing.
+    nonisolated static let empty = "Nothing yet. What this window installs, removes or switches is listed here, until it is closed."
+
+    /// The list with one more thing the window did: "▸ <what>", then what was said of it, indented,
+    /// a blank line apart from the one before. The same thing with nothing said, done again at once
+    /// (a slider being dragged saves at every step), is listed once.
+    nonisolated static func appended(_ lines: [String], _ what: String, _ said: String = "") -> [String] {
+        let head = "▸ " + what
+        if said.isEmpty && lines.last == head { return lines }
+        return lines + (lines.isEmpty ? [] : [""]) + [head]
+            + said.split(separator: "\n", omittingEmptySubsequences: true).map { "  " + $0 }
+    }
+
+    func note(_ what: String, _ said: String = "") { lines = Self.appended(lines, what, said) }
+
+    /// For the tests: the empty line, and three things done as the Log lists them.
+    nonisolated static func report() -> String {
+        var lines = appended([], "BioShock Infinite, recomp", "Build started.")
+        lines = appended(lines, "Game Feel — options for every game saved")
+        lines = appended(lines, "Game Feel — options for every game saved")
+        lines = appended(lines, "NotProton plugins — install Shaders kept whole", "installed\n1 row")
+        return ([empty, "--"] + lines).joined(separator: "\n")
+    }
+}
+
+@MainActor
+final class Model: ObservableObject {
+    @Published var hits: [Hit] = []
+    @Published var libraries: [URL] = []
+    @Published var busy = false {
+        didSet {
+            WindowApp.busy = busy
+            // A look that was asked for while something else ran (scan) starts once that ends.
+            if !busy && scanWaits {
+                scanWaits = false
+                Task { @MainActor in self.scan() }
+            }
+        }
+    }
+    /// A look at the games was asked for while the window was busy: it runs when it is free.
+    private var scanWaits = false
+    @Published var status = ""
+    /// How far the installer that is running says it is, from 0 to 1; nil for one that does not say.
+    @Published var progress: Double?
+    /// An install that took at least this long ends with a notification: the user has gone elsewhere.
+    static let longInstall: TimeInterval = 30
+
+    @Published var games: [Game] = []
+    @Published var catalogVersion = 0
+    @Published var settings = AutoSettings.load()
+    /// How many games' compiled shaders there are and how many are whole (ShaderCache.swift).
+    @Published var shaderLine = ""
+    /// The fan helper (Fans.swift): whether it is in place, what it last said, and what went
+    /// wrong the last time it was installed or removed.
+    @Published var fansState = Fans.state()
+    @Published var fansLine = Fans.lastLine()
+    @Published var fansError = ""
+    /// The NotProton plugins MacGameFix carries (NotProtonPlugins.swift): how each stands, nil
+    /// when there is no NotProton, and what the last install or update did.
+    @Published var plugins: [(id: String, label: String, state: NotProtonPlugins.State)]? = nil
+    /// Each plugin's own version: the catalog's, the one in place, and what the catalog's changed.
+    @Published var pluginVersions: [String: (carried: String, installed: String?, changes: String, works: String, present: Bool)] = [:]
+    @Published var pluginsLine = ""
+    /// How the installed NotProton stands to the versions MacGameFix was tested with (NotProtonVersion.swift).
+    @Published var notProtonVersion: (text: String, warns: Bool)? = nil
+    @Published var agentOn = LaunchAgent.enabled
+    @Published var events: [AgentEvent] = []
+    @Published var updateLine = ""
+    /// When anything new was last looked for (AgentState.lastLook).
+    @Published var lastLook: Date?
+    /// A newer catalog the agent verified and was told to ask about first.
+    @Published var waitingCatalog: Int?
+    @Published var waitingModules: Int?
+    @Published var waitingPlugins: Int?
+    /// What each waiting catalog says it brings (Notes).
+    @Published var waitingNotes = ""
+    @Published var waitingModulesNotes = ""
+    @Published var waitingPluginsNotes = ""
+    /// A newer MacGameFix (AppUpdate.swift): the one found, the one downloaded and
+    /// checked, whether it is being asked about or downloaded, and what was last said.
+    @Published var appOffer: AppUpdate.Offer?
+    @Published var appReady: AppUpdate.Ready?
+    @Published var appLooking = false
+    @Published var appWorking = false
+    @Published var appError = ""
+    /// Why this copy cannot put a newer one in its own place, or nil: asked once.
+    let appCannot = AppUpdate.whyNot()
+    private var updateTimer: Timer?
+    /// What the agent knows of each marked game.
+    @Published var keptLines: [KeptLine] = []
+    /// Only the games that need the user; the menu bar opens the window so.
+    @Published var onlyReview = CommandLine.arguments.contains("--review")
+    /// The CrossOver apps and NotProton runners the Wine modules can go into.
+    @Published var engineRows: [EngineRow] = []
+    /// The CrossOver apps macOS refused to let this app change, by name, from the
+    /// last look; the Improvements tab offers App Management for them.
+    @Published var appManagementBlocked: [String] = []
+    /// The CrossOver builds the Wine modules' catalog carries modules for.
+    @Published var engineBuilds: [EngineBuild] = []
+    /// The Game Feel tab's options, observations and presets.
+    @Published var pad = PadStore.load()
+    @Published var padGames: [InstalledGame] = []
+    /// Every Steam game's folder, for the Report tab, and the fix the catalog has
+    /// for each one that has one, by ProbeGame.id.
+    @Published var probeGames: [ProbeGame] = []
+    @Published var probeFixes: [String: String] = [:]
+    let padPresets = PadPresets.load()
+    /// Trying the haptics and the triggers on the pad, from the Game Feel sheets.
+    let padTester = PadTester()
+    /// pad.conf and pad.d written by this launch, so they carry its keys and presets.
+    private var padWritten = false
+    /// App Management looked at by this launch.
+    private var appManagementChecked = false
+    @Published var modulesVersion = 0
+    /// The NotProton plugins' catalog in use (CatalogKind.plugins).
+    @Published var pluginsVersion = 0
+    var resources = URL(fileURLWithPath: ".")
+    /// The Wine modules' catalog in use, apart from the fixes'.
+    var modulesDir = URL(fileURLWithPath: ".")
+
+    private let extraKey = Libraries.extraKey
+
+    /// Posted when the user has seen what the agent did; the menu bar drops its dot.
+    static let seenNotification = Notification.Name("io.github.macgamefix.seen")
+    /// Posted when a setting the menu bar shows changes.
+    static let settingsNotification = Notification.Name("io.github.macgamefix.settings")
+
+    init() {
+        loadCatalog()
+        refreshEvents()
+        settings.seen = Date()
+        settings.save()
+        DistributedNotificationCenter.default().postNotificationName(Self.seenNotification, object: nil,
+                                                                     deliverImmediately: true)
+        // A moved app leaves the agent pointing at the old place, and an older
+        // app wrote an older job. A menu bar item the user quit comes back
+        // when the window opens.
+        if agentOn, let me = Bundle.main.executablePath {
+            if LaunchAgent.isCurrent(executable: me) {
+                LaunchAgent.start()
+            } else {
+                try? LaunchAgent.enable(executable: me)
+            }
+        }
+        // One choice for every update: a file with one for the fixes and another for
+        // the modules is written again with the one that stands for both.
+        if !updateChoicesAgree { setUpdateMode(updateMode) }
+        // A newer MacGameFix, now and for as long as the window stays open; and what
+        // the agent found meanwhile, which it writes into its state.
+        lookForApp()
+        updateTimer = Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.lookForApp()
+                self?.refreshEvents()
+            }
+        }
+    }
+
+    /// The catalog in use: the bundle's, or a newer verified download.
+    func loadCatalog() {
+        let (dir, manifest) = Catalog.active()
+        resources = dir
+        games = Catalog.games(in: dir)
+        let modules = Catalog.active(.modules)
+        modulesDir = modules.dir
+        engineBuilds = Engine.builds(in: modules.dir)
+        modulesVersion = modules.manifest?.version ?? 0
+        pluginsVersion = Catalog.active(.plugins).manifest?.version ?? 0
+        catalogVersion = manifest?.version ?? 0
+    }
+
+    func refreshEvents() {
+        let state = AgentState.load()
+        events = state.events.reversed()
+        keptLines = KeptLine.all(settings: settings, state: state)
+        // One line for everything, as the menu bar has it; a line of this window's own
+        // check stays until the agent has something else to say.
+        if updateLine.isEmpty { updateLine = state.updateSummary }
+        lastLook = state.lastLook
+        waitingCatalog = state.waiting
+        waitingModules = state.waitingModules
+        waitingPlugins = state.waitingPlugins
+        waitingNotes = state.availableNotes
+        waitingModulesNotes = state.availableModulesNotes
+        waitingPluginsNotes = state.availablePluginsNotes
+    }
+
+    func keptLine(_ hit: Hit) -> KeptLine? { keptLines.first { $0.key == hit.key } }
+    var toReview: [KeptLine] { keptLines.filter(\.needsUser) }
+
+    /// Stops keeping a game whose folder is gone.
+    func forget(_ line: KeptLine) {
+        settings.kept.removeAll { $0.key == line.key }
+        settings.save()
+        refreshEvents()
+    }
+
+    // MARK: Automatic
+
+    func isKept(_ hit: Hit) -> Bool {
+        settings.kept.contains { $0.key == hit.key }
+    }
+
+    func setKept(_ hit: Hit, _ on: Bool) {
+        // Keeping a fix that changes a macOS game's app lets the agent change
+        // the app in the background, so it is asked about as installing is.
+        if on, hit.game.inApp, !isKept(hit), !confirmGameApps([hit], keep: true) { objectWillChange.send(); return }
+        settings.kept.removeAll { $0.key == hit.key }
+        if on {
+            settings.kept.append(KeptGame(name: hit.game.name, folder: hit.folder.path,
+                                          prefixes: hit.game.needsPrefix ? hit.chosen.map(\.path.path) : []))
+        }
+        settings.save()
+        refreshEvents()
+    }
+
+    /// Adds a prefix to those a fix writes its registry keys into, or takes one
+    /// out, and asks the installer again about those left. A game kept applied
+    /// keeps the new set. What is already in a prefix taken out stays there
+    /// until the fix is removed with that prefix chosen.
+    func choosePrefix(_ hit: Hit, _ prefix: Prefix, _ on: Bool) {
+        guard let i = hits.firstIndex(where: { $0.id == hit.id }) else { return }
+        hits[i].chosen = hits[i].prefixes.filter { $0 == prefix ? on : hits[i].chosen.contains($0) }
+        if !hits[i].selectable { hits[i].selected = false }
+        if let k = settings.kept.firstIndex(where: { $0.key == hit.key }) {
+            settings.kept[k].prefixes = hits[i].chosen.map(\.path.path)
+            settings.save()
+        }
+        let id = hit.id
+        Task {
+            guard let j = hits.firstIndex(where: { $0.id == id }) else { return }
+            let probed = await probe(hits[j])
+            if let j = hits.firstIndex(where: { $0.id == id }) { hits[j].state = probed.state }
+        }
+    }
+
+    func setBatteryIcon(_ icon: String) {
+        settings.batteryIcon = icon
+        settings.save()
+        DistributedNotificationCenter.default().postNotificationName(Self.settingsNotification, object: nil,
+                                                                     deliverImmediately: true)
+        objectWillChange.send()
+    }
+
+    /// The fan helper, installed (or brought up to date) or removed: macOS asks for the password.
+    func setFans(_ on: Bool) {
+        busy = true
+        Task {
+            let error = await Task.detached { Fans.change(install: on) }.value
+            fansError = error == "Cancelled." ? "" : (error ?? "")
+            WindowLog.shared.note("Fans — helper " + (on ? "installed" : "removed"), error ?? "Done.")
+            refreshFans()
+            busy = false
+        }
+    }
+
+    func refreshFans() {
+        fansState = Fans.state()
+        fansLine = Fans.lastLine()
+    }
+
+    func refreshPlugins() {
+        Task {
+            plugins = await Task.detached { NotProtonPlugins.states() }.value
+            pluginVersions = await Task.detached { NotProtonPlugins.versions() }.value
+            writePadOnce()
+            notProtonVersion = await Task.detached { NotProtonVersion.line() }.value
+        }
+    }
+
+    /// Whether the notice above the tabs shows: NotProton is here, none of MacGameFix's plugins is
+    /// in it, and the person has not sent the notice away.
+    var pluginsNotice: Bool {
+        guard let plugins, !settings.pluginsNoticeOff else { return false }
+        return NotProtonPlugins.noneYet(plugins.map(\.state))
+    }
+
+    func dismissPluginsNotice() {
+        settings.pluginsNoticeOff = true
+        settings.save()
+        objectWillChange.send()
+    }
+
+    /// The plugins not installed yet put into NotProton, with Steam and NotProton closed, and
+    /// the installed ones brought up to date as the agent's next pass would.
+    func installPlugins(only id: String? = nil, remove: Bool = false) {
+        busy = true
+        Task {
+            let said = await Task.detached {
+                if let id, remove { return NotProtonPlugins.remove(id).said }
+                return NotProtonPlugins.install(only: id).said
+            }.value
+            pluginsLine = said.isEmpty ? "Nothing to do." : said.joined(separator: "\n")
+            let name = id.map { id in plugins?.first { $0.id == id }?.label ?? id }
+            WindowLog.shared.note("NotProton plugins — " + (name.map { (remove ? "remove " : "install ") + $0 } ?? "install all"), pluginsLine)
+            plugins = await Task.detached { NotProtonPlugins.states() }.value
+            pluginVersions = await Task.detached { NotProtonPlugins.versions() }.value
+            writePadOnce()
+            busy = false
+        }
+    }
+
+    /// Each game's compiled shaders kept whole, or left as macOS writes them. On, the games that are
+    /// closed are done at once; the agent does the rest as each game closes.
+    func setShaderCache(_ on: Bool) {
+        settings.shaderCache = on
+        settings.save()
+        WindowLog.shared.note("Shaders kept whole — " + (on ? "on" : "off"))
+        objectWillChange.send()
+        refreshShaders(keep: on)
+    }
+
+    func refreshShaders(keep: Bool = false) {
+        Task {
+            shaderLine = await Task.detached { () -> String in
+                if keep { ShaderCache.keepAll() }
+                return ShaderCache.coverage()
+            }.value
+        }
+    }
+
+    /// Games lists the fixes still being tested too, or stops listing them.
+    func setTestingFixes(_ on: Bool) {
+        settings.testingFixes = on
+        settings.save()
+        loadCatalog()
+        // Off: the fixes being tested leave the list at once, and with them their rows and
+        // the notice above the tabs that names a game whose fix is behind. The look below
+        // would do it too, but only when it ends, and not at all while another one ran.
+        let listed = Set(games.map(\.name))
+        hits.removeAll { !listed.contains($0.game.name) }
+        objectWillChange.send()
+        scan()
+    }
+
+    func setPadBattery(_ on: Bool) {
+        settings.padBattery = on
+        settings.save()
+        DistributedNotificationCenter.default().postNotificationName(Self.settingsNotification, object: nil,
+                                                                     deliverImmediately: true)
+        objectWillChange.send()
+    }
+
+    func setAgent(_ on: Bool) {
+        if on, let me = Bundle.main.executablePath {
+            do { try LaunchAgent.enable(executable: me) } catch { note("Could not start the agent: \(error.localizedDescription)") }
+        } else {
+            LaunchAgent.disable()
+        }
+        agentOn = LaunchAgent.enabled
+    }
+
+    /// How updates arrive: taken by themselves, offered first, or not looked for. One
+    /// choice for everything the releases bring: MacGameFix itself, the game fixes and
+    /// the Wine modules.
+    enum UpdateMode: String, CaseIterable, Identifiable {
+        case automatic, ask, off
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .automatic: return "Automatic"
+            case .ask: return "Ask first"
+            case .off: return "Off"
+            }
+        }
+    }
+
+    /// The one choice. automatic.json holds a switch for each of the three, which the
+    /// agent reads, and this writes them together. A file from a MacGameFix that had a
+    /// choice for the fixes and another for the modules may hold two answers: the more
+    /// careful one is taken, so nothing starts arriving that somebody had turned off.
+    var updateMode: UpdateMode {
+        if settings.updatesOff { return .off }
+        return settings.askFirst || settings.modulesAskFirst ? .ask : .automatic
+    }
+
+    func setUpdateMode(_ mode: UpdateMode) {
+        settings.updates = mode != .off
+        settings.modulesUpdates = mode != .off
+        settings.appUpdates = mode != .off
+        settings.askFirst = mode == .ask
+        settings.modulesAskFirst = mode == .ask
+        settings.save()
+        objectWillChange.send()
+        if mode == .off { appOffer = nil; appReady = nil } else { lookForApp() }
+    }
+
+    /// Whether the three switches say what the one choice says: an older file's do not.
+    private var updateChoicesAgree: Bool {
+        let mode = updateMode
+        return settings.updates == (mode != .off) && settings.modulesUpdates == (mode != .off)
+            && settings.appUpdates == (mode != .off)
+            && settings.askFirst == (mode == .ask) && settings.modulesAskFirst == (mode == .ask)
+    }
+
+    // MARK: The one update (Automation.swift's catalogs, AppUpdate.swift's app)
+
+    /// What waits for the user, in words: "MacGameFix 1.6.4", "new fixes", "new Wine modules".
+    var waitingParts: [String] {
+        (appOffer.map { ["MacGameFix \($0.version)"] } ?? [])
+            + (waitingCatalog != nil ? ["new fixes"] : []) + (waitingModules != nil ? ["new Wine modules"] : [])
+            + (waitingPlugins != nil ? ["new NotProton plugins"] : [])
+    }
+
+    /// Whether something waits for the user above the tabs.
+    var hasBanner: Bool { !waitingParts.isEmpty }
+
+    /// What the update that waits brings, a short line for each thing: the new
+    /// MacGameFix's, then the fixes' and the modules', in their publisher's words.
+    var whatsNew: [String] {
+        (appOffer == nil ? [] : Notes.highlights(appOffer?.notes))
+            + (waitingCatalog == nil ? [] : Notes.highlights(waitingNotes))
+            + (waitingModules == nil ? [] : Notes.highlights(waitingModulesNotes))
+            + (waitingPlugins == nil ? [] : Notes.highlights(waitingPluginsNotes))
+    }
+
+    /// The catalogs in use, a line each: its version and the day it was made.
+    var catalogLines: String {
+        "Fixes: \(UpdateWords.catalog(catalogVersion))\nWine modules: \(UpdateWords.catalog(modulesVersion))"
+            + "\nNotProton plugins: \(UpdateWords.catalog(pluginsVersion))"
+    }
+
+    /// What the notice's button does and what its line says (UpdateWords), for what
+    /// waits now. Settings says the same line.
+    var noticeStep: UpdateWords.Step {
+        UpdateWords.step(catalogsWait: waitingCatalog != nil || waitingModules != nil || waitingPlugins != nil,
+                         appReady: appReady != nil, appCannot: appCannot != nil)
+    }
+    var noticeLine: String { UpdateWords.notice(noticeStep, parts: waitingParts, ready: appReady?.version) }
+
+    /// How often anything new is looked for, as Settings says it.
+    var looksEvery: String { updateMode == .off ? "never" : settings.updateWords }
+
+    /// The intervals Settings offers, and the one in the settings file when it is another.
+    var updateIntervals: [Int] {
+        let now = max(10, settings.updateMinutes)
+        return (AutoSettings.intervals + (AutoSettings.intervals.contains(now) ? [] : [now])).sorted()
+    }
+
+    /// The agent reads the file at each pass, so the next one already goes by it.
+    func setUpdateMinutes(_ minutes: Int) {
+        settings.updateMinutes = minutes
+        settings.save()
+        objectWillChange.send()
+    }
+
+    /// Everything at once, when the user asks: every newer catalog is taken, a newer
+    /// MacGameFix is looked for, and one this copy can take is downloaded and checked.
+    /// Asked for, it takes the catalogs whatever the choice says, as Check Now always did.
+    func updateNow() {
+        guard !busy else { return }
+        busy = true
+        status = "Looking for updates…"
+        Task {
+            var taken: [String] = [], failed: [String] = []
+            for kind in CatalogKind.allCases {
+                do {
+                    let line = try await Updater.update(kind)
+                    var state = AgentState.load()
+                    state[keyPath: AgentState.offered(kind)] = 0
+                    state[keyPath: AgentState.line(kind)] = line
+                    state[keyPath: AgentState.checked(kind)] = Date()
+                    state.save()
+                    if line.hasPrefix("New") { taken.append(line) }
+                } catch {
+                    failed.append("The \(kind.noun) could not be updated: \(error.localizedDescription).")
+                }
+            }
+            loadCatalog()
+            refreshEvents()
+            // A plugins catalog just taken: the section says what it brings, and the next pass puts it in.
+            refreshPlugins()
+            await askForApp(force: true)
+            busy = false
+            if let offer = appOffer {
+                taken.append("MacGameFix \(offer.version) is available.")
+                if appCannot == nil && appReady == nil { downloadApp() }
+            }
+            updateLine = (taken + failed).isEmpty ? "Everything is up to date." : (taken + failed).joined(separator: " ")
+            status = updateLine
+            scan()
+            scanEngine()
+        }
+    }
+
+    /// Asks whether there is a newer MacGameFix: when it is time, when one was
+    /// already found (its address is not kept), and at once when the user asks.
+    func lookForApp(force: Bool = false) {
+        guard force || settings.appUpdates else { return }
+        var state = AgentState.load()
+        // The MacGameFix that was waiting is this one now: it is no longer news.
+        if !state.availableApp.isEmpty, state.waitingApp == nil {
+            state.note(app: nil, at: state.lastAppCheck)
+            state.save()
+        }
+        guard force || state.waitingApp != nil
+                || Date().timeIntervalSince(state.lastAppCheck) > settings.updateEvery else { return }
+        Task {
+            await askForApp(force: force)
+            // On Automatic a new MacGameFix is downloaded and checked as it is found; it
+            // takes this one's place only when the user chooses Relaunch.
+            if updateMode == .automatic, appOffer != nil, appCannot == nil, appReady == nil { downloadApp() }
+        }
+    }
+
+    private func askForApp(force: Bool) async {
+        guard !appLooking else { return }
+        appLooking = true
+        do {
+            let offer = try await AppUpdate.check()
+            var state = AgentState.load()
+            state.note(app: offer, at: Date())
+            state.save()
+            lastLook = state.lastLook
+            if offer != appOffer { appReady = nil }
+            appOffer = offer
+        } catch {
+            if force { appError = "MacGameFix could not ask for a newer version: \(error.localizedDescription)." }
+        }
+        appLooking = false
+    }
+
+    /// Downloads the newer MacGameFix and checks it. Nothing is replaced yet.
+    func downloadApp() {
+        guard let offer = appOffer, !appWorking else { return }
+        appWorking = true
+        appError = ""
+        Task {
+            do {
+                appReady = try await AppUpdate.prepare(offer)
+            } catch {
+                appError = appProblem(error, offer.version)
+            }
+            appWorking = false
+        }
+    }
+
+    /// Puts the checked app in this one's place and opens it.
+    func installAppAndRelaunch() {
+        guard let ready = appReady, !busy else { return }
+        do {
+            try AppUpdate.install(ready)
+        } catch {
+            appReady = nil
+            appError = appProblem(error, ready.version)
+            return
+        }
+        AppUpdate.relaunch()
+    }
+
+    private func appProblem(_ error: Error, _ version: String) -> String {
+        if case AppUpdate.Failure.place(let why) = error { return why }
+        return "MacGameFix \(version) was not installed: \(error.localizedDescription)."
+    }
+
+    var extraFolders: [URL] {
+        get { (UserDefaults.standard.stringArray(forKey: extraKey) ?? []).map { URL(fileURLWithPath: $0) } }
+        set { UserDefaults.standard.set(newValue.map(\.path), forKey: extraKey) }
+    }
+
+    var selected: [Hit] { hits.filter { $0.selected && $0.selectable } }
+
+    /// The games here whose fix is installed and has a newer build in the catalog in
+    /// use: the second notice above the tabs, with its Install.
+    var behind: [Hit] {
+        let listed = Set(games.map(\.name))
+        return hits.filter { $0.state == .outdated && $0.blocker == nil && listed.contains($0.game.name) }
+    }
+
+    /// The window's Log (WindowLog), which a fix report takes a game's lines from.
+    var log: [String] { WindowLog.shared.lines }
+
+    /// One line of it, as the installers' output is taken: line by line.
+    func note(_ s: String) { WindowLog.shared.lines.append(s) }
+
+    func addFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = true
+        panel.message = "Choose a Steam library, its steamapps/common folder, or a game folder."
+        guard panel.runModal() == .OK else { return }
+        var list = extraFolders
+        for u in panel.urls where !list.contains(u) { list.append(u) }
+        extraFolders = list
+        scan()
+    }
+
+    func removeExtra(_ url: URL) {
+        extraFolders = extraFolders.filter { $0 != url }
+        scan()
+    }
+
+    func scan() {
+        // Busy with another look or an install: this one waits for it, so a change made
+        // meanwhile (the testing switch, a folder added) is not left out of the list.
+        guard !busy else { scanWaits = true; return }
+        busy = true
+        status = "Looking for games…"
+        let extra = extraFolders
+        let games = self.games
+        Task {
+            // NotProton's rows for every game, for this Mac, and the fans row; quick, and only
+            // written when they differ.
+            await Task.detached { _ = NotProtonRow.keepAll(); Fans.keepNotProtonRow() }.value
+            plugins = await Task.detached { NotProtonPlugins.states() }.value
+            pluginVersions = await Task.detached { NotProtonPlugins.versions() }.value
+            writePadOnce()
+            notProtonVersion = await Task.detached { NotProtonVersion.line() }.value
+            let (libs, found) = await Task.detached { Libraries.find(games, extra: extra) }.value
+            libraries = libs
+            hits = found
+            // A game kept applied keeps the prefixes it was marked with, of those still there.
+            for i in hits.indices where hits[i].game.needsPrefix {
+                if let kept = settings.kept.first(where: { $0.key == hits[i].key }) {
+                    let chosen = hits[i].prefixes.filter { kept.prefixes.contains($0.path.path) }
+                    if !chosen.isEmpty { hits[i].chosen = chosen }
+                }
+            }
+            // By its id, not its place: the list can change while an installer is asked (the
+            // testing switch takes its games out at once), and a place kept across that wait
+            // may no longer be there.
+            for id in hits.map(\.id) {
+                guard let i = hits.firstIndex(where: { $0.id == id }) else { continue }
+                let probed = await probe(hits[i])
+                if let j = hits.firstIndex(where: { $0.id == id }) { hits[j] = probed }
+            }
+            busy = false
+            status = found.isEmpty ? "No supported game found in these folders." : "\(found.count) game(s) found."
+            // The CrossOver installs too, which a tab opened during this look could not ask for.
+            if engineRows.isEmpty { scanEngine() }
+        }
+    }
+
+    /// Asks the installer what it sees. Only the state word is kept: --status
+    /// also prints paths, and the installer's own judgement is the only one.
+    func probe(_ hit: Hit) async -> Hit {
+        var hit = hit
+        if hit.game.needsPrefix && hit.chosen.isEmpty {
+            hit.state = .unknown
+            return hit
+        }
+        if hit.game.needsPrefix, hit.game.hasRowWay, hit.chosen.count == 1 {
+            // A prefix fix with a row's way too: its one place is asked whole, for the way it is
+            // in and whether the row can be used there.
+            let look = await Fixer.look(hit.game, folder: hit.folder, prefix: hit.chosen[0].path.path, catalog: resources)
+            (hit.state, hit.build, hit.note) = (look.state, look.build, look.note)
+            (hit.way, hit.rowCan, hit.rowWhy, hit.tool) = (look.way, look.rowCan, look.rowWhy, look.tool)
+        } else if hit.game.needsPrefix {
+            hit.state = await Fixer.status(hit.game, folder: hit.folder, prefixes: hit.chosen.map(\.path.path),
+                                           catalog: resources)
+        } else {
+            let look = await Fixer.look(hit.game, folder: hit.folder, prefix: nil, catalog: resources)
+            (hit.state, hit.build, hit.note) = (look.state, look.build, look.note)
+            (hit.way, hit.rowCan, hit.rowWhy, hit.tool) = (look.way, look.rowCan, look.rowWhy, look.tool)
+        }
+        if !hit.selectable { hit.selected = false }
+        return hit
+    }
+
+    /// How a fix with two ways goes in at the next install: what the person chose for this game,
+    /// else the way it is in place, else the one its installer starts from (a row's way not
+    /// played yet), else NotProton's row where it can load the fix, else the game's folder. A choice of the row where it cannot be used falls back to the folder.
+    func way(_ hit: Hit) -> String {
+        // Where the choice is not offered, the way in place, or the folder.
+        guard hit.offersRowWay else { return hit.way ?? "folder" }
+        let chosen = UserDefaults.standard.string(forKey: "fixWay." + hit.key) ?? hit.way
+            ?? hit.game.wayFirst ?? (hit.rowCan ? "plugin" : "folder")
+        return chosen == "plugin" && !hit.rowCan ? "folder" : chosen
+    }
+
+    func chooseWay(_ hit: Hit, _ way: String) {
+        UserDefaults.standard.set(way, forKey: "fixWay." + hit.key)
+        objectWillChange.send()
+    }
+
+    func setFH6Diagnostics(_ on: Bool) {
+        let targets = selected.filter { $0.game.exe.lowercased() == "forzahorizon6.exe" }
+        guard !busy, targets.count == 1, let hit = targets.first else { return }
+        busy = true
+        Task {
+            let code = await Fixer.run(hit.game, folder: hit.folder, prefixes: hit.chosen.map(\.path.path),
+                catalog: resources, [on ? "--diagnostics-on" : "--diagnostics-off"]) { line in
+                    Task { @MainActor in self.note(line) }
+                }
+            status = code == 0 ? "FH6 diagnostics \(on ? "enabled" : "disabled") for the next launch."
+                : "Could not change diagnostics — see the log."
+            busy = false
+        }
+    }
+
+    /// The game's NotProton prefix (steamapps/compatdata/<appid>/pfx), when it has one.
+    func steamPlayPrefix(_ hit: Hit) -> URL? { hit.prefixes.first { $0.kind == .steamPlay }?.path }
+
+    /// The program last run in this game's prefix, when it is still there.
+    func lastPrefixProgram(_ hit: Hit) -> URL? {
+        PrefixRunner.lastProgram(gameKey(hit.folder, hit.game.name))
+            .flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+    }
+
+    /// Runs a Windows program (a mod installer or manager) in the game's NotProton prefix with
+    /// the runner the game uses (PrefixRunner.swift): `program`, or one picked now, starting in
+    /// the game's folder. A program that starts is remembered for the game.
+    func runInPrefix(_ hit: Hit, program: URL? = nil) {
+        guard !busy else { return }
+        guard let pfx = steamPlayPrefix(hit) else {
+            status = "\(hit.game.name) has no NotProton prefix. Programs run in a prefix only for the games NotProton runs."
+            return
+        }
+        var chosen = program
+        if chosen == nil {
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = true
+            panel.canChooseDirectories = false
+            panel.allowsMultipleSelection = false
+            panel.allowedContentTypes = PrefixRunner.extensions.compactMap { UTType(filenameExtension: $0) }
+            panel.directoryURL = lastPrefixProgram(hit)?.deletingLastPathComponent() ?? hit.folder
+            panel.prompt = "Run"
+            panel.message = "Choose a Windows program (exe, msi, bat or cmd) to run in \(hit.game.name)'s prefix, with the runner the game uses."
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            chosen = url
+        }
+        guard let program = chosen else { return }
+        let key = gameKey(hit.folder, hit.game.name)
+        busy = true
+        Task {
+            let result = await Task.detached { PrefixRunner.run(program, in: pfx) }.value
+            switch result {
+            case .success(let line):
+                PrefixRunner.remember(program, for: key)
+                status = line
+                note("\(hit.game.name): \(line)")
+            case .failure(let failure):
+                status = "\(hit.game.name): \(failure.message)"
+                note(status)
+            }
+            busy = false
+        }
+    }
+
+    /// Installs or removes the selected games' fixes, or those of `only`: the games the
+    /// notice above the tabs names.
+    func apply(install: Bool, only: [Hit]? = nil) {
+        guard !busy else { return }
+        // A row waiting for a recipe is only removed: what MacGameFix kept for
+        // the game's earlier builds goes.
+        // An installed fix is one to install again when the person chose its other way.
+        let targets = (only ?? selected).filter {
+            install ? $0.blocker == nil && ($0.state != .installed || movesWay($0)) : $0.state != .absent
+        }
+        guard !targets.isEmpty else {
+            status = install ? "Nothing selected needs installing." : "Nothing selected is installed."
+            return
+        }
+        if install, !confirmGameApps(targets.filter(\.game.inApp)) { return }
+        // NotProton's rows are switched on in Steam's launch options, which Steam writes over
+        // while it is open: the person is offered to quit it first.
+        var quitSteam = false
+        if install {
+            switch confirmSteamClosed(targets.filter(usesRows)) {
+            case .cancel: return
+            case .quit: quitSteam = true
+            case .asItIs: break
+            }
+        }
+        busy = true
+        Task {
+            var done = 0, failed = 0
+            if quitSteam {
+                status = "Quitting Steam…"
+                if await Self.quitSteam() { note("Steam quit, so the rows can be switched on.") }
+                else { note("Steam did not quit: the files go in and the rows stay off until an install with Steam closed.") }
+            }
+            for hit in targets {
+                done += 1
+                let doing = "\(install ? "Installing" : "Removing") \(hit.game.name) (\(done) of \(targets.count))"
+                status = doing + "…"
+                note(""); note("▸ \(hit.game.name) — \(hit.folder.path)")
+                if hit.game.needsPrefix { for p in hit.chosen { note("  into the \(p.label)") } }
+                let started = Date()
+                if install, hit.game.hasRowWay {
+                    note(way(hit) == "plugin" ? "  loaded by NotProton's Game fix row: nothing goes into the game's folder" : "  beside the game, in its folder")
+                }
+                let code = await Fixer.run(hit.game, folder: hit.folder, prefixes: hit.chosen.map(\.path.path),
+                                           catalog: resources, install ? [] : ["--restore"],
+                                           way: install && hit.game.hasRowWay ? way(hit) : nil,
+                                           onProgress: { fraction in
+                    Task { @MainActor in
+                        self.progress = fraction
+                        self.status = doing + ": \(Int(fraction * 100)) %"
+                    }
+                }) { line in
+                    Task { @MainActor in self.note("  " + line) }
+                }
+                await Task.yield()
+                progress = nil
+                let long = install && Date().timeIntervalSince(started) >= Self.longInstall
+                if let i = hits.firstIndex(where: { $0.id == hit.id }) {
+                    var h = await probe(hits[i])
+                    // The list may have changed while the installer was asked: found again by its id.
+                    guard let j = hits.firstIndex(where: { $0.id == hit.id }) else { continue }
+                    // The re-probe is the authority, not the exit code.
+                    let took = h.state == .notNeeded || (install ? h.state == .installed
+                        : h.state == .absent || (hit.state == .noRecipe && h.state == .noRecipe))
+                    if code != 0 { failed += 1; h.outcome = "Failed — see the log" }
+                    else if !took { failed += 1; h.outcome = "Did not take — see the log" }
+                    // A success is already in the state beside it, and in the status line.
+                    else { h.outcome = nil }
+                    h.selected = false
+                    hits[j] = h
+                    // Minutes went by: said where the user is now, the window may be closed or behind.
+                    // It is given a second: the window may be closed and waiting on this to quit, and
+                    // a question about notifications nobody answers must not hold it.
+                    if long {
+                        let name = hit.game.name, good = code == 0 && took
+                        Task.detached {
+                            await Notifier.say(name, good ? "The fix is installed: the game is ready to play."
+                                                          : "The install did not finish. MacGameFix's log says why.")
+                        }
+                        try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    }
+                }
+            }
+            busy = false
+            status = failed == 0 ? "Done: \(done) game(s)." : "Done, \(failed) of \(done) need attention."
+        }
+    }
+
+    /// Whether Install would move this installed fix to the other way the person chose.
+    func movesWay(_ hit: Hit) -> Bool {
+        guard hit.offersRowWay, let installed = hit.way else { return false }
+        return installed != way(hit)
+    }
+
+    /// Whether installing this fix puts rows into NotProton: one loaded by the "Game fix"
+    /// row, or a prefix fix with rows going into a prefix NotProton keeps.
+    func usesRows(_ hit: Hit) -> Bool {
+        if hit.game.hasRowWay { return way(hit) == "plugin" }
+        return hit.game.hasRows && hit.chosen.contains { $0.kind == .steamPlay }
+    }
+
+    nonisolated private static func processes() -> [String] {
+        NotProtonPlugins.command("/bin/ps", ["-axo", "comm="], [:]).1.split(separator: "\n").map(String.init)
+    }
+    nonisolated private static func steamOpen(_ names: [String]) -> Bool {
+        names.contains { $0.hasSuffix("/steam_osx") || $0.contains("/Steam.app/Contents/MacOS/steam") }
+    }
+
+    private enum SteamAnswer { case quit, asItIs, cancel }
+
+    /// With Steam open and a fix that puts rows into NotProton to install: quit Steam first,
+    /// install with the rows left off, or not at all. Steam is not quit under a running game.
+    private func confirmSteamClosed(_ hits: [Hit]) -> SteamAnswer {
+        guard !hits.isEmpty else { return .asItIs }
+        let names = Self.processes()
+        guard Self.steamOpen(names) else { return .asItIs }
+        let game = names.contains { $0.hasSuffix("/wineserver") || $0.contains("wineserver") }
+        let alert = NSAlert()
+        alert.messageText = "Steam is open"
+        let what = hits.count == 1 ? "\(hits[0].game.name)'s fix" : "These fixes"
+        alert.informativeText = what + " \(hits.count == 1 ? "is" : "are") switched on in the game's launch options, which Steam "
+            + "writes over while it is open. "
+            + (game ? "A game is running, so Steam is left open: the files go in now and the fix stays off until you "
+                    + "install again with Steam closed, or switch its row on in the game's Compatibility page."
+                    : "Quit Steam and the fix is switched on now. With Steam left open the files go in and the fix stays "
+                    + "off until you switch its row on in the game's Compatibility page.")
+        if !game { alert.addButton(withTitle: "Quit Steam and Install") }
+        alert.addButton(withTitle: game ? "Install" : "Install with Steam Open")
+        alert.addButton(withTitle: "Cancel")
+        let answer = alert.runModal()
+        if game { return answer == .alertFirstButtonReturn ? .asItIs : .cancel }
+        switch answer {
+        case .alertFirstButtonReturn: return .quit
+        case .alertSecondButtonReturn: return .asItIs
+        default: return .cancel
+        }
+    }
+
+    /// Asks Steam to quit, as its own Quit does, and waits until its process is gone: true
+    /// when it is, within 45 seconds.
+    private static func quitSteam() async -> Bool {
+        for app in NSRunningApplication.runningApplications(withBundleIdentifier: "com.valvesoftware.steam") { app.terminate() }
+        for _ in 0..<90 {
+            if !steamOpen(await Task.detached { processes() }.value) { return true }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+        }
+        return false
+    }
+
+    /// A fix that changes a macOS game's own app is asked about first, as a
+    /// CrossOver app is in Improvements: it signs the app again. Keep asks too,
+    /// since the agent then does it in the background.
+    private func confirmGameApps(_ hits: [Hit], keep: Bool = false) -> Bool {
+        guard !hits.isEmpty else { return true }
+        let alert = NSAlert()
+        alert.messageText = hits.count == 1 ? "Change \(hits[0].game.name)'s app?" : "Change \(hits.count) games' apps?"
+        alert.informativeText = (hits.count == 1
+            ? "MacGameFix writes the recipe's bytes into its executable and signs it again ad hoc, so the developer's "
+                + "signature no longer covers the executable."
+            : "MacGameFix writes the recipe's bytes into the executables of "
+                + ListFormatter.localizedString(byJoining: hits.map(\.game.name))
+                + " and signs each again ad hoc, so the developers' signatures no longer cover them.")
+            + " macOS may ask you to allow MacGameFix under App Management. Remove puts the original back from the "
+            + "copy MacGameFix keeps."
+            + (keep ? " With Keep on, the agent does this in the background whenever the fix is missing, after a game "
+                + "update too, without asking again." : "")
+        alert.addButton(withTitle: keep ? "Keep" : "Install")
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+}
+
+// MARK: - Wine modules
+
+/// One improvement in one CrossOver, with what its installer says.
+struct EngineRow: Identifiable {
+    let target: EngineTarget
+    let part: EnginePart
+    var state: EngineState = .unknown
+    /// The improvement no longer goes into this CrossOver, and an update only takes out what an
+    /// earlier install put there (Engine.statusDetail).
+    var leaving = false
+    /// What the last install or removal left, when it needs the user.
+    var outcome: String?
+
+    var id: String { "\(part.rawValue)|\(target.id)" }
+}
+
+extension Model {
+    /// Whether the agent keeps this improvement in this CrossOver.
+    func engineKept(_ row: EngineRow) -> Bool { settings.kept(row.part, row.target.key) }
+
+    /// Whether the agent keeps the improvement there from now on. Its switch in
+    /// Improvements sets this and also installs or removes it (setEngineOn).
+    func setEngineKept(_ row: EngineRow, _ on: Bool) {
+        settings.setKept(row.part, row.target.key, on)
+        settings.save()
+        objectWillChange.send()
+    }
+
+    /// The rows of one improvement, in the order the CrossOvers were found.
+    func engineRows(_ part: EnginePart) -> [EngineRow] { engineRows.filter { $0.part == part } }
+
+    /// Only a CrossOver there are modules for, of its exact build and Wine, can be turned on.
+    func engineSelectable(_ row: EngineRow) -> Bool { row.state != .noModules && row.state != .unknown }
+    /// Whether this CrossOver's modules are only kept (engine/support.json), not maintained.
+    func engineOnlyKept(_ target: EngineTarget) -> Bool { engineBuilds.first { $0.build == target.build }?.kept(for: target) ?? false }
+    /// A state as a report words it: a CrossOver that is no longer maintained says so.
+    func engineStateLine(_ row: EngineRow) -> String {
+        engineOnlyKept(row.target) ? "\(row.state.label), \(Engine.keptNote.lowercased())" : row.state.label
+    }
+
+    /// An improvement's switch is the action: on installs it into that CrossOver and
+    /// keeps it there, off puts CrossOver's own files back and leaves it alone. A
+    /// CrossOver app is asked about first, since it changes the app.
+    func setEngineOn(_ row: EngineRow, _ on: Bool) {
+        if on, row.target.app != nil, !confirmApp([row]) { objectWillChange.send(); return }
+        setEngineKept(row, on)
+        engineBatch([row], install: on)
+    }
+
+    /// The improvements a game's fix needs that are in no CrossOver: the Games tab says so beside it.
+    /// Unknown until the CrossOvers have been looked at.
+    func missingImprovements(_ game: Game) -> [EnginePart] {
+        guard !engineRows.isEmpty else { return [] }
+        return game.neededParts.filter { part in
+            EnginePart.offered.contains(part) && !engineRows(part).contains { [.installed, .outdated].contains($0.state) }
+        }
+    }
+
+    /// All, or None, for one improvement: every CrossOver it is available for, after one question.
+    func setAllEngine(_ part: EnginePart, _ on: Bool) {
+        let rows = engineRows(part).filter { engineSelectable($0) && engineKept($0) != on }
+        guard !rows.isEmpty else { return }
+        let alert = NSAlert()
+        alert.messageText = on ? "Install \(part.title) into \(rows.count) CrossOver install(s)?"
+            : "Remove \(part.title) from \(rows.count) CrossOver install(s)?"
+        alert.informativeText = rows.map(\.target.name).joined(separator: "\n")
+        alert.addButton(withTitle: on ? "Install" : "Remove")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        if on, rows.contains(where: { $0.target.app != nil }), !confirmApp(rows.filter { $0.target.app != nil }) { return }
+        for row in rows { setEngineKept(row, on) }
+        engineBatch(rows, install: on)
+    }
+
+    private func confirmApp(_ rows: [EngineRow]) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Change CrossOver itself?"
+        alert.informativeText = "MacGameFix puts " + ListFormatter.localizedString(byJoining: Array(Set(rows.map(\.part.title))).sorted())
+            + " into " + Array(Set(rows.map(\.target.name))).sorted().joined(separator: ", ")
+            + ". macOS asks you to allow MacGameFix under App Management, and the app is signed again ad hoc, "
+            + "so CodeWeavers' signature no longer covers it. Turning it off puts CrossOver's own files back."
+        alert.addButton(withTitle: "Install")
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    /// Whether macOS lets MacGameFix change this CrossOver's files: App
+    /// Management, for a CrossOver app; a runner is not an app and needs none.
+    /// The asking is a write, an empty file made and removed beside the modules,
+    /// which also puts MacGameFix in System Settings' list when it is refused.
+    nonisolated static func mayChange(_ target: EngineTarget) -> Bool {
+        guard target.app != nil else { return true }
+        let probe = target.root.appendingPathComponent("lib/wine/.macgamefix-access")
+        guard FileManager.default.createFile(atPath: probe.path, contents: Data()) else { return false }
+        try? FileManager.default.removeItem(at: probe)
+        return true
+    }
+
+    /// The rows macOS lets this app change. A refused write makes macOS show its
+    /// own notification, so nothing more is asked here: a CrossOver app it refused
+    /// is kept in appManagementBlocked, for the Improvements tab's notice.
+    func allowedToChange(_ rows: [EngineRow]) -> [EngineRow] {
+        // A CrossOver has a row for each improvement: it is asked once, and named once.
+        var may: [String: Bool] = [:]
+        for row in rows where may[row.target.root.path] == nil { may[row.target.root.path] = Model.mayChange(row.target) }
+        let blocked = rows.filter { may[$0.target.root.path] == false }
+        appManagementBlocked = Model.blockedNames(before: appManagementBlocked, checked: rows.map(\.target.name),
+                                                  refused: blocked.map(\.target.name))
+        return rows.filter { row in !blocked.contains { $0.id == row.id } }
+    }
+
+    /// The notice's CrossOvers after a check: those refused before and not looked at now, then
+    /// those refused now, each once and in that order.
+    nonisolated static func blockedNames(before: [String], checked: [String], refused: [String]) -> [String] {
+        var names: [String] = []
+        for name in before.filter({ !checked.contains($0) }) + refused where !names.contains(name) { names.append(name) }
+        return names
+    }
+
+    /// Check Again: each CrossOver app an improvement is kept in, or that was refused.
+    func checkAppManagement() {
+        _ = allowedToChange(engineRows.filter {
+            $0.target.app != nil && (engineKept($0) || appManagementBlocked.contains($0.target.name))
+        })
+    }
+
+    func openAppManagement() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AppBundles") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// Installs into, or removes from, each of these CrossOver installs in turn.
+    func engineBatch(_ rows: [EngineRow], install: Bool) {
+        guard !busy, !rows.isEmpty else { return }
+        let allowed = allowedToChange(rows)
+        let refused = Array(Set(rows.filter { row in !allowed.contains { $0.id == row.id } }.map(\.target.name))).sorted()
+        let needs = refused.isEmpty ? "" : " " + ListFormatter.localizedString(byJoining: refused)
+            + " " + (refused.count == 1 ? "needs" : "need") + " App Management: see Improvements."
+        guard !allowed.isEmpty else { status = needs.trimmingCharacters(in: .whitespaces); return }
+        let rows = allowed
+        busy = true
+        Task {
+            var failed = 0
+            for (n, row) in rows.enumerated() {
+                status = "\(install ? "Installing \(row.part.title) into" : "Removing \(row.part.title) from") \(row.target.name)"
+                    + (rows.count > 1 ? " (\(n + 1) of \(rows.count))…" : "…")
+                note(""); note("▸ \(row.part.title) — \(row.target.name) — \(row.target.root.path)")
+                let code = await Engine.run(row.target, part: row.part, catalog: modulesDir, install ? [] : ["--restore"]) { line in
+                    Task { @MainActor in self.note("  " + line) }
+                }
+                await Task.yield()
+                // As with the games, the state asked afterwards is the authority.
+                let (state, leaving) = await Engine.statusDetail(row.target, part: row.part, catalog: modulesDir)
+                // An update of a NotProton runner the modules no longer go into takes out what an
+                // earlier install put there: nothing of the improvement is left for it, and that
+                // is the update done, not a failure. The runner then leaves the list.
+                let retired = install && code == 0 && state == .noModules && row.target.app == nil
+                if retired { settings.forget(row.part, row.target.key); settings.save() }
+                let took = install ? state == .installed || retired : state == .absent
+                if let i = engineRows.firstIndex(where: { $0.id == row.id }) {
+                    engineRows[i].state = state
+                    engineRows[i].leaving = leaving
+                    engineRows[i].outcome = code == 0 && took ? nil : "Failed — see the log in Settings"
+                }
+                if code != 0 || !took { failed += 1 }
+            }
+            busy = false
+            status = (failed == 0 ? "Done." : "\(failed) of \(rows.count) need attention — see the log in Settings.") + needs
+        }
+    }
+
+    // MARK: The controllers
+
+    /// The Game Feel tab is there while something reads its options: a CrossOver with the Wine
+    /// modules that do, those that carry winebus.so (an older build of them reads them too, so a
+    /// new build of the modules does not hide the tab), or NotProton with the DualSense
+    /// controllers plugin, whose library reads the same files. Until 2.0.1 only the first
+    /// counted, and whoever plays on NotProton alone never saw the tab.
+    var padAvailable: Bool {
+        engineRows(.controls).contains { row in
+            [.installed, .outdated].contains(row.state) && (engineBuilds.first { $0.build == row.target.build }?.files.keys
+                .contains { $0.hasSuffix("unix/winebus.so") } ?? false)
+        } || Self.padPlugin(plugins)
+    }
+
+    /// Whether NotProton has the DualSense controllers plugin: in place, or installed and waiting
+    /// for the next pass to bring it up to date.
+    nonisolated static func padPlugin(_ plugins: [(id: String, label: String, state: NotProtonPlugins.State)]?) -> Bool {
+        plugins?.contains { $0.id == RowsByGame.controls && [.inPlace, .behind].contains($0.state) } ?? false
+    }
+
+    /// The first time something that reads them is in, the options start as they were
+    /// measured; after that they are written once a launch, so the files carry this version's
+    /// keys and suggested settings. Asked after each look at CrossOver and at the plugins,
+    /// whichever comes first.
+    private func writePadOnce() {
+        guard padAvailable, !padWritten else { return }
+        padWritten = true
+        let fresh = !PadStore.exists
+        setPad { if fresh { $0 = PadStore() } }
+    }
+
+    /// The Steam games on this Mac, and what the modules logged since the last look.
+    func scanPad() {
+        let extra = extraFolders
+        Task {
+            let games = await Task.detached { () -> [InstalledGame] in
+                // Which game each exe is, for the modules in a CrossOver bottle.
+                PadExes.keep()
+                return SteamGames.installed(extra: extra)
+            }.value
+            padGames = games
+            var store = PadStore.exists ? PadStore.load() : pad
+            if store.absorbLog(names: { Dictionary(games.map { ($0.appid, $0.name) }, uniquingKeysWith: { a, _ in a }) }) {
+                store.save()
+            }
+            pad = store
+            // What the store says of each game decides its XInput by default.
+            if padAvailable, await store.learnStore(games) {
+                var fresh = PadStore.load()
+                for (appid, game) in store.games where game.dualSense != nil || game.storeUnknown {
+                    var entry = fresh.games[appid] ?? PadGame(name: game.name)
+                    entry.dualSense = game.dualSense
+                    entry.storeUnknown = game.storeUnknown
+                    fresh.games[appid] = entry
+                }
+                fresh.save()
+                fresh.writeConfig(presets: padPresets)
+                pad = fresh
+            }
+        }
+    }
+
+    /// A change to the options: kept, and written for the modules at once. It
+    /// starts from pad.json as it is, since the agent adds what it reads of the log.
+    func setPad(log: String? = nil, _ change: (inout PadStore) -> Void) {
+        if let log { WindowLog.shared.note(log) }
+        var store = PadStore.exists ? PadStore.load() : pad
+        change(&store)
+        store.save()
+        store.writeConfig(presets: padPresets)
+        pad = store
+    }
+
+    /// The modules' diagnostics for one game, for a report.
+    func setPadDiagnose(_ game: InstalledGame, _ on: Bool) {
+        setPad(log: "\(game.name) — Game Feel diagnostics " + (on ? "on" : "off")) { store in
+            var entry = store.games[game.appid] ?? PadGame(name: game.name)
+            entry.name = game.name
+            entry.diagnose = on
+            store.games[game.appid] = entry.isEmpty ? nil : entry
+        }
+    }
+
+    /// One game's report, saved where the user chooses, and a new issue opened
+    /// with the template it belongs to, for the user to attach it.
+    func padReport(_ game: InstalledGame) {
+        guard savePadReport(game, as: "MacGameFix report") else { return }
+        if let link = Issue.new(template: "controller.yml",
+                                ["title": "[Controller] \(game.name)",
+                                 "game": "\(game.name) (\(SteamGames.label(game.appid)))"]) {
+            NSWorkspace.shared.open(link)
+        }
+    }
+
+    /// The same report, and the settings form opened with the game's settings in
+    /// it, for settings that felt right to become a game's suggested ones.
+    func padShare(_ game: InstalledGame) {
+        guard savePadReport(game, as: "MacGameFix settings") else { return }
+        let store = PadStore.exists ? PadStore.load() : pad
+        if let link = store.shareIssue(appid: game.appid, name: game.name, presets: padPresets) {
+            NSWorkspace.shared.open(link)
+        }
+    }
+
+    /// The same report, and the form for a game that vibrates opened with the pad, the
+    /// connection and the identity the modules saw last and the library the game's folder
+    /// shows, for the list of games played for vibration.
+    func padVibrates(_ game: InstalledGame) {
+        guard savePadReport(game, as: "MacGameFix vibration report") else { return }
+        let store = PadStore.exists ? PadStore.load() : pad
+        let presets = padPresets, extra = extraFolders
+        let log = (try? String(contentsOf: PadStore.log, encoding: .utf8)) ?? ""
+        Task {
+            let library = await Task.detached {
+                ProbeGames.all(extra: extra).first { $0.appid == game.appid }.flatMap { Probe.look($0).padLibrary }
+            }.value
+            if let link = store.vibratesIssue(appid: game.appid, name: game.name, presets: presets,
+                                              library: library, log: log) {
+                NSWorkspace.shared.open(link)
+            }
+        }
+    }
+
+    /// Saves a game's report where the user chooses and shows it in the Finder;
+    /// false if the user cancels or it could not be written.
+    private func savePadReport(_ game: InstalledGame, as kind: String) -> Bool {
+        let store = PadStore.exists ? PadStore.load() : pad
+        let text = store.report(appid: game.appid, name: game.name, presets: padPresets,
+                                engines: engineRows.map { ("\($0.target.name) — \($0.part.short)", $0.target.build, engineStateLine($0)) })
+        return saveReport(text, as: kind, for: game.name)
+    }
+
+    private func saveReport(_ text: String, as kind: String, for name: String) -> Bool {
+        let day = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withFullDate])
+        let safe = name.components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined(separator: " ")
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "\(kind) - \(safe) - \(day).md"
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        do { try text.write(to: url, atomically: true, encoding: .utf8) } catch {
+            note("The report could not be saved: \(error.localizedDescription)")
+            return false
+        }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+        return true
+    }
+
+    // MARK: The Report tab
+
+    /// Every Steam game's folder, looked for again, with the fix the catalog has for it.
+    func scanProbe() {
+        let extra = extraFolders
+        Task {
+            let (games, fixes) = await Task.detached { () -> ([ProbeGame], [String: String]) in
+                let games = ProbeGames.all(extra: extra)
+                let catalog = Catalog.games(in: Catalog.active().dir)
+                var fixes: [String: String] = [:]
+                for game in games {
+                    if let fix = catalog.first(where: { $0.isRooted(at: game.folder) }) { fixes[game.id] = fix.name }
+                }
+                return (games, fixes)
+            }.value
+            probeGames = games
+            probeFixes = fixes
+        }
+    }
+
+    /// A game's report, saved where the user chooses, and the issue form for a game
+    /// that does not work opened with the game and what goes wrong in it.
+    func probeReport(_ game: ProbeGame, symptom: ProbeSymptom, findings: ProbeFindings) {
+        let engines = engineRows.map { ("\($0.target.name) — \($0.part.short)", $0.target.build, engineStateLine($0)) }
+        let log = (try? String(contentsOf: PadStore.log, encoding: .utf8)) ?? ""
+        let padLines = log.split(separator: "\n").map(String.init).filter { $0.contains(" game=\(game.appid) ") }
+        let text = Probe.report(game, symptom: symptom.rawValue, findings: findings, fix: probeFixes[game.id],
+                                engines: engines, padLines: padLines)
+        guard saveReport(text, as: "MacGameFix game report", for: game.name) else { return }
+        if let link = Issue.new(template: "game-report.yml",
+                                ["title": "[Game] \(game.name)",
+                                 "game": "\(game.name) (\(SteamGames.label(game.appid)))",
+                                 "what": symptom.rawValue + ". "]) {
+            NSWorkspace.shared.open(link)
+        }
+    }
+
+    // MARK: A fix's report, from Games
+
+    /// The row It Works… or Works Without the Fix… acts on: one game selected in
+    /// Games, its fix installed, or not installed, as the row last read it.
+    func fixReportHit(_ kind: FixReport.Kind) -> Hit? {
+        FixReport.target(selected, kind: kind)
+    }
+
+    /// The game's fix report, saved where the user chooses, and the form for a fix
+    /// that works, or for a game that works without it, opened with what the report
+    /// read filled in. Its installer is asked again first: a game update that took
+    /// the fix away, or the agent putting it back, does not show in the row until
+    /// the next scan, and the report and the form would then say the other state.
+    func fixReport(_ kind: FixReport.Kind) {
+        guard !busy, let hit = fixReportHit(kind) else { return }
+        busy = true
+        status = "Making \(hit.game.name)'s fix report…"
+        let session = FixReport.session(log, game: hit.game.name, folder: hit.folder)
+        let engines = engineRows.map { ("\($0.target.name) — \($0.part.short)", $0.target.build, engineStateLine($0)) }
+        let catalog = resources
+        Task {
+            let made = await FixReport.make(hit, kind: kind, catalog: catalog, session: session, engines: engines)
+            busy = false
+            status = ""
+            if let why = FixReport.refusal(hit.game.name, state: made.state, kind: kind) {
+                if let i = hits.firstIndex(where: { $0.id == hit.id }) {
+                    hits[i].state = made.state
+                    if !hits[i].selectable { hits[i].selected = false }
+                }
+                status = why
+                return
+            }
+            guard saveReport(made.text, as: kind.file, for: hit.game.name) else { return }
+            if let link = made.issue { NSWorkspace.shared.open(link) }
+        }
+    }
+
+    /// A game's own options; a game left with none and nothing seen is forgotten.
+    func setPadGame(_ game: InstalledGame, _ change: (inout PadOptions) -> Void) {
+        setPad(log: "\(game.name) — Game Feel options saved") { store in
+            var entry = store.games[game.appid] ?? PadGame(name: game.name)
+            entry.name = game.name
+            change(&entry.options)
+            store.games[game.appid] = entry.isEmpty ? nil : entry
+        }
+    }
+
+    func exportPad() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "MacGameFix controllers.json"
+        panel.allowedContentTypes = [.json]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try pad.export(presets: padPresets).write(to: url, options: .atomic)
+            status = "Exported the controller settings of \(pad.games.count) game(s)."
+        } catch {
+            status = "Could not export: \(error.localizedDescription)"
+        }
+    }
+
+    /// On, and behind: newer modules came, or something put CrossOver's own files back.
+    func engineBehind(_ row: EngineRow) -> Bool {
+        // Only an improvement still offered: Update All must not put Rosetta's CPU back in.
+        EnginePart.offered.contains(row.part) && engineKept(row) && [.outdated, .absent, .half].contains(row.state)
+    }
+
+    /// Finds the CrossOver apps and runners and asks the installer about each.
+    func scanEngine() {
+        guard !busy else { return }
+        busy = true
+        status = "Looking at CrossOver and the NotProton runners…"
+        Task {
+            let found = await Task.detached { Engine.targets() }.value
+            var rows = EnginePart.allCases.flatMap { part in found.map { EngineRow(target: $0, part: part) } }
+            for i in rows.indices {
+                (rows[i].state, rows[i].leaving) = await Engine.statusDetail(rows[i].target, part: rows[i].part, catalog: modulesDir)
+            }
+            engineRows = rows
+            busy = false
+            status = found.isEmpty ? "No CrossOver or NotProton runner found." : "\(found.count) CrossOver install(s) found."
+            // What the Game Mode switch of an earlier version left is taken away here too, for
+            // anyone who keeps the agent off (GameMode.swift).
+            await Task.detached { GameMode.remove() }.value
+            // Once a launch: whether macOS lets this app change the CrossOver apps the
+            // modules are kept in. A refusal shows macOS's own notification, and the
+            // Improvements tab its notice; no alert of ours (one beside macOS's was
+            // one too many, 2026-10-20).
+            if !appManagementChecked {
+                appManagementChecked = true
+                let apps = rows.filter { $0.target.app != nil && engineKept($0) }
+                    .reduce(into: [EngineRow]()) { kept, row in if !kept.contains(where: { $0.target.id == row.target.id }) { kept.append(row) } }
+                if !apps.isEmpty { _ = allowedToChange(apps) }
+            }
+            writePadOnce()
+        }
+    }
+
+}
+
+// MARK: - Interface
+
+/// The size of the window's content, for the sheets that hang from it.
+private struct WindowSizeEnvironment: EnvironmentKey {
+    static let defaultValue = CGSize.zero
+}
+
+extension EnvironmentValues {
+    var windowSize: CGSize {
+        get { self[WindowSizeEnvironment.self] }
+        set { self[WindowSizeEnvironment.self] = newValue }
+    }
+}
+
+extension View {
+    /// A Game Feel sheet: as large as its options want, and never larger than the
+    /// window, whose edges cut off a sheet that does not fit. The form scrolls.
+    func padSheetSize(in window: CGSize) -> some View {
+        frame(width: window.width > 0 ? min(820, max(520, window.width - 40)) : 820,
+              height: window.height > 0 ? min(860, max(400, window.height - 40)) : 860)
+    }
+}
+
+struct ContentView: View {
+    @StateObject private var model = Model()
+    @State private var windowSize = CGSize.zero
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if model.hasBanner { UpdateBanner(model: model) }
+            if !model.behind.isEmpty { FixesBanner(model: model) }
+            if model.pluginsNotice { PluginsBanner(model: model) }
+            TabView {
+                GamesView(model: model).padding(.top, 6)
+                    .tabItem { Text("Games") }
+                EngineView(model: model).padding(.top, 6)
+                    .tabItem { Text("Improvements") }
+                NativeBuildsView(model: model).padding(.top, 6)
+                    .tabItem { Text("Recomp") }
+                if model.padAvailable {
+                    ControllersView(model: model).padding(.top, 6)
+                        .tabItem { Text("Game Feel") }
+                }
+                ReportView(model: model).padding(.top, 6)
+                    .tabItem { Text("Report") }
+                SettingsView(model: model).padding(.top, 6)
+                    .tabItem { Text("Settings") }
+            }
+            HStack {
+                if model.busy {
+                    if let progress = model.progress {
+                        ProgressView(value: progress).frame(width: 160)
+                    } else {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+                Text(model.status).font(.callout)
+            }
+        }
+        .padding(16)
+        // Six tabs of 107 pt each (the width "Improvements" sets), centred clear of the window's buttons:
+        // at 620 pt they went behind the toolbar's overflow menu (seen 2026-10-20).
+        .frame(minWidth: 720, minHeight: 460)
+        .onGeometryChange(for: CGSize.self, of: { $0.size }) { windowSize = $0 }
+        .environment(\.windowSize, windowSize)
+        // The plugins too, for the notice above the tabs: they were looked at only when Improvements opened.
+        .onAppear { model.scan(); model.refreshPlugins() }
+    }
+}
+
+/// What Settings › Updates and the notice above the tabs say, in one place: the
+/// window and --updates-report, which the tests read, have the same words.
+enum UpdateWords {
+    /// A catalog in use: its version, which is the moment it was made, and that day.
+    static func catalog(_ version: Int) -> String {
+        guard version > 0 else { return "no catalog" }
+        let day = Date(timeIntervalSince1970: TimeInterval(version)).formatted(date: .abbreviated, time: .omitted)
+        return "catalog \(version), of \(day)"
+    }
+
+    /// What the notice's one button does. Relaunch belongs to a new MacGameFix alone:
+    /// it shows once that app is downloaded and checked and no catalog waits, and it
+    /// always shows then. New fixes and Wine modules never ask for one: they are in use
+    /// as soon as they are taken. With a catalog waiting beside the app, Update comes
+    /// first and takes it, and Relaunch follows. A new MacGameFix this copy cannot put
+    /// in its own place, with nothing else waiting, has no button but What's New.
+    enum Step: String { case relaunch = "Relaunch", update = "Update", nothing = "none" }
+
+    static func step(catalogsWait: Bool, appReady: Bool, appCannot: Bool) -> Step {
+        if appReady && !catalogsWait { return .relaunch }
+        return catalogsWait || !appCannot ? .update : .nothing
+    }
+
+    /// The notice's line: `parts` is what waits, `ready` the downloaded app's version.
+    static func notice(_ step: Step, parts: [String], ready: String?) -> String {
+        if step == .relaunch, let ready { return "MacGameFix \(ready) is ready. Relaunch to finish updating." }
+        return "An update is available: \(parts.joined(separator: ", "))."
+    }
+
+    /// When anything new was last looked for, as Settings says it.
+    static func looked(_ date: Date?) -> String {
+        date.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "Not yet"
+    }
+
+    /// A choice or a value with its first letter raised: "Every hour".
+    static func raised(_ words: String) -> String { words.prefix(1).uppercased() + words.dropFirst() }
+
+    /// The games on this Mac whose fix is installed and has a newer build in the catalog
+    /// in use: the window's second notice, and the agent's notification.
+    static func behind(_ names: [String]) -> String {
+        "A newer fix is ready for: \(names.joined(separator: ", "))."
+    }
+
+    /// The games on this Mac that a catalog brought a first fix for: the agent's notification.
+    static func added(_ names: [String]) -> String {
+        "MacGameFix now has a fix for: \(names.joined(separator: ", ")), on this Mac."
+    }
+}
+
+/// What waits for the user, above every tab, as one update with one button: a newer
+/// MacGameFix, and the catalogs the agent was told to ask about first. On Automatic
+/// the catalogs are in place by the time anybody looks, and only a new MacGameFix
+/// shows here, downloaded already and waiting for Relaunch.
+struct UpdateBanner: View {
+    @ObservedObject var model: Model
+
+    var body: some View {
+        let step = model.noticeStep
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.down.circle.fill").foregroundStyle(.tint)
+                if model.appWorking, let offer = model.appOffer {
+                    ProgressView().controlSize(.small)
+                    Text("Downloading MacGameFix \(offer.version)…")
+                } else {
+                    Text(verbatim: model.noticeLine)
+                }
+                Spacer()
+                if let page = model.appOffer?.page {
+                    Button("What's New") { NSWorkspace.shared.open(page) }
+                }
+                switch step {
+                case .relaunch:
+                    Button("Relaunch") { model.installAppAndRelaunch() }
+                        .buttonStyle(.borderedProminent).disabled(model.busy)
+                        .help("Puts the new MacGameFix in this one's place and opens it.")
+                case .update:
+                    Button("Update") { model.updateNow() }
+                        .buttonStyle(.borderedProminent).disabled(model.busy || model.appWorking)
+                        .help("Takes everything that is new: the game fixes, the Wine modules, the NotProton plugins and MacGameFix itself, "
+                              + "which is checked to be signed as this one is and starts when you choose Relaunch.")
+                case .nothing:
+                    EmptyView()
+                }
+            }
+            ForEach(model.whatsNew.prefix(6), id: \.self) { line in
+                Text(verbatim: "• " + line).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            if model.appOffer != nil, let why = model.appCannot {
+                Text("\(why) Take the new MacGameFix from its page: What's New.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if !model.appError.isEmpty {
+                Text(model.appError).font(.caption).foregroundStyle(.orange)
+            }
+        }
+        .font(.callout)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+/// The games on this Mac whose fix is installed and has a newer build in the catalog in
+/// use, above every tab, with one button that installs it in each. A catalog that was
+/// taken changes nothing in a game's folder by itself: a game marked Keep gets the newer
+/// build from the agent within its next look, and any other waits for this.
+struct FixesBanner: View {
+    @ObservedObject var model: Model
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "arrow.triangle.2.circlepath.circle.fill").foregroundStyle(.tint)
+            Text(verbatim: UpdateWords.behind(model.behind.map(\.game.name))).lineLimit(2)
+            Spacer()
+            Button("Install") { model.apply(install: true, only: model.behind) }
+                .disabled(model.busy)
+                .help("Installs the newer build of the fix in each of these games, as Install Selected does in Games.")
+        }
+        .font(.callout)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+/// NotProton is on this Mac and none of MacGameFix's plugins is in it: said above the tabs, where
+/// it is seen from any of them. The section was the last but one of Improvements, and nothing
+/// outside it said the plugins have to be installed (the user, 2026-12-08). Not Now sends it away
+/// for good; the section keeps its button.
+struct PluginsBanner: View {
+    @ObservedObject var model: Model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Image(systemName: "puzzlepiece.extension.fill").foregroundStyle(.tint)
+                Text("NotProton's plugins are not installed: the game fixes and the DualSense controls for NotProton's games.")
+                    .lineLimit(2)
+                Spacer()
+                Button("Not Now") { model.dismissPluginsNotice() }
+                    .help("Hides this notice. The plugins stay in Improvements, NotProton plugins.")
+                Button(NotProtonPlugins.Step.install.rawValue) { model.installPlugins() }
+                    .disabled(model.busy)
+                    .help("Puts every plugin into NotProton. Quit Steam and NotProton first.")
+            }
+            // What the install said when it could not go ahead: Steam open, or a NotProton too old.
+            if !model.pluginsLine.isEmpty {
+                Text(model.pluginsLine).font(.caption).foregroundStyle(.secondary)
+                    .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .font(.callout)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+/// The games and their fixes, which go into each game's own folder.
+struct GamesView: View {
+    @ObservedObject var model: Model
+    /// Every supported game on this Mac first, whatever was chosen last time.
+    @State private var filter = GamesFilter.all
+    /// The game whose special instructions are open.
+    @State private var instructionsFor: Game?
+
+    /// Fixed: the game has its fix in place. All fixes adds the fixes for games not on this Mac.
+    enum GamesFilter: String, CaseIterable, Identifiable {
+        case all = "All", fixed = "Fixed", notFixed = "Not fixed", allFixes = "All fixes"
+        var id: String { rawValue }
+    }
+
+    /// A row: a game found on this Mac, or, under All fixes, one the catalog has a fix for that is not here.
+    struct GameRow: Identifiable {
+        let game: Game
+        let hit: Hit?
+        var id: String { hit?.id ?? "fix|" + game.name }
+    }
+
+    /// Fixed counts a fix of an older build, a half one and one that needs repair: each is on disk;
+    /// and a game whose fix is not needed where it runs now.
+    private func shows(_ hit: Hit) -> Bool {
+        if model.onlyReview && model.keptLine(hit)?.needsUser != true { return false }
+        switch filter {
+        case .all, .allFixes: return true
+        case .fixed: return [.installed, .outdated, .half, .broken, .notNeeded].contains(hit.state)
+        case .notFixed: return [.absent, .noCarrier, .noRecipe, .blocked].contains(hit.state)
+        }
+    }
+
+    private var shownHits: [Hit] { model.hits.filter(shows) }
+
+    private var rows: [GameRow] {
+        var rows = shownHits.map { GameRow(game: $0.game, hit: $0) }
+        if filter == .allFixes && !model.onlyReview {
+            let found = Set(model.hits.map(\.game.name))
+            rows += model.games.filter { !found.contains($0.name) }.map { GameRow(game: $0, hit: nil) }
+            rows.sort { $0.game.name.localizedCaseInsensitiveCompare($1.game.name) == .orderedAscending }
+        }
+        return rows
+    }
+
+    /// The table's selection is the hits' own, so Install and Remove Selected act on it.
+    private var selection: Binding<Set<Hit.ID>> {
+        Binding(get: { Set(model.hits.filter(\.selected).map(\.id)) },
+                set: { ids in
+                    for i in model.hits.indices {
+                        model.hits[i].selected = ids.contains(model.hits[i].id) && model.hits[i].selectable
+                    }
+                })
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("MacGameFix").font(.title2.bold())
+                Text("Fixes go into each game's own folder, a few also into its prefix or bottle, one into a macOS game's app, and never change CrossOver. Quit a game before changing its fix.")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .help("The Windows games' fixes work with CrossOver as it ships, CrossOver Preview, and Steam Play tools such as NotProton.")
+            }
+
+            HStack {
+                Button("Scan") { model.scan() }.disabled(model.busy)
+                Button("Add Folder…") { model.addFolder() }.disabled(model.busy)
+                Spacer()
+                Button("Select All") { selection.wrappedValue = Set(shownHits.map(\.id)) }
+                    .disabled(model.busy || shownHits.isEmpty)
+                Button("Install Selected") { model.apply(install: true) }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(model.busy || model.selected.isEmpty)
+                Button("Remove Selected") { model.apply(install: false) }
+                    .disabled(model.busy || model.selected.isEmpty)
+            }
+
+            HStack {
+                Picker("Show", selection: $filter) {
+                    ForEach(GamesFilter.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                if !model.toReview.isEmpty {
+                    Toggle("Only the marked games to review (\(model.toReview.count))", isOn: $model.onlyReview)
+                        .font(.callout)
+                }
+                Spacer()
+                if filter == .allFixes {
+                    Text("\(model.games.count) fix(es), \(Set(model.hits.map(\.game.name)).count) of their games on this Mac")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else if !model.hits.isEmpty {
+                    Text("\(shownHits.count) of \(model.hits.count) game(s)").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if rows.isEmpty {
+                VStack(spacing: 8) {
+                    Spacer()
+                    Text(model.busy ? "Looking…"
+                         : model.hits.isEmpty ? "No supported game found yet."
+                         : filter == .fixed ? "No game is fixed yet. Not fixed shows the supported games found."
+                         : "No game here.")
+                        .foregroundStyle(.secondary)
+                    Text("Supported: " + model.games.map(\.name).joined(separator: ", "))
+                        .font(.caption).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, minHeight: 180)
+            } else {
+                Table(rows, selection: selection) {
+                    TableColumn("Game") { row in
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(row.game.name).fontWeight(.semibold)
+                                if row.game.testing != nil || row.game.supportStatus == "WIP" {
+                                    Text(row.game.supportStatus == "WIP" ? "WIP" : "Testing")
+                                        .font(.caption2.bold())
+                                        .padding(.horizontal, 5).padding(.vertical, 1)
+                                        .background(.orange.opacity(0.2), in: Capsule())
+                                        .foregroundStyle(.orange)
+                                }
+                            }
+                            Text(row.game.symptom).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                            if row.game.instructions != nil {
+                                Button("Special instructions…") { instructionsFor = row.game }
+                                    .buttonStyle(.link).font(.caption)
+                                    .help("What this fix needs from you besides installing it, such as launch options.")
+                            }
+                        }
+                        .padding(.vertical, 3)
+                        .help((row.hit.map { $0.folder.path + "\n\n" } ?? "") + row.game.why + row.game.aboutTesting)
+                    }
+                    .width(min: 150, ideal: 200)
+                    TableColumn("Requires") { row in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(row.game.requirementNote ?? "—").font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                                .help(row.game.requirementNote ?? "")
+                            ForEach(model.missingImprovements(row.game)) { part in
+                                HStack(spacing: 4) {
+                                    Label("\(part.title) is not installed", systemImage: "exclamationmark.triangle.fill")
+                                        .labelStyle(.titleAndIcon).font(.caption).foregroundStyle(.orange).lineLimit(2)
+                                    Button("Install…") { model.setAllEngine(part, true) }
+                                        .controlSize(.mini).disabled(model.busy)
+                                }
+                                .help("This game's fix needs the \(part.title) improvement in the CrossOver that runs it. "
+                                      + "Install puts it into every CrossOver it is available for, as All does in Improvements.")
+                            }
+                        }
+                    }
+                    .width(min: 100, ideal: 140)
+                    TableColumn("Status") { row in
+                        if let hit = row.hit { GameStatusCell(hit: hit, model: model) }
+                        else { Text("Not on this Mac").foregroundStyle(.secondary) }
+                    }
+                    .width(min: 100, ideal: 120)
+                    TableColumn("Keep") { row in
+                        if let hit = row.hit {
+                            Toggle("", isOn: Binding(get: { model.isKept(hit) }, set: { model.setKept(hit, $0) }))
+                                .labelsHidden()
+                                .toggleStyle(.checkbox)
+                                .disabled((!hit.keepable && !model.isKept(hit)) || model.busy)
+                                .help(hit.game.byHand.map { "Installed from here only. " + $0 }
+                                      ?? "Keep it applied: put it back after a game update.")
+                        }
+                    }
+                    .width(44)
+                    TableColumn("Goes into") { row in
+                        if let hit = row.hit { GamePrefixCell(hit: hit, model: model) }
+                        else { Text("—").font(.caption).foregroundStyle(.secondary) }
+                    }
+                    .width(min: 110, ideal: 140)
+                }
+                .frame(minHeight: 260)
+                .contextMenu(forSelectionType: String.self) { ids in
+                    if ids.count == 1, let hit = model.hits.first(where: { ids.contains($0.id) }),
+                       model.steamPlayPrefix(hit) != nil {
+                        PrefixRunItems(hit: hit, model: model)
+                    }
+                }
+            }
+
+            // Under the table, not in the toolbar above: with these two its seven buttons come to about
+            // 790 pt (AppKit's push buttons of those titles, measured 2026-10-23), and the window's least
+            // width leaves 688.
+            HStack {
+                Text("Played a game? Select it to report that its fix works, or that it works without it.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                if model.selected.count == 1, model.selected.first?.game.exe.lowercased() == "forzahorizon6.exe" {
+                    Menu("Diagnostics") {
+                        Button("Enable HUD and counters") { model.setFH6Diagnostics(true) }
+                        Button("Disable HUD and counters") { model.setFH6Diagnostics(false) }
+                    }
+                    .disabled(model.busy)
+                    .help("For the next FH6 launch. Quit Steam first so its settings can be saved safely.")
+                }
+                if model.selected.count == 1, let hit = model.selected.first, model.steamPlayPrefix(hit) != nil {
+                    PrefixRunMenu(hit: hit, model: model, title: "Prefix")
+                }
+                Button("It Works…") { model.fixReport(.works) }
+                    .disabled(model.busy || model.fixReportHit(.works) == nil)
+                    .help("For one selected game whose fix is installed: saves its fix report and opens a new issue "
+                          + "on GitHub that says the fix works, for the list of verified games, with the game, the "
+                          + "versions and the fix's own log filled in, and where it runs when its folder shows it.")
+                Button("Works Without the Fix…") { model.fixReport(.without) }
+                    .disabled(model.busy || model.fixReportHit(.without) == nil)
+                    .help("For one selected game whose fix is not installed: saves its fix report and opens a new "
+                          + "issue on GitHub that says the game works without the fix, with the game and the versions "
+                          + "filled in. Remove the fix and play the moment it was for first.")
+            }
+        }
+        .sheet(item: $instructionsFor) { InstructionsSheet(game: $0) }
+    }
+}
+
+/// Run a program in a game's NotProton prefix: one picked now, or the last one again.
+struct PrefixRunItems: View {
+    let hit: Hit
+    @ObservedObject var model: Model
+
+    var body: some View {
+        Button("Run a Program in This Game's Prefix…") { model.runInPrefix(hit) }
+            .disabled(model.busy)
+            .help("Runs a Windows program, such as a mod installer or a mod manager, inside this game's NotProton "
+                  + "prefix with the runner the game uses. Quit the game first.")
+        if let last = model.lastPrefixProgram(hit) {
+            Button("Run \(last.lastPathComponent) Again") { model.runInPrefix(hit, program: last) }
+                .disabled(model.busy)
+                .help(last.path)
+        }
+    }
+}
+
+/// The same, as a menu under the games' table for the one selected game.
+struct PrefixRunMenu: View {
+    let hit: Hit
+    @ObservedObject var model: Model
+    let title: String
+
+    var body: some View {
+        Menu(title) { PrefixRunItems(hit: hit, model: model) }
+            .fixedSize()
+            .disabled(model.busy)
+            .help("Run a Windows program, such as a mod installer or a mod manager, in \(hit.game.name)'s NotProton prefix.")
+    }
+}
+
+/// A game's state, and below it what went wrong: the last install, what stops the
+/// buttons, or the agent's background attempt with its report.
+struct GameStatusCell: View {
+    let hit: Hit
+    @ObservedObject var model: Model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(hit.state.label).foregroundStyle(hit.state.color)
+            if let o = hit.outcome {
+                Text(o).font(.caption).foregroundStyle(.orange).lineLimit(2).help(o)
+            }
+            if let b = hit.blocker {
+                // Waiting for a recipe is not a fault: a catalog update ends it. Nor is a fix not needed.
+                Text(b).font(.caption).foregroundStyle([.noRecipe, .notNeeded].contains(hit.state) ? Color.secondary : Color.red).lineLimit(2).help(b)
+            }
+            // What the installer says of a fix it finds half in place (its "Why:" line): a fix in
+            // NotProton's plugins for a game moved to the FEX tool, where it is not loaded.
+            if hit.blocker == nil, hit.state == .half, let n = hit.note, !n.isEmpty {
+                let said = n.prefix(1).uppercased() + n.dropFirst()
+                Text(said).font(.caption).foregroundStyle(.orange).lineLimit(3).help(said)
+            }
+            if let line = model.keptLine(hit), line.word == "Failed" {
+                let detail = "In the background: \(line.detail ?? "the fix did not take.")"
+                Text(detail).font(.caption).foregroundStyle(.orange).lineLimit(2).help(detail)
+                if let r = line.report, let url = URL(string: r) {
+                    Button("Report on GitHub…") { NSWorkspace.shared.open(url) }.font(.caption).buttonStyle(.link)
+                }
+            }
+        }
+        .padding(.vertical, 3)
+    }
+}
+
+/// Where a fix that writes registry keys, or puts DLLs into a prefix, goes: a menu
+/// of every prefix and bottle found, any number of them checked. Two bottles of the
+/// same name (CrossOver's and another root's) are told apart by their folder.
+struct GamePrefixCell: View {
+    let hit: Hit
+    @ObservedObject var model: Model
+
+    /// The places offered: a fix for NotProton alone offers no CrossOver bottle.
+    private var places: [Prefix] {
+        hit.game.notProtonOnly ? hit.prefixes.filter { $0.kind == .steamPlay } : hit.prefixes
+    }
+
+    /// Whether installing into this prefix puts rows into NotProton's plugins. Not for a fix
+    /// with a choice of way: its places are named here only where the plugins cannot be used,
+    /// and there it goes beside the game. (NieR's row read "NotProton's plugins" as plain text
+    /// in exactly that case, with no way to choose them, 2026-12-04.)
+    private func rowsGoIn(_ p: Prefix) -> Bool {
+        p.kind == .steamPlay && hit.game.hasRows && !hit.game.hasRowWay
+    }
+
+    /// Where the fix is in place now, for a fix with two ways: the menu beside it names the
+    /// way of the next install, which is not always where the fix is.
+    private var installedWhere: String? {
+        guard let installed = hit.way else { return nil }
+        return installed == "plugin" ? "NotProton's plugins" : hit.game.inPrefix ? "its prefix" : "its folder"
+    }
+
+    /// Why the plugins are not offered, in sight: an item that is off in a menu says nothing,
+    /// and its reason was only in the help (a game on NotProton's FEX tool looked as if the
+    /// choice were missing, 2026-12-04). The cause here, the whole sentence with what to do
+    /// in the help.
+    @ViewBuilder private var noPlugins: some View {
+        if hit.offersRowWay, !hit.rowCan, let why = hit.rowWhy {
+            Text("No plugins: " + (why.components(separatedBy: ": ").first ?? why))
+                .font(.caption2).foregroundStyle(.secondary).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                .help("NotProton's plugins cannot be used here: " + why + ".")
+        }
+    }
+
+    /// A prefix NotProton keeps, for a fix that puts rows into NotProton: what the person
+    /// chooses there is NotProton's plugins, not a prefix. With two such prefixes, each by
+    /// its app id.
+    private func name(_ p: Prefix) -> String {
+        if rowsGoIn(p) {
+            return places.filter({ $0.kind == .steamPlay }).count > 1
+                ? "NotProton's plugins (\(p.path.deletingLastPathComponent().lastPathComponent))" : "NotProton's plugins"
+        }
+        guard hit.prefixes.filter({ $0.label == p.label }).count > 1 else { return p.label }
+        let root = p.path.deletingLastPathComponent()
+        return p.label + " (" + root.deletingLastPathComponent().lastPathComponent + "/" + root.lastPathComponent + ")"
+    }
+
+    /// Where a prefix fix goes, in words: its rows into NotProton's plugins and the rest into
+    /// the prefix NotProton keeps for the game, or all of it into a CrossOver bottle.
+    private func placeHelp(_ p: Prefix?) -> String {
+        guard let p else { return hit.game.prefixWhat + " no prefix found." }
+        if rowsGoIn(p) {
+            return "Its rows go into NotProton's plugins and are switched on for this game in Steam's launch options; "
+                + "what it keeps in the prefix goes into the one NotProton keeps for the game ("
+                + p.path.deletingLastPathComponent().lastPathComponent + ")."
+        }
+        return hit.game.prefixWhat + " " + p.label + "."
+    }
+
+    /// What each way means, where the fix is now when that is the other one, and why
+    /// NotProton's row cannot be used here when it cannot.
+    private func wayHelp(_ now: String) -> String {
+        var text: String
+        if hit.game.inPrefix {
+            text = now == "plugin"
+                ? "The fix's DLLs stay in NotProton's plugins: NotProton copies them into the game's prefix at each start, and its row is switched in the game's Compatibility page."
+                : "The fix's DLLs and overrides go into the game's prefix, once, by this install."
+        } else {
+            text = now == "plugin"
+                ? "NotProton loads the fix into the game: nothing goes into the game's folder, so a file verification or a game update in Steam leaves the fix alone."
+                : "The fix goes beside the game, in its folder, as it does on CrossOver. A file verification or a game update in Steam can take it out."
+        }
+        if let installed = hit.way, installed != now {
+            text += " It is installed " + (installed == "plugin" ? "in NotProton's plugins" : hit.game.inPrefix ? "in the game's prefix" : "in the game's folder") + " now; Install moves it."
+        }
+        if !hit.rowCan, let why = hit.rowWhy { text += " NotProton's plugins cannot be used here: " + why + "." }
+        return text
+    }
+
+    var body: some View {
+        if hit.game.inApp {
+            Text("Its app").font(.caption).foregroundStyle(.secondary)
+                .help("Changes the game's executable and signs it again ad hoc; the original is kept in MacGameFix's app-backup folder.")
+        } else if hit.offersRowWay && (!hit.game.needsPrefix || hit.rowCan || hit.way == "plugin") {
+            // Two ways in: the person chooses. What is checked is what the next install does.
+            // (A prefix fix has the row's way only in a prefix NotProton keeps: elsewhere its
+            // places are offered as before, below.)
+            let now = model.way(hit)
+            // The other way is named for where it is the way: beside the game is how a fix goes in
+            // on CrossOver, and under NotProton the plugins are. (A prefix fix's own way writes into
+            // the prefix whichever keeps it, so it keeps its name.)
+            let other = hit.game.inPrefix ? "Its prefix" : "CrossOver: its folder"
+            VStack(alignment: .leading, spacing: 2) {
+                Menu {
+                    Toggle("NotProton's plugins", isOn: Binding(get: { now == "plugin" }, set: { if $0 { model.chooseWay(hit, "plugin") } }))
+                        .disabled(!hit.rowCan)
+                    Toggle(other, isOn: Binding(get: { now == "folder" }, set: { if $0 { model.chooseWay(hit, "folder") } }))
+                } label: {
+                    Text(now == "plugin" ? "NotProton's plugins" : other).font(.caption)
+                }
+                .disabled(model.busy)
+                .help(wayHelp(now))
+                // Where it is now, in sight: the menu names the next install's way, and read
+                // as where the fix was (2026-12-04).
+                if let installedWhere {
+                    Text("Now in " + installedWhere + (hit.way == now ? "" : "; Install moves it"))
+                        .font(.caption2).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                }
+                noPlugins
+            }
+        } else if !hit.game.needsPrefix {
+            Text(hit.game.inPrefix ? "Its prefix" : "Its folder").font(.caption).foregroundStyle(.secondary)
+        } else if places.count <= 1 {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(hit.chosen.first.map(name) ?? "—").font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    .help(placeHelp(hit.chosen.first))
+                noPlugins
+            }
+        } else {
+            Menu {
+                ForEach(places) { p in
+                    Toggle(name(p), isOn: Binding(get: { hit.chosen.contains(p) },
+                                                  set: { on in model.choosePrefix(hit, p, on) }))
+                }
+            } label: {
+                Text(hit.chosen.isEmpty ? "Choose…"
+                     : hit.chosen.count == 1 ? name(hit.chosen[0]) : "\(hit.chosen.count) places")
+                    .font(.caption)
+            }
+            .disabled(model.busy)
+            .help(hit.chosen.count == 1 ? placeHelp(hit.chosen[0])
+                  : hit.game.prefixWhat + ": " + (hit.chosen.isEmpty ? "none chosen" : hit.chosen.map(name).joined(separator: ", ")) + ".")
+        }
+    }
+}
+
+/// The Wine modules: the part of MacGameFix that does change CrossOver. Each
+/// CrossOver has a switch, and the switch is the action; the tab also has the
+/// modules' own updates.
+/// Improvements: what MacGameFix changes in CrossOver itself, one section each with
+/// a switch per CrossOver, then Game Mode, which changes nothing in CrossOver, and the
+/// updates they share.
+struct EngineView: View {
+    @ObservedObject var model: Model
+
+    var body: some View {
+        Form {
+            if !model.appManagementBlocked.isEmpty {
+                Section {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label("macOS does not let MacGameFix change "
+                              + ListFormatter.localizedString(byJoining: model.appManagementBlocked) + ".",
+                              systemImage: "lock.shield")
+                        Text("Turn MacGameFix on in System Settings › Privacy & Security › App Management, then check again. "
+                             + "Releases signed with MacGameFix's Developer ID are expected to keep this permission across updates; the first update from a release made before the Developer ID, or a build not signed with it, may need it turned on again.")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        HStack {
+                            Spacer()
+                            Button("Check Again") { model.checkAppManagement() }
+                            Button("Open App Management…") { model.openAppManagement() }
+                                .keyboardShortcut(.defaultAction)
+                        }
+                    }
+                }
+            }
+
+            // First: under NotProton the plugins are how a game gets MacGameFix's fixes, and they
+            // were the last but one section of the tab (the user, 2026-12-08).
+            NotProtonPluginsSection(model: model)
+
+            // What MacGameFix keeps up for a CrossOver app. From 2.0.0 the other Wine modules for
+            // CrossOver are gone (the user, 2026-12-04: maintaining them for each CrossOver costs
+            // more than they give); the gamepad controls stay, for the stable CrossOver and the
+            // latest Preview (the user, 2026-12-06).
+            Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("Kept up for the stable CrossOver and the latest Preview", systemImage: "checkmark.seal")
+                    Text("DualSense controllers, below, goes into a CrossOver app itself and stays kept up there. "
+                         + "The other fixes for CrossOver go beside a game, in Games. Under NotProton nothing "
+                         + "here is needed: a game gets the controllers from NotProton's plugins.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            // An improvement that is no longer offered (EnginePart.offered) has nothing here, also
+            // where a CrossOver still has it from an earlier version (the user, 2026-12-06).
+            ForEach(EnginePart.offered) { part in ImprovementSection(part: part, model: model) }
+
+            Section {
+                // The switch turns the function on, which is the helper installed; a game is switched in
+                // NotProton. Its words were "Run the fans at full speed for the games that ask", which read
+                // as the games' own switch, and said neither that NotProton's option needs it nor what it
+                // puts on the Mac (the user, 2026-11-28).
+                Toggle("Enable Fans at full speed", isOn: Binding(
+                    get: { model.fansState != .absent }, set: { model.setFans($0) }))
+                    .disabled(model.busy)
+                    .help("Installs a small helper that turns both fans to their maximum when a game that asks for it "
+                          + "starts, and hands them back to macOS when it closes. A game asks with \"Max fan speed\" "
+                          + "switched on in its NotProton options (MGF_FANS=max in its Steam launch options does the same). "
+                          + "macOS asks for your password, because only an administrator can set "
+                          + "the fans. It can only raise them.")
+                Text("Needed for the Max fan speed option in NotProton: without it, the option is not offered. "
+                     + "It installs a helper that runs as administrator from the Mac's start, in "
+                     + "/Library/PrivilegedHelperTools with its LaunchDaemon, and the option in NotProton. "
+                     + "macOS asks for your password. Off removes them.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if model.fansState == .outdated {
+                    LabeledContent("This MacGameFix carries a newer helper") {
+                        Button("Update…") { model.setFans(true) }.disabled(model.busy)
+                    }
+                    .foregroundStyle(.orange)
+                }
+                if model.fansState != .absent && !model.fansLine.isEmpty {
+                    Text(model.fansLine).font(.caption).foregroundStyle(.secondary)
+                }
+                if !model.fansError.isEmpty {
+                    Text(model.fansError).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                }
+            } header: {
+                ImprovementHeader(symbol: "fan", title: "Fans",
+                                  summary: "macOS raises the fans about a minute late; by then it has cut the processor to less than half its speed. With the fans already turning, it does not.",
+                                  count: model.fansState == .absent ? "Off" : "On")
+            } footer: {
+                Text("Once enabled, turn it on for each game in NotProton's options for that game, under MacGameFix / Performance: Max fan speed. A game that runs hot can also be shown fewer processors there. For the games NotProton runs. Apple silicon only.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                Toggle("Keep each game's compiled shaders whole", isOn: Binding(get: { model.settings.shaderCache },
+                                                                              set: { model.setShaderCache($0) }))
+                    .help("macOS keeps the shaders a game compiled in one of several files, and hands the game whichever is "
+                          + "free at its next start: sometimes an empty one, and the game compiles them all again. With "
+                          + "this on, once a game is closed the file it last wrote is copied over the others, so every "
+                          + "start finds them. The copies take no space of their own.")
+                if model.settings.shaderCache && !model.shaderLine.isEmpty {
+                    Text(model.shaderLine).font(.caption).foregroundStyle(.secondary)
+                }
+            } header: {
+                ImprovementHeader(symbol: "square.stack.3d.up", title: "Shaders",
+                                  summary: "A game compiles each shader the first time it draws with it, and should not have to do it twice.",
+                                  count: model.settings.shaderCache ? "On" : "Off")
+            } footer: {
+                Text("For the games NotProton runs. Done from the menu bar while a game is closed; nothing is compiled, and nothing of CrossOver's own cache is touched.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                Toggle("Also into runners for new CrossOver builds", isOn: Binding(
+                    get: { model.settings.modulesNewBuilds },
+                    set: { model.settings.modulesNewBuilds = $0; model.settings.save(); model.objectWillChange.send() }))
+                    .help("With updates on Automatic: when NotProton adds a runner for a new CrossOver build and "
+                          + "there are modules for it, each improvement goes there too, once a runner that is on has it.")
+                HStack {
+                    let behind = model.engineRows.filter { model.engineBehind($0) }
+                    if !behind.isEmpty {
+                        Button("Update All (\(behind.count))") { model.engineBatch(behind, install: true) }
+                            .help("Brings every improvement that is on and behind up to date.")
+                    }
+                    Spacer()
+                    Button("Look Again") { model.scanEngine() }
+                }
+                .disabled(model.busy)
+            } header: {
+                Text("Runners")
+            } footer: {
+                Text("New Wine modules come with MacGameFix's updates, in Settings. This MacGameFix has modules for: "
+                     + model.engineBuilds.map(\.crossover).joined(separator: ", ") + ".")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear {
+            if model.engineRows.isEmpty { model.scanEngine() }
+            model.refreshFans()
+            model.refreshPlugins()
+            // With the option on the window does it too, for whoever keeps the menu bar item off.
+            model.refreshShaders(keep: model.settings.shaderCache)
+        }
+    }
+}
+
+/// An improvement's title, what it does in a line, and where it is on.
+/// The NotProton plugins MacGameFix carries: whether each is in NotProton's plugins folder, and
+/// why one is not offered. The agent keeps them; the button does its next pass now.
+struct NotProtonPluginsSection: View {
+    @ObservedObject var model: Model
+
+    var body: some View {
+        Section {
+            if let plugins = model.plugins {
+                // How they stand and the one button, first: it was at the foot of the list.
+                let states = plugins.map(\.state)
+                let step = NotProtonPlugins.step(states)
+                HStack {
+                    Text(NotProtonPlugins.standing(states))
+                        .foregroundStyle(step == .nothing ? .secondary : .primary)
+                    Spacer()
+                    if step == .install {
+                        Button(step.rawValue) { model.installPlugins() }
+                            .buttonStyle(.borderedProminent).disabled(model.busy)
+                            .help("Puts every plugin that is not installed into NotProton: quit Steam and NotProton first. "
+                                  + "The installed ones are brought up to date as well, and kept so on their own.")
+                    } else if step == .update {
+                        Button(step.rawValue) { model.installPlugins() }
+                            .disabled(model.busy)
+                            .help("Brings the installed plugins up to date now. The menu bar item does the same on its own.")
+                    }
+                }
+                ForEach(plugins, id: \.id) { plugin in
+                    // Its own version beside the name; for an update, from which to which, and
+                    // under the name what the new one changed.
+                    let words = NotProtonPlugins.versionWords(plugin.id, plugin.state, in: model.pluginVersions)
+                    let changes = model.pluginVersions[plugin.id]?.changes ?? ""
+                    let works = model.pluginVersions[plugin.id]?.works ?? ""
+                    LabeledContent {
+                        HStack(spacing: 10) {
+                            switch plugin.state {
+                            case .inPlace: Text("In place")
+                            case .behind: Text("Update available" + (words.isEmpty ? "" : ": " + words)).foregroundStyle(.orange)
+                            case .notInstalled: Text("Not installed").foregroundStyle(.secondary)
+                            case .unworkable(let why): Text("Not offered: \(why)").foregroundStyle(.secondary)
+                            case .foreign: Text("Another plugin file has it").foregroundStyle(.secondary)
+                            }
+                            // One plugin at a time; both want Steam and NotProton closed.
+                            switch plugin.state {
+                            case .notInstalled:
+                                Button("Install") { model.installPlugins(only: plugin.id) }
+                                    .controlSize(.small).disabled(model.busy).frame(width: 64)
+                                    .help("Puts this plugin into NotProton. Quit Steam and NotProton first.")
+                            case .inPlace, .behind:
+                                Button("Remove") { model.installPlugins(only: plugin.id, remove: true) }
+                                    .controlSize(.small).disabled(model.busy).frame(width: 64)
+                                    .help("Takes this plugin out of NotProton, and it stays out. Quit Steam and NotProton first.")
+                            // A build made for another NotProton leaves the installed one where it
+                            // is (WorksWith), so that one can still be taken out.
+                            case .unworkable where model.pluginVersions[plugin.id]?.present == true:
+                                Button("Remove") { model.installPlugins(only: plugin.id, remove: true) }
+                                    .controlSize(.small).disabled(model.busy).frame(width: 64)
+                                    .help("Takes this plugin out of NotProton, and it stays out. Quit Steam and NotProton first.")
+                            default:
+                                Color.clear.frame(width: 64, height: 1)
+                            }
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 1) {
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text(plugin.label)
+                                if !words.isEmpty, plugin.state != .behind {
+                                    Text(words).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                                }
+                            }
+                            if plugin.state == .behind, !changes.isEmpty {
+                                Text(changes).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            }
+                            // Which NotProton and which CrossOver builds this build of the plugin is made for.
+                            if !works.isEmpty {
+                                Text(works).font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                }
+                if let version = model.notProtonVersion {
+                    Text(version.text).font(.caption).foregroundStyle(version.warns ? .orange : .secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if !model.pluginsLine.isEmpty {
+                    Text(model.pluginsLine).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                Text("NotProton is not installed in Steam.").foregroundStyle(.secondary)
+            }
+        } header: {
+            ImprovementHeader(symbol: "puzzlepiece.extension", title: "NotProton plugins",
+                              summary: "MacGameFix's fixes and its DualSense controls as NotProton plugins.",
+                              count: model.plugins.map { "\($0.filter { $0.state == .inPlace }.count) of \($0.count)" } ?? "Off")
+        } footer: {
+            Text("Installed and removed with Steam and NotProton closed; an installed one is then kept up to date. "
+                 + "One you remove, here or in NotProton, stays out until you install it again. "
+                 + "Each one is off until you turn it on for a game, in NotProton's options for that game, under "
+                 + "MacGameFix: Game fixes, Graphics, Controllers or Performance. "
+                 + "DualSense controllers goes on for every game by itself, once Steam is closed; Game Feel turns it off for one. "
+                 + "Game fixes, ready before the game puts in the fixes of games Steam does not have yet, and turns one on "
+                 + "for its game once Steam has it and is closed. "
+                 + (ControlsChecks.summary().map { "Its checks passed on CrossOver \($0); it is for the NotProton tools of those builds. " } ?? "")
+                 + "All but the Unreal one need NotProton's plugin host, which NotProton has from 1.3.0.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+struct ImprovementHeader: View {
+    let symbol: String
+    let title: String
+    let summary: String
+    let count: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: symbol).foregroundStyle(.tint).frame(width: 18)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline).foregroundStyle(.primary)
+                Text(summary).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            Text(count).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+        }
+        .textCase(nil)
+        .padding(.bottom, 2)
+    }
+}
+
+/// One improvement: a switch for each CrossOver, and All or None for every one it is available for.
+struct ImprovementSection: View {
+    let part: EnginePart
+    @ObservedObject var model: Model
+
+    var body: some View {
+        // A NotProton runner the improvement has nothing for is not listed. From 2.0.0 that is how
+        // it is meant to be: the runner keeps CodeWeavers' files and a game gets the same thing
+        // from a row in its own options, so "Not available for this build yet" promised modules
+        // that are not coming. A CrossOver app without modules stays listed, greyed.
+        let all = model.engineRows(part)
+        let rows = all.filter { !($0.state == .noModules && $0.target.app == nil) }
+        let available = rows.filter { model.engineSelectable($0) }
+        Section {
+            if rows.isEmpty {
+                Text(model.busy ? "Looking…"
+                     : all.isEmpty ? "No CrossOver or NotProton runner found."
+                     : "Nothing to install here. In NotProton each game gets this from its own options.")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(rows) { row in EngineSwitch(row: row, model: model) }
+        } header: {
+            ImprovementHeader(symbol: part.symbol, title: part.title, summary: part.summary,
+                              count: available.isEmpty ? "" : "On in \(available.filter { model.engineKept($0) }.count) of \(available.count)")
+                .help(part.detail)
+        } footer: {
+            HStack(alignment: .firstTextBaseline) {
+                Text(part.footer).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button("All") { model.setAllEngine(part, true) }
+                    .disabled(available.allSatisfy { model.engineKept($0) })
+                Button("None") { model.setAllEngine(part, false) }
+                    .disabled(!available.contains { model.engineKept($0) })
+            }
+            .controlSize(.small)
+            .disabled(model.busy || available.isEmpty)
+        }
+    }
+}
+
+/// Report: every Steam game on this Mac. For one that does not work, what MacGameFix
+/// finds in it, the steps before a report, and the report an issue starts from.
+struct ReportView: View {
+    @ObservedObject var model: Model
+    @State private var search = ""
+    @State private var page = 0
+    @State private var selection: ProbeGame.ID?
+    @State private var reporting: ProbeGame?
+    @AppStorage("reportPerPage") private var perPage = 15
+
+    private var filtered: [ProbeGame] {
+        guard !search.isEmpty else { return model.probeGames }
+        return model.probeGames.filter { $0.name.localizedCaseInsensitiveContains(search) || $0.appid == search }
+    }
+    private var pages: Int { max(1, (filtered.count + perPage - 1) / perPage) }
+    private var shown: [ProbeGame] { Array(filtered.dropFirst(min(page, pages - 1) * perPage).prefix(perPage)) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("A game that does not work").font(.headline)
+                Text("Click it. MacGameFix looks at what the game is made of, without changing anything in it, and walks "
+                     + "you through a report for an issue on GitHub, which is where it gets fixed. The report names that game alone.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 14)
+            Divider()
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    TextField("Search", text: $search).textFieldStyle(.roundedBorder).frame(maxWidth: 240)
+                    Spacer()
+                    Button("Look Again") { model.scanProbe() }
+                }
+                Table(shown, selection: $selection) {
+                    TableColumn("Game") { game in
+                        HStack(spacing: 10) {
+                            PadCover(appid: game.appid, height: 42)
+                            Text(game.name)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    TableColumn("Runs in") { game in
+                        Text(game.places.isEmpty ? "—" : game.places.joined(separator: ", ")).foregroundStyle(.secondary)
+                    }
+                    TableColumn("MacGameFix") { game in
+                        Text(model.probeFixes[game.id] == nil ? "—" : "Has a fix").foregroundStyle(.secondary)
+                    }
+                }
+                .onChange(of: selection) { _, id in
+                    if let id, let game = model.probeGames.first(where: { $0.id == id }) { reporting = game }
+                }
+                HStack {
+                    Text(model.probeGames.isEmpty ? "No Steam game found."
+                         : filtered.isEmpty ? "No game matches." : "\(filtered.count) game(s)")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Picker("Show", selection: $perPage) {
+                        ForEach([15, 25, 50, 100], id: \.self) { Text("\($0)").tag($0) }
+                    }
+                    .fixedSize()
+                    Button { page = max(0, page - 1) } label: { Image(systemName: "chevron.left") }
+                        .disabled(page == 0)
+                    Text("Page \(min(page, pages - 1) + 1) of \(pages)").font(.caption).monospacedDigit()
+                    Button { page = min(pages - 1, page + 1) } label: { Image(systemName: "chevron.right") }
+                        .disabled(page >= pages - 1)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 8)
+        }
+        .sheet(item: $reporting, onDismiss: { selection = nil }) { game in ReportSheet(game: game, model: model) }
+        .onChange(of: search) { _, _ in page = 0 }
+        .onChange(of: perPage) { _, _ in page = 0 }
+        .onAppear { if model.probeGames.isEmpty { model.scanProbe() } }
+    }
+}
+
+/// One game's report, step by step: what goes wrong, what MacGameFix found in the
+/// game, what to do before the report, and the report.
+struct ReportSheet: View {
+    let game: ProbeGame
+    @ObservedObject var model: Model
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.windowSize) private var windowSize
+    @State private var symptom = ProbeSymptom.start
+    @State private var findings: ProbeFindings?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                Section {
+                    Picker("What goes wrong", selection: $symptom) {
+                        ForEach(ProbeSymptom.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                } header: {
+                    HStack(alignment: .center, spacing: 14) {
+                        PadCover(appid: game.appid, height: 96)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(game.name).font(.title3)
+                            Text("Steam app \(game.appid). "
+                                 + (game.places.isEmpty ? "No prefix or bottle found beside its library."
+                                    : "Runs in: " + game.places.joined(separator: ", ") + "."))
+                                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            Text(model.probeFixes[game.id].map { "MacGameFix has a fix for it in Games: \($0)." }
+                                 ?? "MacGameFix has no fix for it yet.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.bottom, 4)
+                }
+                Section {
+                    if let findings {
+                        ForEach(Array(findings.summary.enumerated()), id: \.offset) { _, row in
+                            LabeledContent(row.0) { Text(row.1).multilineTextAlignment(.trailing) }
+                        }
+                    } else {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text("Looking through the game's folder…").foregroundStyle(.secondary)
+                        }
+                    }
+                } header: {
+                    Text("1. What MacGameFix found in the game")
+                } footer: {
+                    Text("Read from the game's folder alone; nothing in it was changed.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Section("2. Before you make the report") {
+                    ForEach(Array(symptom.steps.enumerated()), id: \.offset) { n, step in
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text("\(n + 1).").monospacedDigit().foregroundStyle(.secondary)
+                            Text(step).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    if symptom == .controller {
+                        if model.padAvailable {
+                            Toggle("Diagnose this game", isOn: Binding(
+                                get: { model.pad.games[game.appid]?.diagnose == true },
+                                set: { model.setPadDiagnose(InstalledGame(appid: game.appid, name: game.name), $0) }))
+                                .help("The controls log what this game writes to the pad, from its next start. "
+                                      + "Turn it off again afterwards.")
+                        } else {
+                            Text("DualSense controllers is not installed yet, in NotProton or in a CrossOver: install it in Improvements first.")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                Section {
+                    HStack {
+                        Text("Saves the report and opens a new issue on GitHub. Attach the report there, with any "
+                             + "screenshot, and say what happens in your own words.")
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        Button("Save the Report and Open an Issue…") {
+                            if let findings { model.probeReport(game, symptom: symptom, findings: findings) }
+                        }
+                        .disabled(findings == nil)
+                    }
+                } header: {
+                    Text("3. The report")
+                } footer: {
+                    Text("The report names this game alone, writes your home folder as ~ and leaves your Mac's name out. "
+                         + "It adds the game's own log when the game writes one.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .formStyle(.grouped)
+            HStack {
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+            .padding(16)
+        }
+        .padSheetSize(in: windowSize)
+        .task {
+            let game = game
+            findings = await Task.detached { Probe.look(game) }.value
+        }
+    }
+}
+
+/// Game Feel: the DualSense options, for every game and for each one. Only while something
+/// reads them: NotProton's DualSense controllers plugin, or a CrossOver's Wine modules
+/// (Model.padAvailable). Every game's are on top; below, the games in pages, each opening the
+/// same form for its own.
+struct ControllersView: View {
+    @ObservedObject var model: Model
+    @State private var search = ""
+    @State private var page = 0
+    @State private var selection: InstalledGame.ID?
+    @State private var editing: InstalledGame?
+    @State private var global = false
+    @AppStorage("gameFeelPerPage") private var perPage = 15
+
+    private var filtered: [InstalledGame] {
+        guard !search.isEmpty else { return model.padGames }
+        return model.padGames.filter { $0.name.localizedCaseInsensitiveContains(search) || $0.appid == search }
+    }
+    private var pages: Int { max(1, (filtered.count + perPage - 1) / perPage) }
+    private var shown: [InstalledGame] { Array(filtered.dropFirst(min(page, pages - 1) * perPage).prefix(perPage)) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Every game").font(.headline)
+                    Text(model.pad.defaults.summary.joined(separator: " · "))
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
+                Spacer()
+                Button("Every Game's Settings…") { global = true }
+                    .help("What every game gets unless it has settings of its own: the connection, XInput, the "
+                          + "haptics' strength and the trigger effects, each with a thirty-second try.")
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 14)
+            Divider()
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Per game").font(.headline)
+                    TextField("Search", text: $search).textFieldStyle(.roundedBorder).frame(maxWidth: 240)
+                    Spacer()
+                    Button("Look Again") { model.scanPad() }
+                    Button("Export…") { model.exportPad() }
+                        .help("The settings and what was seen of each game, to share. No paths or accounts.")
+                }
+                Table(shown, selection: $selection) {
+                    TableColumn("Game") { game in
+                        HStack(spacing: 10) {
+                            PadCover(appid: game.appid, height: 42)
+                            Text(game.name).foregroundStyle(ownOptions(game).isEmpty ? Color.primary : Color.accentColor)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    TableColumn("Settings") { game in Text(settings(game)).foregroundStyle(.secondary) }
+                    TableColumn("Seen") { game in Text(seen(game)).foregroundStyle(.secondary) }
+                }
+                .onChange(of: selection) { _, id in
+                    if let id, let game = model.padGames.first(where: { $0.id == id }) { editing = game }
+                }
+                HStack {
+                    Text(model.padGames.isEmpty ? "No Steam game, or game added to Steam, found."
+                         : filtered.isEmpty ? "No game matches." : "\(filtered.count) game(s)")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Picker("Show", selection: $perPage) {
+                        ForEach([15, 25, 50, 100], id: \.self) { Text("\($0)").tag($0) }
+                    }
+                    .fixedSize()
+                    .help("How many games a page shows.")
+                    Button { page = max(0, page - 1) } label: { Image(systemName: "chevron.left") }
+                        .disabled(page == 0)
+                    Text("Page \(min(page, pages - 1) + 1) of \(pages)").font(.caption).monospacedDigit()
+                    Button { page = min(pages - 1, page + 1) } label: { Image(systemName: "chevron.right") }
+                        .disabled(page >= pages - 1)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 8)
+        }
+        .sheet(item: $editing, onDismiss: { selection = nil }) { game in PadGameSheet(game: game, model: model) }
+        .sheet(isPresented: $global) { PadGlobalSheet(model: model) }
+        .onChange(of: search) { _, _ in page = 0 }
+        .onChange(of: perPage) { _, _ in page = 0 }
+        .onAppear { model.scanPad() }
+    }
+
+    private func ownOptions(_ game: InstalledGame) -> PadOptions { model.pad.games[game.appid]?.options ?? PadOptions() }
+
+    private func settings(_ game: InstalledGame) -> String {
+        let changes = model.pad.effective(game.appid, presets: model.padPresets).differences(from: model.pad.defaults)
+        guard !changes.isEmpty else { return "As every game" }
+        return changes.summary.joined(separator: ", ") + (ownOptions(game).isEmpty ? " (suggested)" : "")
+    }
+
+    private func seen(_ game: InstalledGame) -> String {
+        (model.pad.games[game.appid]?.seen.keys.sorted() ?? []).map(\.label).joined(separator: ", ")
+    }
+}
+
+/// The gains offered: the soft limit keeps the strongest hits under the pad's top.
+private let padGains: [Double] = [1, 1.5, 2, 2.5, 3]
+
+/// The options' rows, for every game and for one: the same form either way. A
+/// row whose value is the game's own is in the accent colour. Showing the pad as
+/// a DualShock 4 is a row of one game's form alone (PadOptions.asDualShock4).
+struct PadOptionRows: View {
+    let flag: (WritableKeyPath<PadOptions, Bool?>) -> Binding<Bool>
+    let choice: (WritableKeyPath<PadOptions, String?>) -> Binding<String>
+    let own: (PartialKeyPath<PadOptions>) -> Bool
+    var perGame = false
+
+    /// Shown as a DualShock 4, Bluetooth is a cable (PadOptions.lines) and the
+    /// identity wins over the Edge's, so those rows say so and cannot be changed;
+    /// XInput can carry the game's rumble to the motors (ds4XInputRumble), never
+    /// the pad itself.
+    private var asDualShock4: Bool { perGame && flag(\.asDualShock4).wrappedValue }
+
+    private func title(_ text: String, _ key: PartialKeyPath<PadOptions>) -> Text {
+        own(key) ? Text(text).foregroundColor(.accentColor) : Text(text)
+    }
+
+    /// A title with what it does under it, always in view.
+    private func label(_ text: String, _ key: PartialKeyPath<PadOptions>, _ about: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            title(text, key)
+            Text(about).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// XInput's choice; shown as a DualShock 4 it is the game's own rumble or
+    /// nothing (PadOptions.ds4XInputRumble), never the pad as a controller.
+    private var xinputChoice: Binding<String> {
+        guard asDualShock4 else { return choice(\.xinput) }
+        let rumble = flag(\.ds4XInputRumble)
+        return Binding(get: { rumble.wrappedValue ? "rumble" : "off" },
+                       set: { rumble.wrappedValue = $0 == "rumble" })
+    }
+
+    private var xinputAbout: String {
+        if asDualShock4 {
+            return xinputChoice.wrappedValue == "rumble"
+                ? "For a game that shows PlayStation buttons through the DualShock 4 but rumbles only through "
+                  + "XInput: its rumble goes to the motors. No game played has vibrated through it: Crysis 2 "
+                  + "Remastered, played with it on 2026-10-22, sent XInput no rumble."
+                : "XInput gets nothing. A game that rumbles through the DualShock 4, as Mortal Kombat 11 does, "
+                  + "needs nothing more."
+        }
+        switch choice(\.xinput).wrappedValue {
+        case "rumble": return "The pad stays itself, and a game that rumbles through XInput, such as Beast of "
+            + "Reincarnation, gets its rumble on the motors. For a game the Steam store lists for the DualSense."
+        case "pad": return "The pad itself is the game's XInput controller, with Sony's ids so the game can show "
+            + "PlayStation buttons; its rumble goes to the motors and the trigger effects below apply. For a game "
+            + "that reads nothing else. Steam Input must be off for the game."
+        default: return "XInput gets nothing of the pad."
+        }
+    }
+
+    var body: some View {
+        Toggle(isOn: asDualShock4 ? .constant(true) : flag(\.bluetoothAsCable)) {
+            label("Bluetooth as a cable", \.bluetoothAsCable,
+                  asDualShock4 ? "On while the pad is shown as a DualShock 4: the game sees a DualShock 4 on a cable."
+                  : "A DualSense or DualSense Edge on Bluetooth is shown to games as the same pad on a cable, so they "
+                  + "give it haptics and adaptive triggers as wired.")
+        }
+        .disabled(asDualShock4)
+        Toggle(isOn: flag(\.fullMotorPower)) {
+            label("Full motor power on the Edge", \.fullMotorPower,
+                  asDualShock4 ? "Shown as a DualShock 4, the game cannot set the motor power: a DualShock 4 has "
+                  + "none. This claims it at full for either pad."
+                  : "Sony's library claims a standard DualSense's motor power at full and never an Edge's, which then "
+                  + "keeps the reduction it stores; this claims it for the Edge too.")
+        }
+        // Shown as a DualShock 4 the game's file says edge=edge (PadOptions.lines), whatever this row holds.
+        Toggle(isOn: asDualShock4 ? .constant(false) : flag(\.edgeAsDualSense)) {
+            label("Show the Edge as a standard DualSense", \.edgeAsDualSense,
+                  asDualShock4 ? "Off while the pad is shown as a DualShock 4: the game sees a DualShock 4, whichever "
+                  + "pad it is."
+                  : "For a game whose Sony library does not know the Edge. The game loses the Edge's back buttons and Fn.")
+        }
+        .disabled(asDualShock4)
+        if perGame {
+            Toggle(isOn: flag(\.asDualShock4)) {
+                label("Show the pad as a DualShock 4", \.asDualShock4,
+                      "For a game whose controller code knows only the PS4 pad, such as Mortal Kombat 11, which "
+                      + "vibrates through it (played on 2026-10-22). The pad is shown to the game as a DualShock 4 "
+                      + "on a cable, over Bluetooth too.")
+            }
+        }
+        Picker(selection: xinputChoice) {
+            Text("Off").tag("off")
+            Text("Its rumble on the motors").tag("rumble")
+            if !asDualShock4 { Text("The pad as an XInput controller").tag("pad") }
+        } label: { label("XInput", asDualShock4 ? \PadOptions.ds4XInputRumble : \PadOptions.xinput, xinputAbout) }
+        Toggle(isOn: flag(\.rumbleHaptics)) {
+            label("Rumble on the haptic actuators", \.rumbleHaptics,
+                  "Over Bluetooth, a game's motor rumble played on the haptic actuators, as PlayStation games play theirs: the heavy "
+                  + "motor a deep 65 Hz on the left, the light one a finer 160 Hz on the right, at the haptics' "
+                  + "strength over Bluetooth below. Only while the game plays no haptics of its own; on a cable the "
+                  + "pad's own rumble plays. For an XInput game.")
+        }
+    }
+}
+
+private let padTriggerNames = ["off": "Off", "resist": "Resist", "weapon": "Weapon", "slope": "Slope",
+                                "vibrate": "Vibrate", "rumble": "Rumble with the motor", "recoil": "Recoil with the motor"]
+
+/// What each trigger effect does, what it suits, and its default strength. The
+/// layouts are those of NotProton's controller bridge (engine/README.md, "XInput,
+/// and the triggers").
+private let padTriggerAbout: [String: (feel: String, suits: String, strength: String)] = [
+    "off": ("Free, as the game leaves it.", "", ""),
+    "resist": ("Even resistance from about a third of the way down to the end, like a stiff spring.",
+               "A brake, or anything held down.", "4"),
+    "weapon": ("Builds up from a third of the way and gives way with a click past the middle, like a gun's trigger.",
+               "Shooting on R2, aiming on L2.", "7"),
+    "slope": ("Light at first and firmer the further it goes.", "An accelerator, drawing a bow.", "8, at the end"),
+    "vibrate": ("Buzzes at 25 Hz once pressed past the first fifth, whatever the game does.",
+                "An engine, a tool.", "3"),
+    "rumble": ("Vibrates at 40 Hz with the game's own rumble, and is still when the game is: R2 with the light "
+               + "motor, L2 with the heavy one.", "An XInput game, to feel hits in the fingers.", "8, a cap"),
+    "recoil": ("Stiffens with the game's own rumble and frees when it stops, so each shot or hit kicks back; "
+               + "with whichever motor is the stronger.", "Shooting in an XInput game.", "8, a cap"),
+]
+
+/// The effects side by side, in a popover from the triggers' section.
+private struct PadTriggerGuide: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("What each effect does").font(.headline)
+            Grid(alignment: .topLeading, horizontalSpacing: 16, verticalSpacing: 8) {
+                GridRow {
+                    Text("Effect"); Text("How it feels"); Text("Suits"); Text("Default strength")
+                }
+                .font(.caption).foregroundStyle(.secondary)
+                Divider().gridCellUnsizedAxes(.horizontal)
+                ForEach(PadTrigger.effects, id: \.self) { e in
+                    GridRow {
+                        Text(padTriggerNames[e] ?? e).fontWeight(.medium)
+                        Text(padTriggerAbout[e]?.feel ?? "").frame(width: 300, alignment: .leading)
+                        Text(padTriggerAbout[e]?.suits ?? "").frame(width: 200, alignment: .leading)
+                        Text(padTriggerAbout[e]?.strength ?? "")
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Text("While the other is pressed: a second effect that replaces a trigger's own while the other "
+                 + "trigger is held, a weapon on R2 while L2 aims, say. The other counts as pressed from about a sixth "
+                 + "of its travel.")
+                .font(.caption).foregroundStyle(.secondary).frame(width: 640, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Strength runs from 1, light, to 8, the pad's strongest; Default is each effect's own. The pad "
+                 + "keeps an effect until something else is written: the Wine modules release the triggers when the "
+                 + "game's Wine stops, or when the next game starts.")
+                .font(.caption).foregroundStyle(.secondary).frame(width: 640, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+    }
+}
+
+/// Trigger effects for a game that sets none of its own, an XInput title above
+/// all: an effect and a strength per trigger. A game that sets an effect of its
+/// own takes that trigger over, unless the trigger replaces the game's effect.
+struct PadTriggersSection<Footer: View>: View {
+    let spec: (WritableKeyPath<PadOptions, String?>) -> Binding<String>
+    let flag: (WritableKeyPath<PadOptions, Bool?>) -> Binding<Bool>
+    let own: (PartialKeyPath<PadOptions>) -> Bool
+    @ViewBuilder let footer: () -> Footer
+    @State private var guide = false
+
+
+    private func effect(_ key: WritableKeyPath<PadOptions, String?>) -> Binding<String> {
+        let b = spec(key)
+        return Binding(get: { PadTrigger(b.wrappedValue)?.effect ?? "off" },
+                       set: { e in b.wrappedValue = PadTrigger(effect: e, strength: PadTrigger(b.wrappedValue)?.strength ?? 0).spec })
+    }
+
+    private func strength(_ key: WritableKeyPath<PadOptions, String?>) -> Binding<Int> {
+        let b = spec(key)
+        return Binding(get: { PadTrigger(b.wrappedValue)?.strength ?? 0 },
+                       set: { n in b.wrappedValue = PadTrigger(effect: PadTrigger(b.wrappedValue)?.effect ?? "off", strength: n).spec })
+    }
+
+    /// One trigger's effect; a second one, for while the other is pressed, says
+    /// "the same" where the first says off.
+    private func row(_ label: String, _ key: WritableKeyPath<PadOptions, String?>, second: String? = nil) -> some View {
+        GridRow {
+            Text(label).foregroundStyle(second == nil ? .primary : .secondary)
+            HStack(spacing: 6) {
+                Picker("", selection: effect(key)) {
+                    ForEach(PadTrigger.effects, id: \.self) { e in
+                        Text(e == "off" && second != nil ? "The same as \(second!)" : padTriggerNames[e] ?? e).tag(e)
+                    }
+                }
+                .labelsHidden()
+                .fixedSize()
+                Image(systemName: "circle.fill").font(.system(size: 6)).foregroundStyle(Color.accentColor)
+                    .opacity(own(key) ? 1 : 0)
+            }
+            Picker("", selection: strength(key)) {
+                Text("Default").tag(0)
+                ForEach(1...8, id: \.self) { Text("\($0)").tag($0) }
+            }
+            .labelsHidden()
+            .fixedSize()
+            .disabled(effect(key).wrappedValue == "off")
+        }
+    }
+
+    var body: some View {
+        Section {
+            Grid(alignment: .leading, horizontalSpacing: 28, verticalSpacing: 10) {
+                GridRow {
+                    Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                    Text("Effect").foregroundStyle(.secondary)
+                    Text("Strength").foregroundStyle(.secondary)
+                }
+                row("R2", \.triggerR2)
+                row("  while L2 is pressed", \.triggerR2WithL2, second: "R2")
+                row("L2", \.triggerL2)
+                row("  while R2 is pressed", \.triggerL2WithR2, second: "L2")
+            }
+            ForEach([("R2", \PadOptions.triggerR2, \PadOptions.triggerR2Replace),
+                     ("L2", \PadOptions.triggerL2, \PadOptions.triggerL2Replace)], id: \.0) { label, key, replace in
+                Toggle(isOn: flag(replace)) {
+                    HStack(spacing: 6) {
+                        Text("\(label): replace the game's own effect")
+                        Image(systemName: "circle.fill").font(.system(size: 6)).foregroundStyle(Color.accentColor)
+                            .opacity(own(replace) ? 1 : 0)
+                    }
+                }
+                .disabled(effect(key).wrappedValue == "off")
+                .help("When the game sets an effect of its own on \(label), the pad gets the one chosen above instead: "
+                      + "on while the game's is on, off while it is off. A game that sets none keeps the chosen one "
+                      + "throughout, as with this off.")
+            }
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach([("R2", \PadOptions.triggerR2), ("L2", \PadOptions.triggerL2)], id: \.0) { label, key in
+                        let chosen = effect(key).wrappedValue
+                        Text("\(label), \((padTriggerNames[chosen] ?? chosen).lowercased()): \(padTriggerAbout[chosen]?.feel ?? "")")
+                    }
+                }
+                .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("What Each Effect Does…") { guide = true }
+                    .popover(isPresented: $guide, arrowEdge: .trailing) { PadTriggerGuide() }
+            }
+        } header: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Trigger effects")
+                Text("For a game that sets none of its own, such as an XInput title. A game that sets one takes "
+                     + "that trigger over, unless the trigger replaces the game's own effect. A change reaches a game "
+                     + "that is running within a second.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        } footer: {
+            footer()
+        }
+    }
+}
+
+/// The haptics' strength, per connection and per pad, as a table: a pad does not
+/// feel the same stream alike on a cable and over Bluetooth, and some games need
+/// more on one. A dot marks what is the game's own.
+struct PadHapticsSection<Footer: View>: View {
+    let gain: (WritableKeyPath<PadOptions, Double?>) -> Binding<Double>
+    let own: (PartialKeyPath<PadOptions>) -> Bool
+    @ViewBuilder let footer: () -> Footer
+
+    private func cell(_ key: WritableKeyPath<PadOptions, Double?>, _ help: String) -> some View {
+        HStack(spacing: 6) {
+            Picker("", selection: gain(key)) {
+                ForEach(padGains, id: \.self) { Text(PadOptions.times($0)).tag($0) }
+            }
+            .labelsHidden()
+            .fixedSize()
+            Image(systemName: "circle.fill").font(.system(size: 6)).foregroundStyle(Color.accentColor)
+                .opacity(own(key) ? 1 : 0)
+        }
+        .help(help)
+    }
+
+    var body: some View {
+        Section {
+            Grid(alignment: .leading, horizontalSpacing: 28, verticalSpacing: 10) {
+                GridRow {
+                    Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                    Text("DualSense").foregroundStyle(.secondary)
+                    Text("DualSense Edge").foregroundStyle(.secondary)
+                }
+                GridRow {
+                    Text("Cable")
+                    cell(\.hapticsGainCable, "A standard DualSense on a cable.")
+                    cell(\.edgeHapticsGainCable, "2× in Spider-Man 2, as over Bluetooth.")
+                }
+                GridRow {
+                    Text("Bluetooth")
+                    cell(\.hapticsGainBluetooth,
+                         "Spider-Man 2 felt the same at 1× as on a cable; F1 23 needed 2× to feel as steady.")
+                    cell(\.edgeHapticsGainBluetooth,
+                         "2× made an Edge over Bluetooth feel like a standard DualSense in Spider-Man 2.")
+                }
+            }
+        } header: {
+            Text("Haptics strength")
+        } footer: {
+            footer()
+        }
+    }
+}
+
+/// A game's cover, from Steam's own cache on this Mac (appcache/librarycache:
+/// library_600x900.jpg, else header.jpg), made small once and kept.
+@MainActor
+final class PadCovers {
+    static let shared = PadCovers()
+    private var images: [String: NSImage] = [:]
+    private var none: Set<String> = []
+
+    func image(_ appid: String) -> NSImage? {
+        if let image = images[appid] { return image }
+        if none.contains(appid) { return nil }
+        let steam = Paths.home.appendingPathComponent("Library/Application Support/Steam")
+        let dir = steam.appendingPathComponent("appcache/librarycache/\(appid)")
+        var candidates = ["library_600x900.jpg", "header.jpg"].map { dir.appendingPathComponent($0) }
+        // A game added to Steam has only the art the user gave it, in each account's
+        // config/grid, named by the shortcut's own app id: <id>p for the portrait one.
+        if SteamShortcuts.isGameID(appid), let id = UInt64(appid).map({ String($0 >> 32) }) {
+            let userdata = steam.appendingPathComponent("userdata")
+            for user in ((try? FileManager.default.contentsOfDirectory(atPath: userdata.path)) ?? []).sorted() {
+                let grid = userdata.appendingPathComponent(user).appendingPathComponent("config/grid")
+                candidates += ["\(id)p.png", "\(id)p.jpg", "\(id).png", "\(id).jpg"].map { grid.appendingPathComponent($0) }
+            }
+        }
+        guard let url = candidates.first(where: { FileManager.default.fileExists(atPath: $0.path) }),
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceThumbnailMaxPixelSize: 300,
+              ] as CFDictionary)
+        else { none.insert(appid); return nil }
+        let image = NSImage(cgImage: thumb, size: NSSize(width: thumb.width, height: thumb.height))
+        images[appid] = image
+        return image
+    }
+}
+
+/// A game's cover at a height, or a gamepad where Steam keeps none.
+struct PadCover: View {
+    let appid: String
+    let height: CGFloat
+
+    var body: some View {
+        Group {
+            if let image = PadCovers.shared.image(appid) {
+                Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+            } else {
+                ZStack {
+                    Rectangle().fill(.quaternary)
+                    Image(systemName: "gamecontroller").foregroundStyle(.secondary)
+                }
+            }
+        }
+        .frame(width: height * 2 / 3, height: height)
+        .clipShape(RoundedRectangle(cornerRadius: height / 15))
+    }
+}
+
+/// A thirty-second try of the haptics or the triggers on the pad connected now,
+/// with the settings shown.
+struct PadTryRow: View {
+    @ObservedObject var tester: PadTester
+    let kind: PadTester.Kind
+    let options: PadOptions
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(tester.running == kind || (tester.running == nil && !tester.status.isEmpty) ? tester.status
+                 : kind == .haptics ? "Plays a rumble soft, medium and strong, then hits left and right, at the strength above for the pad connected and how it is connected."
+                 : "Sets the effects above on the pad connected; rumble and recoil follow a stand-in for a game's rumble.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            Button(tester.running == kind ? "Stop" : "Try for \(PadTester.seconds) Seconds") {
+                if tester.running == kind { tester.stop() } else { tester.start(kind, with: options) }
+            }
+            .help("Close any game first: the try writes to the pad as the Wine modules do.")
+        }
+        .padding(.top, 2)
+    }
+}
+
+/// Every game's options, in a sheet of their own.
+struct PadGlobalSheet: View {
+    @ObservedObject var model: Model
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.windowSize) private var windowSize
+
+    private func flag(_ key: WritableKeyPath<PadOptions, Bool?>) -> Binding<Bool> {
+        Binding(get: { model.pad.defaults[keyPath: key] ?? false }, set: { on in model.setPad(log: "Game Feel — options for every game saved") { $0.defaults[keyPath: key] = on } })
+    }
+    private func text(_ key: WritableKeyPath<PadOptions, String?>) -> Binding<String> {
+        Binding(get: { model.pad.defaults[keyPath: key] ?? "off" }, set: { v in model.setPad(log: "Game Feel — options for every game saved") { $0.defaults[keyPath: key] = v } })
+    }
+    private func gain(_ key: WritableKeyPath<PadOptions, Double?>) -> Binding<Double> {
+        Binding(get: { model.pad.defaults[keyPath: key] ?? 1 }, set: { v in model.setPad(log: "Game Feel — options for every game saved") { $0.defaults[keyPath: key] = v } })
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                Section {
+                    PadOptionRows(flag: flag, choice: text, own: { _ in false })
+                    Toggle("Diagnostics in the modules' log", isOn: Binding(
+                        get: { model.pad.diagnostics }, set: { on in model.setPad(log: "Game Feel — options for every game saved") { $0.diagnostics = on } }))
+                        .help("What a game writes to the pad and reads from it, and a level meter of its haptics, in "
+                              + "/tmp/macgamefix-\(getuid())/pad.log.")
+                } header: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Every game")
+                        Text("The Wine modules read these when a game starts; in CrossOver, when Steam or the game "
+                             + "opens the bottle, so make a change before you open it there, or quit and open it "
+                             + "again. The haptics' strength is read each time a game starts its haptics. A game's "
+                             + "own settings win, and so do its suggested ones.")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                PadHapticsSection(gain: gain, own: { _ in false }) {
+                    PadTryRow(tester: model.padTester, kind: .haptics, options: model.pad.defaults)
+                }
+                PadTriggersSection(spec: text, flag: flag, own: { _ in false }) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        PadTryRow(tester: model.padTester, kind: .triggers, options: model.pad.defaults)
+                        Text("Measured with NOTPROTON_RAW_CONTROLLERS=1 in the game's launch options and Steam Input off.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            HStack {
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+            .padding(16)
+        }
+        .padSheetSize(in: windowSize)
+        .onDisappear { model.padTester.stop() }
+    }
+}
+
+/// One game's own options, in the same form as every game's. A value set back
+/// to what the game would get anyway is no longer its own.
+struct PadGameSheet: View {
+    let game: InstalledGame
+    @ObservedObject var model: Model
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.windowSize) private var windowSize
+
+    private var preset: PadPreset? { model.padPresets[game.appid] }
+    /// NotProton's "DualSense controllers" row for this game; nil until it has been read.
+    @State private var row: ControlsRow.State?
+    @State private var rowLine = ""
+    @State private var rowBusy = false
+    private var own: PadOptions { model.pad.games[game.appid]?.options ?? PadOptions() }
+    /// What the game gets without options of its own.
+    private var base: PadOptions { model.pad.base(game.appid, presets: model.padPresets) }
+    private var effective: PadOptions { own.over(base) }
+
+    private func flag(_ key: WritableKeyPath<PadOptions, Bool?>) -> Binding<Bool> {
+        Binding(get: { effective[keyPath: key] ?? false },
+                set: { v in model.setPadGame(game) { $0[keyPath: key] = v == (base[keyPath: key] ?? false) ? nil : v } })
+    }
+
+    private func gain(_ key: WritableKeyPath<PadOptions, Double?>) -> Binding<Double> {
+        Binding(get: { effective[keyPath: key] ?? 1 },
+                set: { v in model.setPadGame(game) { $0[keyPath: key] = v == (base[keyPath: key] ?? 1) ? nil : v } })
+    }
+
+    private func trigger(_ key: WritableKeyPath<PadOptions, String?>) -> Binding<String> {
+        Binding(get: { effective[keyPath: key] ?? "off" },
+                set: { v in model.setPadGame(game) { $0[keyPath: key] = v == (base[keyPath: key] ?? "off") ? nil : v } })
+    }
+
+    private func isOwn(_ key: PartialKeyPath<PadOptions>) -> Bool {
+        switch own[keyPath: key] {
+        case let v as Bool?: return v != nil
+        case let v as Double?: return v != nil
+        case let v as String?: return v != nil
+        default: return false
+        }
+    }
+
+    private func readRow() {
+        let game = game
+        Task { row = await Task.detached { ControlsRow.state(game) }.value }
+    }
+
+    private func setRow(_ on: Bool) {
+        let game = game
+        rowBusy = true
+        Task {
+            rowLine = await Task.detached { ControlsRow.set(game, on: on) }.value ?? ""
+            WindowLog.shared.note("\(game.name) — DualSense controllers in this game, " + (on ? "on" : "off"), rowLine.isEmpty ? "Done." : rowLine)
+            row = await Task.detached { ControlsRow.state(game) }.value
+            rowBusy = false
+        }
+    }
+
+    /// The row that makes these settings reach the game on a runner with CodeWeavers' own files.
+    @ViewBuilder
+    private func controlsRow(_ row: ControlsRow.State) -> some View {
+        LabeledContent("DualSense controllers in this game") {
+            HStack(spacing: 10) {
+                switch row {
+                case .on(let ours):
+                    Text("On")
+                    if ours {
+                        Button("Turn Off") { setRow(false) }.controlSize(.small).disabled(rowBusy)
+                            .help("Takes the row's switch out of the game's launch options in Steam. Quit Steam first.")
+                    }
+                case .off:
+                    Text("Off").foregroundStyle(.secondary)
+                    Button("Turn On") { setRow(true) }.controlSize(.small).disabled(rowBusy)
+                        .help("Switches NotProton's DualSense controllers row on for this game, in its launch options "
+                              + "in Steam. Quit Steam first.")
+                case .notInstalled:
+                    Text("Not installed: Improvements, NotProton plugins").foregroundStyle(.secondary)
+                case .otherTool(let tool):
+                    Text(ControlsChecks.why(tool: tool)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                case .nonSteam:
+                    Text("Turn it on in the game's NotProton options in Steam").foregroundStyle(.secondary)
+                case .noNotProton:
+                    Text(ControlsChecks.crossOverNote).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .help("The row loads the controls into this game; off, a NotProton runner that keeps CodeWeavers' files "
+              + "gives the game the pad as Wine does, and the settings below do not reach it.")
+        if !rowLine.isEmpty {
+            Text(rowLine).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                Section {
+                    if let row { controlsRow(row) }
+                    PadOptionRows(flag: flag, choice: trigger, own: isOwn, perGame: true)
+                } header: {
+                    HStack(alignment: .center, spacing: 14) {
+                        PadCover(appid: game.appid, height: 96)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(game.name).font(.title3)
+                            Text("In blue, or marked with a dot, what is this game's own; the rest follows "
+                                 + (preset == nil ? "every game's." : "the suggested settings, then every game's."))
+                                .font(.caption).foregroundStyle(.secondary)
+                            Text("They apply under NotProton, from the game's next start; the trigger effects while it "
+                                 + "runs. A CrossOver bottle does not tell the modules which game runs, so there every "
+                                 + "game's settings apply.")
+                                .font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .padding(.bottom, 4)
+                }
+                PadHapticsSection(gain: gain, own: isOwn) {
+                    PadTryRow(tester: model.padTester, kind: .haptics, options: effective)
+                }
+                PadTriggersSection(spec: trigger, flag: flag, own: isOwn) {
+                    PadTryRow(tester: model.padTester, kind: .triggers, options: effective)
+                }
+                Section("About this game") {
+                    HStack {
+                        Toggle("Diagnose this game", isOn: Binding(get: { model.pad.games[game.appid]?.diagnose == true },
+                                                                   set: { model.setPadDiagnose(game, $0) }))
+                            .help("The Wine modules log what this game writes to the pad, the haptics' levels and delays, "
+                                  + "for this game alone, from its next start.")
+                        Spacer()
+                        Button("It Vibrates…") { model.padVibrates(game) }
+                            .help("Saves this game's report and opens a new issue on GitHub that says it vibrates, with "
+                                  + "the controller, the connection and what the pad was shown to the game as, as the "
+                                  + "Wine modules saw them, for the list of games played for vibration.")
+                        Button("Share These Settings…") { model.padShare(game) }
+                            .help("Saves this game's report and opens a new issue on GitHub with these settings in it, "
+                                  + "to attach it to.")
+                        Button("Make a Report…") { model.padReport(game) }
+                            .help("Saves this game's report and opens a new issue on GitHub to attach it to.")
+                    }
+                    Text("To report a problem: turn on Diagnose, play the moment that goes wrong, close the game, then "
+                         + "make a report and attach it to the issue that opens. The report names this game alone, and "
+                         + "your home folder is written ~.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text("If these settings feel right, share them the same way: shared settings that a report backs "
+                         + "become this game's suggested ones for everyone.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text("If it vibrates, say so the same way, once for each controller and connection you played: "
+                         + "a game's report that it vibrates adds it to the list of games played for vibration.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let preset {
+                            Text("Suggested: \(preset.options.summary.joined(separator: ", ")). \(preset.measured)")
+                        }
+                        switch model.pad.games[game.appid]?.dualSense {
+                        case true?: Text("The Steam store lists it as supporting the DualSense.")
+                        case false?: Text("The Steam store does not list it as supporting the DualSense, so it gets the pad as an XInput controller.")
+                        case nil: Text(game.nonSteam ? "A game outside Steam's store: it gets every game's options until you give it its own."
+                                       : "Not asked of the Steam store yet.")
+                        }
+                        let seen = (model.pad.games[game.appid]?.seen.keys.sorted() ?? []).map(\.label)
+                        if !seen.isEmpty { Text("Seen: " + seen.joined(separator: ", ") + ".") }
+                        Text(game.nonSteam ? "Added to Steam as a non-Steam game, game id \(game.appid)" : "Steam app \(game.appid)")
+                    }
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .formStyle(.grouped)
+            HStack {
+                if !own.isEmpty {
+                    Button(preset == nil ? "Use Every Game's" : "Use the Suggested") {
+                        model.setPadGame(game) { $0 = PadOptions() }
+                    }
+                }
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+            .padding(16)
+        }
+        .padSheetSize(in: windowSize)
+        .onAppear { readRow() }
+        .onDisappear { model.padTester.stop() }
+    }
+}
+
+/// One CrossOver: its name, its build and what is in it, the button that brings
+/// its modules up to date when they are behind, and the switch.
+struct EngineSwitch: View {
+    let row: EngineRow
+    @ObservedObject var model: Model
+
+    var body: some View {
+        let selectable = model.engineSelectable(row)
+        HStack(alignment: .center, spacing: 10) {
+            EngineTargetIcon(target: row.target)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.target.name).lineLimit(1).truncationMode(.middle)
+                HStack(spacing: 5) {
+                    Circle().fill(selectable ? row.state.color : Color.secondary.opacity(0.4)).frame(width: 6, height: 6)
+                    Text(!selectable ? "\(row.target.build) · \(EngineState.noModules.label)"
+                         : row.leaving ? "\(row.target.build) · No longer put here"
+                         : "\(row.target.build) · \(row.state.label)")
+                        .foregroundStyle(selectable ? row.state.color : .secondary)
+                    if let o = row.outcome { Text(o).foregroundStyle(.orange) }
+                }
+                .font(.caption)
+                if model.engineOnlyKept(row.target) {
+                    Text(Engine.keptNote).font(.caption).foregroundStyle(.orange).help(Engine.keptDetail)
+                }
+            }
+            Spacer()
+            // On, and something put CrossOver's own files back or newer modules came.
+            if model.engineBehind(row) {
+                Button(row.leaving ? "Take Out" : row.state == .outdated ? "Update" : "Install Again") { model.engineBatch([row], install: true) }
+                    .controlSize(.small)
+                    .disabled(model.busy)
+            }
+            Toggle("", isOn: Binding(get: { model.engineKept(row) }, set: { model.setEngineOn(row, $0) }))
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .disabled(!selectable || model.busy)
+        }
+        .opacity(selectable ? 1 : 0.6)
+        .help(row.target.root.path)
+    }
+}
+
+/// The CrossOver app's own icon, or NotProton's for one of its runners.
+struct EngineTargetIcon: View {
+    let target: EngineTarget
+
+    var body: some View {
+        Group {
+            if let icon = Self.icon(target) {
+                Image(nsImage: icon).resizable().interpolation(.high)
+            } else {
+                Image(systemName: "shippingbox").foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 20, height: 20)
+        .help(target.app != nil ? "A CrossOver app" : "A NotProton runner")
+    }
+
+    static func icon(_ target: EngineTarget) -> NSImage? {
+        if let app = target.app { return NSWorkspace.shared.icon(forFile: app.path) }
+        let notproton = ["/Applications/NotProton.app", Paths.home.appendingPathComponent("Applications/NotProton.app").path]
+            .first { FileManager.default.fileExists(atPath: $0) }
+        return notproton.map { NSWorkspace.shared.icon(forFile: $0) }
+    }
+}
+
+/// What runs in the background, the updates, where games are looked for, and the log.
+/// Short labels; what each does is in its tooltip, so the tab fits a small screen.
+struct SettingsView: View {
+    @ObservedObject var model: Model
+    @ObservedObject private var windowLog = WindowLog.shared
+
+    var body: some View {
+        Form {
+            Section("Background") {
+                Toggle("Run from the menu bar", isOn: Binding(get: { model.agentOn }, set: { model.setAgent($0) }))
+                    .help("MacGameFix starts when you log in and stays in the menu bar. Every two minutes it puts "
+                          + "back the fix of a game marked “Keep it applied” after Steam updates or verifies it, "
+                          + "once the game is closed.")
+                Toggle("Show the controller's battery", isOn: Binding(get: { model.settings.padBattery },
+                                                                      set: { model.setPadBattery($0) }))
+                    .disabled(!model.agentOn)
+                    .help("Beside the raccoon in the menu bar: a gamepad and the battery left in a connected "
+                          + "controller, the lowest if there are several. The menu lists each one.")
+                Picker("Icon", selection: Binding(get: { model.settings.batteryIcon }, set: { model.setBatteryIcon($0) })) {
+                    Text("Raccoon and gamepad").tag("raccoon")
+                    Text("Gamepad").tag("gamepad")
+                    Text("Battery only").tag("none")
+                }
+                .disabled(!model.agentOn || !model.settings.padBattery)
+                .help("What stands beside the battery in the menu bar. With no controller connected, the gamepad "
+                      + "stays if it is chosen; otherwise the raccoon shows.")
+                ForEach(model.keptLines.filter { $0.word == "Folder not found" }, id: \.key) { line in
+                    LabeledContent {
+                        Button("Stop Keeping It") { model.forget(line) }
+                    } label: {
+                        Text("\(line.name): folder gone").foregroundStyle(.orange)
+                    }
+                }
+            }
+
+            Section {
+                Picker("Updates", selection: Binding(get: { model.updateMode }, set: { model.setUpdateMode($0) })) {
+                    ForEach(Model.UpdateMode.allCases) { Text($0.label).tag($0) }
+                }
+                .help("MacGameFix, its game fixes, its Wine modules and its NotProton plugins, looked for "
+                      + "\(model.settings.updateWords). Automatic takes the fixes, the modules and the plugins as "
+                      + "they come and downloads a new MacGameFix, which starts when you "
+                      + "choose Relaunch. “Ask first” tells you, and takes nothing until you choose Update. Off does "
+                      + "not look.")
+                LabeledContent {
+                    Button("Check Now") { model.updateNow() }.disabled(model.busy)
+                        .help("Looks now, and takes what is new: the fixes, the Wine modules, the NotProton plugins and MacGameFix itself.")
+                } label: {
+                    Text(verbatim: "MacGameFix \(Catalog.appVersion)")
+                    Text(verbatim: model.catalogLines)
+                }
+                .help("The MacGameFix that is running and the three catalogs in use. A catalog's version is the moment "
+                      + "it was made: the number a release's notes and a report name it by.")
+                if model.updateMode == .off {
+                    LabeledContent("Looks for updates") { Text(verbatim: UpdateWords.raised(model.looksEvery)) }
+                } else {
+                    Picker("Looks for updates", selection: Binding(get: { max(10, model.settings.updateMinutes) },
+                                                                   set: { model.setUpdateMinutes($0) })) {
+                        ForEach(model.updateIntervals, id: \.self) { minutes in
+                            Text(verbatim: UpdateWords.raised(AutoSettings.words(minutes))).tag(minutes)
+                        }
+                    }
+                    .help("How often MacGameFix asks whether anything is new: the app, the fixes, the Wine modules and "
+                          + "the NotProton plugins are asked about together. What is found is taken or told as the choice above says.")
+                }
+                LabeledContent("Last looked") { Text(verbatim: UpdateWords.looked(model.lastLook)) }
+                    .help("When MacGameFix last asked whether anything is new, from the menu bar or from this window.")
+                if model.hasBanner {
+                    Text(verbatim: model.noticeLine).font(.caption).foregroundStyle(.orange)
+                } else if !model.updateLine.isEmpty {
+                    Text(model.updateLine).font(.caption).foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Updates")
+            } footer: {
+                Text("One update brings everything: MacGameFix, the game fixes, the Wine modules and the NotProton plugins.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                Toggle("Show fixes being tested", isOn: Binding(get: { model.settings.testingFixes },
+                                                               set: { model.setTestingFixes($0) }))
+                    .help("Games also lists the fixes nobody has validated yet, marked Testing. Install one only "
+                          + "to try it, and say how it went with It Works… or Report.")
+            } header: {
+                Text("Testing")
+            } footer: {
+                Text("A fix being tested has not been played by MacGameFix yet. It joins the others once it has been.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            if !model.events.isEmpty {
+                Section("Recent") {
+                    ForEach(model.events.prefix(5)) { e in
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(e.game.isEmpty ? e.message : "\(e.game): \(e.message)")
+                                .foregroundStyle(e.failed ? .orange : .primary)
+                                .lineLimit(2)
+                            Spacer()
+                            Text(e.date.formatted(date: .abbreviated, time: .omitted)).foregroundStyle(.secondary)
+                            if let r = e.report, let url = URL(string: r) {
+                                Button("Report…") { NSWorkspace.shared.open(url) }
+                            }
+                        }
+                        .font(.caption)
+                    }
+                }
+            }
+
+            Section {
+                DisclosureGroup("Folders searched (\(model.libraries.count))") {
+                    ForEach(model.libraries, id: \.self) { lib in
+                        HStack {
+                            Text(lib.path).font(.caption).lineLimit(1).truncationMode(.middle).help(lib.path)
+                            Spacer()
+                            if model.extraFolders.contains(lib) {
+                                Button("Remove") { model.removeExtra(lib) }.font(.caption).disabled(model.busy)
+                            }
+                        }
+                    }
+                }
+                Button("Add Folder…") { model.addFolder() }.disabled(model.busy)
+            } header: {
+                Text("Games")
+            }
+
+            Section {
+                DisclosureGroup("Log") {
+                    if windowLog.lines.isEmpty {
+                        // An empty box read as a log that had failed.
+                        Text(WindowLog.empty).font(.caption).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        ScrollView {
+                            Text(windowLog.lines.joined(separator: "\n"))
+                                .font(.system(.caption, design: .monospaced))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .textSelection(.enabled)
+                        }
+                        .frame(height: 160)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear {
+            if model.engineRows.isEmpty { model.scanEngine() }
+            // What the agent did since the window last asked: when it last looked, above all.
+            model.refreshEvents()
+        }
+    }
+}
+
+/// The window's process ends with its window: the agent, when it is on, is a
+/// process of its own in the menu bar, and a window process left without a
+/// window only sat in the Dock. One that is installing or removing a fix
+/// finishes that first.
+@MainActor
+final class WindowApp: NSObject, NSApplicationDelegate {
+    static var busy = false {
+        didSet {
+            if !busy && quitWaiting {
+                quitWaiting = false
+                NSApp.reply(toApplicationShouldTerminate: true)
+            }
+        }
+    }
+    private static var quitWaiting = false
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard Self.busy else { return .terminateNow }
+        Self.quitWaiting = true
+        return .terminateLater
+    }
+}
+
+struct MacGameFixApp: App {
+    @NSApplicationDelegateAdaptor(WindowApp.self) private var delegate
+
+    var body: some Scene {
+        WindowGroup("MacGameFix") { ContentView() }
+            // Room for the Games table's five columns; a window the user sized keeps its size.
+            .defaultSize(width: 1080, height: 760)
+            .windowResizability(.contentMinSize)
+    }
+}
+
+/// One binary, several ways to run: the window; --agent, which the LaunchAgent
+/// starts and which lives in the menu bar; and, for the tests and the release,
+/// --agent-once, --menu-report, --games-report, --games-report-json, --engine-report,
+/// --engine-install, --engine-remove, --update-from, --app-update-check, --app-update,
+/// --updates-report,
+/// --make-catalog, --new-signing-key, and the reports' --probe-report, --fix-report,
+/// --fix-works-url and --works-without-url, which do one thing and exit.
+// macSteam: no @main. MacGameFix is a library inside macSteam.app, whose own
+// main.swift starts it; the agent entry below is reached through
+// MacGameFixEmbed.runAgent() when macSteam is run with --mgf-agent.
+enum Entry {
+    @MainActor static func main() {
+        let args = CommandLine.arguments
+        func value(_ flag: String) -> String? {
+            guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }
+            return args[i + 1]
+        }
+        func wait(_ work: @escaping @Sendable () async -> Int32) -> Never {
+            let done = DispatchSemaphore(value: 0)
+            let box = ExitBox()
+            Task.detached { box.code = await work(); done.signal() }
+            done.wait()
+            exit(box.code)
+        }
+        if args.contains("--agent") { MainActor.assumeIsolated { Agent.runForever() } }
+        if args.contains("--menu-report") {
+            // The menu bar item's summary, the games behind it, and its dot.
+            let settings = AutoSettings.load(), state = AgentState.load()
+            let lines = KeptLine.all(settings: settings, state: state)
+            print("news | \(state.news(since: settings.seen) ? "yes" : "no")")
+            for group in KeptLine.summary(lines) { print("summary | \(group.text)") }
+            for line in lines {
+                print("\(line.name) | \(line.word)\(line.detail.map { " | " + $0 } ?? "")\(line.report == nil ? "" : " | report")")
+            }
+            if let version = state.waitingApp { print("app | Update to MacGameFix \(version)…") }
+            exit(0)
+        }
+        if args.contains("--updates-report") {
+            // What Settings › Updates shows, and what the notice above the tabs says and
+            // offers for what waits. With --downloaded a newer MacGameFix is downloaded and
+            // checked first, as Update does and as Automatic has done by the time anybody
+            // looks; nothing is put in this app's place.
+            let downloaded = args.contains("--downloaded")
+            wait {
+                let settings = AutoSettings.load(), state = AgentState.load()
+                print("app | MacGameFix \(Catalog.appVersion)")
+                print("fixes | \(UpdateWords.catalog(Catalog.active().manifest?.version ?? 0))")
+                print("modules | \(UpdateWords.catalog(Catalog.active(.modules).manifest?.version ?? 0))")
+                print("plugins | \(UpdateWords.catalog(Catalog.active(.plugins).manifest?.version ?? 0))")
+                print("looks | \(settings.updatesOff ? "never" : settings.updateWords)")
+                print("looked | \(UpdateWords.looked(state.lastLook))")
+                // The second notice: the games here whose fix has a newer build in the catalog in use.
+                let dir = Catalog.active().dir
+                var behind: [String] = []
+                for hit in Libraries.find(Catalog.games(in: dir), extra: []).hits
+                where !(hit.game.needsPrefix && hit.chosen.isEmpty) {
+                    let word = await Fixer.status(hit.game, folder: hit.folder, prefixes: hit.chosen.map(\.path.path), catalog: dir)
+                    if word == .outdated, !behind.contains(hit.game.name) { behind.append(hit.game.name) }
+                }
+                print("games | \(behind.isEmpty ? "none" : UpdateWords.behind(behind))")
+                let offer = settings.appUpdates ? try? await AppUpdate.check() : nil
+                let cannot = AppUpdate.whyNot()
+                var ready: String?
+                if downloaded, let offer, cannot == nil {
+                    do {
+                        let checked = try await AppUpdate.prepare(offer)
+                        ready = checked.version
+                        try? FileManager.default.removeItem(at: checked.staging)
+                    } catch {
+                        print("refused | \(error.localizedDescription)")
+                    }
+                }
+                let parts = (offer.map { ["MacGameFix \($0.version)"] } ?? [])
+                    + (state.waiting != nil ? ["new fixes"] : []) + (state.waitingModules != nil ? ["new Wine modules"] : [])
+                    + (state.waitingPlugins != nil ? ["new NotProton plugins"] : [])
+                guard !parts.isEmpty else { print("notice | none"); return 0 }
+                let step = UpdateWords.step(catalogsWait: state.catalogsWait,
+                                            appReady: ready != nil, appCannot: cannot != nil)
+                print("notice | \(UpdateWords.notice(step, parts: parts, ready: ready))")
+                print("button | \(step.rawValue)")
+                if offer != nil, let cannot { print("cannot | \(cannot)") }
+                return 0
+            }
+        }
+        if args.contains("--app-update-check") || args.contains("--app-update") {
+            // A newer MacGameFix, asked about; and with --app-update taken, checked and
+            // put in this app's place, as the window does without the relaunch.
+            let install = args.contains("--app-update")
+            wait {
+                do {
+                    guard let offer = try await AppUpdate.check() else {
+                        print("up to date (\(Catalog.appVersion))")
+                        return 0
+                    }
+                    print("available \(offer.version)")
+                    let brings = Notes.line(offer.notes)
+                    if !brings.isEmpty { print("brings \(brings)") }
+                    guard install else { return 0 }
+                    try AppUpdate.install(try await AppUpdate.prepare(offer))
+                    print("installed \(offer.version)")
+                    return 0
+                } catch {
+                    print("refused: \(error.localizedDescription)")
+                    return 1
+                }
+            }
+        }
+        if args.contains("--agent-once") {
+            wait {
+                for e in await Agent.pass(notify: false) {
+                    print("\(e.failed ? "FAILED" : "ok") \(e.game): \(e.message)")
+                    if let r = e.report { print("report \(r)") }
+                }
+                return 0
+            }
+        }
+        if args.contains("--pad-write") {
+            // What the Game Feel tab does on a change: the log read, the store
+            // asked about each game, pad.json kept, pad.conf and pad.d/ written.
+            wait {
+                var store = PadStore.load()
+                let installed = SteamGames.installed()
+                store.absorbLog(names: { Dictionary(installed.map { ($0.appid, $0.name) }, uniquingKeysWith: { a, _ in a }) })
+                _ = await store.learnStore(installed)
+                store.save()
+                store.writeConfig(presets: PadPresets.load())
+                PadExes.keep()
+                print("pad.conf and \((try? FileManager.default.contentsOfDirectory(atPath: PadStore.perGame.path).count) ?? 0) per-game file(s) written")
+                return 0
+            }
+        }
+        if let i = args.firstIndex(of: "--pad-export"), i + 1 < args.count {
+            // The Export button's file, without the panel.
+            try? PadStore.load().export(presets: PadPresets.load()).write(to: URL(fileURLWithPath: args[i + 1]))
+            exit(0)
+        }
+        if args.contains("--pad-report") {
+            // Each game the options or the log know: what it gets and what was seen.
+            let store = PadStore.load(), presets = PadPresets.load()
+            print("every game | " + store.defaults.lines.joined(separator: " "))
+            for appid in Set(store.games.keys).union(presets.keys).sorted() {
+                let seen = (store.games[appid]?.seen.keys.sorted() ?? []).map(\.rawValue).joined(separator: ",")
+                print("\(appid) | \(store.games[appid]?.name ?? presets[appid]?.title ?? "") | "
+                      + store.effective(appid, presets: presets).lines.joined(separator: " ") + " | seen \(seen)")
+            }
+            exit(0)
+        }
+        if args.contains("--games-report-json") {
+            // Same discovery as the text report. A versioned schema avoids parsing
+            // display strings, and deliberately leaves out game and prefix paths.
+            let (dir, _) = Catalog.active()
+            let games = Libraries.find(Catalog.games(in: dir), extra: []).hits.map { hit in
+                GamesReport.Game(name: hit.game.name, executable: hit.game.exe,
+                    requirement: hit.game.requirementNote ?? "no special requirement",
+                    manualInstall: hit.game.byHand != nil, needsPrefix: hit.game.needsPrefix,
+                    prefixCount: hit.chosen.count)
+            }.sorted { ($0.name, $0.executable) < ($1.name, $1.executable) }
+            do {
+                FileHandle.standardOutput.write(try GamesReport(appVersion: Catalog.appVersion, games: games).encoded())
+                FileHandle.standardOutput.write(Data("\n".utf8))
+                exit(0)
+            } catch {
+                FileHandle.standardError.write(Data("Could not encode the games report.\n".utf8))
+                exit(1)
+            }
+        }
+        if args.contains("--games-report") {
+            // Every supported game found, what its fix requires, and for a fix
+            // that writes registry keys, where they go.
+            let (dir, _) = Catalog.active()
+            for hit in Libraries.find(Catalog.games(in: dir), extra: []).hits {
+                var parts = [hit.game.name, hit.game.requirementNote ?? "no special requirement"]
+                if hit.game.byHand != nil { parts.append("installed from the window only") }
+                if hit.game.needsPrefix {
+                    parts.append(hit.chosen.isEmpty ? "no prefix"
+                                 : (hit.game.prefixDLLs ? "DLLs into the " : "keys into the ")
+                                   + hit.chosen.map(\.label).joined(separator: " and the "))
+                }
+                print(parts.joined(separator: " | "))
+            }
+            exit(0)
+        }
+        if let i = args.firstIndex(of: "--blocked-names"), i + 3 < args.count {
+            // The App Management notice's names (Model.blockedNames), for the tests: lists joined by ";".
+            func list(_ s: String) -> [String] { s.split(separator: ";").map(String.init) }
+            print(Model.blockedNames(before: list(args[i + 1]), checked: list(args[i + 2]), refused: list(args[i + 3]))
+                .joined(separator: ";"))
+            exit(0)
+        }
+        if let i = args.firstIndex(of: "--prefix-target"), i + 1 < args.count {
+            // Which runner a game's prefix gets (PrefixRunner.swift), for the tests.
+            switch PrefixRunner.target(for: URL(fileURLWithPath: args[i + 1])) {
+            case .success(let t):
+                print("\(t.build) | \(t.flavor.rawValue) | \(t.loader.path) | \(t.server.path) | \(t.tool ?? "record")")
+            case .failure(let f): print("refused | \(f.message)")
+            }
+            exit(0)
+        }
+        if let i = args.firstIndex(of: "--prefix-run"), i + 2 < args.count {
+            // A program run in a game's prefix as the Games tab runs it; with --remember <key>
+            // it is remembered as the menu remembers it. Waits for nothing it started.
+            switch PrefixRunner.run(URL(fileURLWithPath: args[i + 2]), in: URL(fileURLWithPath: args[i + 1])) {
+            case .success(let line):
+                if let k = args.firstIndex(of: "--remember"), k + 1 < args.count {
+                    PrefixRunner.remember(URL(fileURLWithPath: args[i + 2]), for: args[k + 1])
+                }
+                print(line)
+            case .failure(let f): print("refused | \(f.message)"); exit(1)
+            }
+            exit(0)
+        }
+        if let i = args.firstIndex(of: "--prefix-last"), i + 1 < args.count {
+            print(PrefixRunner.lastProgram(args[i + 1])?.path ?? "none")
+            exit(0)
+        }
+        if args.contains("--fans-row-keep") {
+            // The fan row in NotProton's panel (Fans.swift), as the agent keeps it.
+            print(Fans.keepNotProtonRow() ?? "fans row: nothing to do")
+            exit(0)
+        }
+        if let i = args.firstIndex(where: { $0.hasPrefix("--fans-") }) {
+            // The fan helper (Fans.swift), for the tests: installed, removed, its state.
+            if args[i] == "--fans-install" || args[i] == "--fans-remove" {
+                if let error = Fans.change(install: args[i] == "--fans-install") { print(error); exit(1) }
+            }
+            print(Fans.state().rawValue)
+            exit(0)
+        }
+        if args.contains("--rows-keep") {
+            // NotProton's rows for every game (GeneralRows.swift), as the agent keeps them.
+            let lines = NotProtonRow.keepAll()
+            print(lines.isEmpty ? "rows: nothing to do" : lines.joined(separator: "\n"))
+            exit(0)
+        }
+        if let i = args.firstIndex(of: "--plugins-remove"), i + 1 < args.count {
+            // One NotProton plugin taken out, by its id, as the window's Remove does.
+            let (said, refused) = NotProtonPlugins.remove(args[i + 1])
+            print(said.isEmpty ? "plugins: nothing to do" : said.joined(separator: "\n"))
+            exit(refused ? 1 : 0)
+        }
+        if let i = args.firstIndex(of: "--plugins-install") {
+            // The NotProton plugins installed as the window's Install does, every one or the one
+            // whose id follows: Steam and NotProton closed.
+            let only = i + 1 < args.count && !args[i + 1].hasPrefix("--") ? args[i + 1] : nil
+            let (said, refused) = NotProtonPlugins.install(only: only)
+            print(said.isEmpty ? "plugins: nothing to do" : said.joined(separator: "\n"))
+            exit(refused ? 1 : 0)
+        }
+        if args.contains("--rows-by-game") || args.contains("--rows-by-game-report") {
+            // NotProton rows switched on per game (RowsByGame.swift), as the agent does it while Steam is
+            // closed; then, or alone with --rows-by-game-report, how each one stands.
+            if args.contains("--rows-by-game") { RowsByGame.pass().forEach { print($0) } }
+            print(RowsByGame.report())
+            exit(0)
+        }
+        if let i = args.firstIndex(of: "--controls-row"), i + 2 < args.count {
+            // "DualSense controllers" for one game, as Game Feel reads and switches it: status, on or off, then the app id.
+            let game = InstalledGame(appid: args[i + 2], name: "", nonSteam: SteamShortcuts.isGameID(args[i + 2]))
+            if args[i + 1] == "on" || args[i + 1] == "off" {
+                if let why = ControlsRow.set(game, on: args[i + 1] == "on") { print(why); exit(1) }
+            }
+            switch ControlsRow.state(game) {
+            case .on(let ours): print(ours ? "on, switched on here" : "on")
+            case .off: print("off")
+            case .notInstalled: print("not installed")
+            case .otherTool(let tool): print("not for \(tool ?? "this game's tool"): \(ControlsChecks.why(tool: tool))")
+            case .nonSteam: print("a game added to Steam")
+            case .noNotProton: print("no NotProton")
+            }
+            exit(0)
+        }
+        if let i = args.firstIndex(of: "--steam-shortcut"), i + 2 < args.count {
+            // A native port in Steam's library as a non-Steam game: "has <app>", or "add <name> <app>".
+            if args[i + 1] == "has" {
+                print(SteamShortcuts.has(app: URL(fileURLWithPath: args[i + 2])) ? "in Steam" : "not in Steam")
+                exit(0)
+            }
+            guard args[i + 1] == "add", i + 3 < args.count else { print("usage: --steam-shortcut has <app> | add <name> <app>"); exit(1) }
+            switch SteamShortcuts.add(name: args[i + 2], app: URL(fileURLWithPath: args[i + 3])) {
+            case .success(let accounts): print(accounts == 0 ? "already in Steam" : "added for \(accounts) account(s)"); exit(0)
+            case .failure(let why): print(why.text); exit(1)
+            }
+        }
+        if args.contains("--window-log-report") {
+            // Settings' Log (WindowLog): what it says empty, and how it lists what the window did.
+            print(WindowLog.report())
+            exit(0)
+        }
+        if args.contains("--native-sources-report") {
+            // The ports built from sources (NativePort.swift): how the downloaded sources stand; nothing written.
+            print(NativePort.sourcesReport())
+            exit(0)
+        }
+        if args.contains("--native-installers-report") {
+            // The native ports with their own installer (NativeInstallers.swift): how each one stands; nothing written.
+            print(NativeInstallers.report())
+            exit(0)
+        }
+        if let i = args.firstIndex(of: "--native-installer-stage"), i + 1 < args.count {
+            // One port's installer downloaded, checked and taken out of its disk image, as the Recomp tab's
+            // Install does before it opens it: where it is, or why not.
+            guard let port = NativeInstallers.ports(fresh: true).first(where: { $0.id == args[i + 1] }) else {
+                print("\(args[i + 1]) is no port the catalog names."); exit(1)
+            }
+            switch NativeInstallers.stage(port) {
+            case .success(let installer): print(installer.path); exit(0)
+            case .failure(let why): print(why.text); exit(1)
+            }
+        }
+        if args.contains("--plugin-packages") {
+            // The plugins MacGameFix packages for someone with NotProton and no MacGameFix (PluginPackages).
+            print(PluginPackages.list())
+            exit(0)
+        }
+        if let i = args.firstIndex(of: "--plugin-package"), i + 2 < args.count {
+            // One plugin's files written into a folder of their own, as the app would install them:
+            // --plugin-package <id> <folder>. What app/package-plugins.sh zips.
+            switch PluginPackages.write(args[i + 1], into: URL(fileURLWithPath: args[i + 2])) {
+            case .success(let files): files.forEach { print($0) }; exit(0)
+            case .failure(let why): print(why.text); exit(1)
+            }
+        }
+        if args.contains("--plugins-report") {
+            // How each NotProton plugin MacGameFix carries stands (NotProtonPlugins.swift); nothing written.
+            print(NotProtonPlugins.report())
+            exit(0)
+        }
+        if args.contains("--cpu-row-keep") {
+            // NotProton's "CPU cores" row (ProcessorsRow.swift), as the agent keeps it.
+            print(ProcessorsRow.keep() ?? "processors row: nothing to do")
+            exit(0)
+        }
+        if args.contains("--shader-cache-keep") || args.contains("--shader-cache-report") {
+            // Each NotProton game's Metal cache made whole, as the agent does it; then, or alone
+            // with --shader-cache-report, how it stands.
+            if args.contains("--shader-cache-keep") { ShaderCache.keepAll().forEach { print($0) } }
+            print(ShaderCache.coverage())
+            exit(0)
+        }
+        if args.contains("--engine-report") {
+            // Every CrossOver app and NotProton runner, and what the Wine modules' installer says of
+            // it: all of them, then each improvement.
+            let (dir, _) = Catalog.active(.modules)
+            let builds = Engine.builds(in: dir)
+            wait {
+                for t in Engine.targets() {
+                    var line = "\(t.name) | \(t.build)\(t.fex ? " | fex" : "") | \(await Engine.status(t, catalog: dir))"
+                    if builds.first(where: { $0.build == t.build })?.kept(for: t) ?? false { line += " | kept" }
+                    for part in EnginePart.allCases { line += " | \(part.rawValue) \(await Engine.status(t, part: part, catalog: dir))" }
+                    print(line)
+                }
+                return 0
+            }
+        }
+        if let i = args.firstIndex(of: "--pad-game-report"), i + 2 < args.count {
+            // A game's report, as Make a Report writes it, for the tests.
+            let (dir, _) = Catalog.active(.modules)
+            let appid = args[i + 1], path = args[i + 2]
+            wait {
+                var engines: [(name: String, build: String, state: String)] = []
+                for t in Engine.targets() { engines.append((t.name, t.build, await Engine.status(t, catalog: dir).label)) }
+                let store = PadStore.load()
+                let name = store.games[appid]?.name ?? SteamGames.installed().first { $0.appid == appid }?.name ?? appid
+                try? store.report(appid: appid, name: name, presets: PadPresets.load(), engines: engines)
+                    .write(to: URL(fileURLWithPath: path), atomically: true, encoding: .utf8)
+                return 0
+            }
+        }
+        if let i = args.firstIndex(of: "--probe-report"), i + 2 < args.count {
+            // The Report tab's report for a game, for the tests: --probe-report <app id> <path> [symptom].
+            let appid = args[i + 1], path = args[i + 2]
+            guard let game = ProbeGames.all().first(where: { $0.appid == appid }) else { print("no such game: \(appid)"); exit(1) }
+            let symptom = i + 3 < args.count ? ProbeSymptom.allCases.first { "\($0)" == args[i + 3] } ?? .other : .other
+            let fix = Catalog.games(in: Catalog.active().dir).first { $0.isRooted(at: game.folder) }?.name
+            let log = (try? String(contentsOf: PadStore.log, encoding: .utf8)) ?? ""
+            let text = Probe.report(game, symptom: symptom.rawValue, findings: Probe.look(game), fix: fix, engines: [],
+                                    padLines: log.split(separator: "\n").map(String.init).filter { $0.contains(" game=\(appid) ") })
+            try? text.write(to: URL(fileURLWithPath: path), atomically: true, encoding: .utf8)
+            exit(0)
+        }
+        if args.contains("--probe-games") {
+            // The Report tab's games, for the tests.
+            for game in ProbeGames.all() { print("\(game.appid) | \(game.name) | \(game.places.joined(separator: ", "))") }
+            exit(0)
+        }
+        // Settings › Log lives in the window's memory; for the reports' flags, MACGAMEFIX_SESSION_LOG
+        // names a file that stands for it, and the game's blocks are taken from it as the buttons take them.
+        let sessionLog = ProcessInfo.processInfo.environment["MACGAMEFIX_SESSION_LOG"]
+            .flatMap { try? String(contentsOfFile: $0, encoding: .utf8) }?.components(separatedBy: "\n") ?? []
+        if let i = args.firstIndex(of: "--fix-report"), i + 2 < args.count {
+            // The report It Works… or Works Without the Fix… saves for a game of Games, for the
+            // tests: --fix-report <game name> <path> [works|without]. Refused, with why, as the
+            // button is, for a game whose fix is not in the state it needs.
+            let name = args[i + 1], path = args[i + 2]
+            let kind = i + 3 < args.count ? FixReport.Kind(rawValue: args[i + 3]) ?? .works : .works
+            let (dir, _) = Catalog.active(), (modules, _) = Catalog.active(.modules)
+            wait {
+                let row = await FixReport.row(name, kind: kind, catalog: dir)
+                guard let hit = row.hit else { print(row.why); return 1 }
+                var engines: [(name: String, build: String, state: String)] = []
+                for t in Engine.targets() { engines.append((t.name, t.build, await Engine.status(t, catalog: modules).label)) }
+                let session = FixReport.session(sessionLog, game: hit.game.name, folder: hit.folder)
+                let made = await FixReport.make(hit, kind: kind, catalog: dir, session: session, engines: engines)
+                try? made.text.write(to: URL(fileURLWithPath: path), atomically: true, encoding: .utf8)
+                return 0
+            }
+        }
+        if let name = value("--fix-works-url") ?? value("--works-without-url") {
+            // The form It Works… or Works Without the Fix… opens for a game, for the tests; refused as above.
+            let kind: FixReport.Kind = value("--fix-works-url") != nil ? .works : .without
+            let (dir, _) = Catalog.active()
+            wait {
+                let row = await FixReport.row(name, kind: kind, catalog: dir)
+                guard let hit = row.hit else { print(row.why); return 1 }
+                let session = FixReport.session(sessionLog, game: hit.game.name, folder: hit.folder)
+                print(FixReport.issue(await FixReport.facts(hit, kind: kind, catalog: dir, session: session))?.absoluteString ?? "")
+                return 0
+            }
+        }
+        if let appid = value("--pad-share-url") {
+            // The settings form Share These Settings opens for a game, for the tests.
+            let store = PadStore.load()
+            let name = store.games[appid]?.name ?? SteamGames.installed().first { $0.appid == appid }?.name ?? appid
+            print(store.shareIssue(appid: appid, name: name, presets: PadPresets.load())?.absoluteString ?? "")
+            exit(0)
+        }
+        if let appid = value("--pad-vibrates-url") {
+            // The form It Vibrates opens for a game, for the tests.
+            let store = PadStore.load()
+            let name = store.games[appid]?.name ?? SteamGames.installed().first { $0.appid == appid }?.name ?? appid
+            let library = ProbeGames.all().first { $0.appid == appid }.flatMap { Probe.look($0).padLibrary }
+            let log = (try? String(contentsOf: PadStore.log, encoding: .utf8)) ?? ""
+            print(store.vibratesIssue(appid: appid, name: name, presets: PadPresets.load(), library: library,
+                                      log: log)?.absoluteString ?? "")
+            exit(0)
+        }
+        if let root = value("--engine-install") ?? value("--engine-remove") {
+            // One CrossOver, by the folder that holds lib/wine, for the tests; --part controls|rosetta
+            // for one improvement, every one without it.
+            let (dir, _) = Catalog.active(.modules)
+            let path = Engine.resolved(root)
+            guard let target = Engine.targets().first(where: { $0.key == path })
+            else { print("not a CrossOver this app knows: \(root)"); exit(1) }
+            let part = value("--part").flatMap(EnginePart.init(rawValue:))
+            if value("--part") != nil, part == nil { print("unknown improvement: \(value("--part")!)"); exit(2) }
+            let remove = args.contains("--engine-remove")
+            wait {
+                let code = await Engine.run(target, part: part, catalog: dir, remove ? ["--restore"] : []) { print($0) }
+                // As from the window: what is put in is kept, what is taken out is left alone.
+                if code == 0 {
+                    var settings = AutoSettings.load()
+                    for p in part.map({ [$0] }) ?? EnginePart.allCases { settings.setKept(p, target.key, !remove) }
+                    settings.save()
+                }
+                return code
+            }
+        }
+        if let source = value("--update-from") {
+            let key = value("--pubkey") ?? Updater.publicKey
+            let kind = value("--kind").flatMap(CatalogKind.init(rawValue:)) ?? .fixes
+            wait {
+                do {
+                    print(try await Updater.update(kind, from: URL(fileURLWithPath: source), publicKey: key))
+                    return 0
+                } catch {
+                    print("refused: \(error.localizedDescription)")
+                    return 1
+                }
+            }
+        }
+        if let path = value("--new-signing-key") {
+            // A publisher's key: the private half to the file, the public half
+            // printed, for Updater.publicKey.
+            let key = Curve25519.Signing.PrivateKey()
+            guard FileManager.default.createFile(atPath: path, contents: Data((key.rawRepresentation
+                .base64EncodedString() + "\n").utf8), attributes: [.posixPermissions: 0o600]) else { exit(1) }
+            print(key.publicKey.rawRepresentation.base64EncodedString())
+            exit(0)
+        }
+        if let out = value("--make-catalog"), let key = value("--key") {
+            let resources = value("--from").map { URL(fileURLWithPath: $0) }
+                ?? Bundle.main.resourceURL ?? URL(fileURLWithPath: ".")
+            // Each catalog the folder has a manifest for: the fixes', the Wine modules' and the NotProton plugins'.
+            let kinds = CatalogKind.allCases.filter { Catalog.manifest(in: resources, $0) != nil }
+            guard !kinds.isEmpty else { print("no catalog.json"); exit(1) }
+            do {
+                for kind in kinds {
+                    let manifest = Catalog.manifest(in: resources, kind)!
+                    try Updater.makeRelease(kind, from: resources, to: URL(fileURLWithPath: out),
+                                            keyFile: URL(fileURLWithPath: key), version: manifest.version,
+                                            minimumApp: manifest.minimumApp, names: manifest.files.keys.sorted(),
+                                            notes: manifest.notes)
+                    print("\(kind.stem) \(manifest.version) written to \(out)")
+                }
+                exit(0)
+            } catch {
+                print("could not write the catalog: \(error.localizedDescription)")
+                exit(1)
+            }
+        }
+        MacGameFixApp.main()
+    }
+}
+
+private final class ExitBox: @unchecked Sendable { var code: Int32 = 0 }

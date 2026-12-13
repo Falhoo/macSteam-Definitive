@@ -1,0 +1,30 @@
+{
+  "about": "Options for the DualSense Wine modules, per Steam app id, each measured on its title. The Game Feel tab shows them as a game's suggested options; what the user sets for a game wins. Keys as in app/Pad.swift PadOptions.",
+  "games": {
+    "1593500": {
+      "title": "God of War",
+      "options": { "edgeAsDualSense": true },
+      "measured": "2026-10-16, NotProton pr90.23: its Sony library does not know the Edge; shown as a standard DualSense the game drives the pad itself: rumble on the motors and the lightbar. It sets no trigger effects."
+    },
+    "2108330": {
+      "title": "F1 23",
+      "options": { "edgeAsDualSense": true, "hapticsGainBluetooth": 2 },
+      "measured": "2026-10-15, NotProton: as an Edge the game assigned no buttons (\"No preset control scheme\"); as a standard DualSense full control, haptics and trigger effects. 2026-10-19, MacGameFix's modules, an Edge over Bluetooth: with Steam Input on for the game the haptics started and stopped; with it off they were as steady as on a cable. A standard DualSense over Bluetooth felt jerky at 1× and almost like the cable at 2×."
+    },
+    "3681010": {
+      "title": "Nioh 3",
+      "options": { "edgeAsDualSense": true, "xinput": "off" },
+      "measured": "2026-10-22, MacGameFix's modules with patches 0009-0011, an Edge over Bluetooth, the game's vibration on Immersive: it found the pad's audio output through SetupAPI, opened an XAudio2 mastering voice on it and played its haptics. With the Edge shown as an Edge, or with XInput's rumble on the motors, it never opened the voice and never vibrated."
+    },
+    "4115450": {
+      "title": "Phantom Blade Zero",
+      "options": { "xinput": "off", "edgeHapticsGainCable": 1, "edgeHapticsGainBluetooth": 1 },
+      "measured": "2026-11-01, MacGameFix's modules on CrossOver Preview 41073's NotProton runner, Intel side, a DualSense and a DualSense Edge over Bluetooth shown as a cable: the game drives the pad itself through its own SDL 3 (HIDAPI), reads features 0x09, 0x20 and 0x05, sets trigger effects, claims the motor power at 0x00 for both pads, asks for the old rumble emulation (given the improved one), and plays its haptics on the pad's audio output. A standard DualSense at 1× already reached full scale (sent 127 of 127), so the Edge stays at 1× too. It never wrote to XInput in any session, so XInput is off and the pad is one HID device; controls and prompts with XInput off not yet played."
+    },
+    "2651280": {
+      "title": "Marvel's Spider-Man 2",
+      "options": { "fullMotorPower": true, "edgeHapticsGainCable": 2, "edgeHapticsGainBluetooth": 2 },
+      "measured": "2026-10-18, MacGameFix's modules: haptics and trigger effects over Bluetooth and on a cable. An Edge at its own motor power felt weaker than a standard DualSense; the power at full and the haptics doubled felt the same. 2026-10-19: a standard DualSense felt the same over Bluetooth as on a cable at 1×."
+    }
+  }
+}

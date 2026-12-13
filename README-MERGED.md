@@ -2,8 +2,9 @@
 
 One app with a **macSteam** app exactly as before (Store, Fixes, Import Apps, Apps, Achievements, Install, Repair Steam, Settings, plus the Hubcap and LuaTools features), a
 **NotProton** sidebar group (Status, Prefixes, Prefix Backups), an **OnlineFix** sidebar group
-(**My Games**, **Add Games**) with OnlineFix Manager's pages, and a **Cloud Redirect** page built from
-CloudRedirect's own macOS app. The NotProton group is where you set up
+(**My Games**, **Add Games**) with OnlineFix Manager's pages, a **Cloud Redirect** page built from
+CloudRedirect's own macOS app, and a **MacGameFix** group (**Game Fixes**, **Improvements**,
+**Recomp**, **Game Feel**) carrying Mathias Kowoll's MacGameFix. The NotProton group is where you set up
 and edit your CrossOver settings. All groups work as they did in the separate apps.
 
 Pressing **Install** installs NotProton first, then macSteam. Steam ends up with a separate
@@ -11,7 +12,8 @@ Pressing **Install** installs NotProton first, then macSteam. Steam ends up with
 `cloud_redirect.dylib`, all listed in Steam's injection list, which is the same result as
 installing them one after the other by hand. The dylibs themselves are not merged.
 
-Built from: macSteam **0.8.3** (macsteam-dev) + NotProton **1.2.6** + OnlineFix Manager (New Online Fix).
+Built from: macSteam (this repo) + NotProton **1.3.1** + OnlineFix Manager (New Online Fix)
++ MacGameFix **2.0.3**.
 
 ## What you need (one time)
 
@@ -41,6 +43,10 @@ NotProton remembers where the app lives, so keep it in Applications.
   installed and activated), then macSteam. If NotProton can't install, you get a message and the choice to
   install macSteam alone.
 - **NotProton group**: Status (CrossOver, Steam folder, update block, install state), Prefixes, Prefix Backups.
+- **MacGameFix group**: Game Fixes (the games in your libraries that have one, install/remove),
+  Improvements (its NotProton plugins), Recomp (games built from the copy you own), Game Feel
+  (per-game controllers). The Store's rows also carry a **Fix** and a **Recomp** button for the
+  games MacGameFix supports.
 - **Uninstall / Repair Steam** (macSteam group): replaces Steam with a clean Valve copy. That removes
   *both* injections. Your prefixes and CrossOver tool in `~/Library/Application Support/notproton` stay.
 - Quit and remove the separate NotProton and macSteam apps if you had them, so only one is around.
@@ -125,7 +131,7 @@ macSteam (this folder): `macsteam-app/Package.swift`, `main.swift`, `AppDelegate
 `UpdaterManager.swift`, new `build.sh` (replaces `make_app.sh`). Ignore `Macsteam.xcodeproj` / `project.yml`;
 use `build.sh`.
 
-NotProton (`patches/notproton-<version>.patch`, applied by `build.sh`; the runner also takes `patches/notproton-run-onlinefix.patch`): turned from a stand-alone app into a
+NotProton (`patches/notproton-1.2.6.patch`, applied by `build.sh`): turned from a stand-alone app into a
 library, added a small `Embed.swift` for macSteam to use, let its installer share Steam's injection list
 with `macsteam.dylib` instead of refusing/overwriting it, and moved its toolbar buttons into the page.
 

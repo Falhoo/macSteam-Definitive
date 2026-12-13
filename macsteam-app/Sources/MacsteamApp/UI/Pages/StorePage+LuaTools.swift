@@ -340,7 +340,11 @@ struct LuaToolsStoreView: View {
                 ForEach(model.games) { game in
                     StoreGameRow(title: game.name, subtitle: "App \(String(game.id))",
                                  art: game.image.map(StoreArtSource.steam)) {
-                        addControl(for: game)
+                        HStack(spacing: 8) {
+                            // MacGameFix's fix for this game, or its recomp, when it has one.
+                            StoreMacGameFixControls(appID: game.id)
+                            addControl(for: game)
+                        }
                     }
                 }
             }

@@ -11,6 +11,8 @@ var targets: [Target] = [
             .product(name: "NotProtonApp", package: "app"),
             // OnlineFix Manager's pages, built from ../onlinefix (see build.sh).
             .product(name: "OnlineFixApp", package: "onlinefix"),
+            // MacGameFix's pages, built from ../macgamefix (see build.sh).
+            .product(name: "MacGameFixKit", package: "macgamefix"),
             // CloudRedirect's macOS UI, built from ../vendor/cloudredirect/ui-macos/swift-app.
             .product(name: "CloudRedirectUI", package: "swift-app"),
             // Its installer/config support, from ../vendor/cloudredirect/ui-macos.
@@ -40,6 +42,7 @@ let package = Package(
         .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.0"),
         .package(path: "../notproton/app"),
         .package(path: "../onlinefix"),
+        .package(path: "../macgamefix"),
         .package(path: "../vendor/cloudredirect/ui-macos/swift-app"),
         .package(path: "../vendor/cloudredirect/ui-macos"),
         .package(path: "../glass-ui"),

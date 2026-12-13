@@ -1,0 +1,11 @@
+# MacGameFix's own app bundle, as its build-app.sh leaves it. macSteam's build
+# runs app/make-resources.sh, which writes the catalog and the fixes into it and
+# copies them into macSteam.app; nothing here is source.
+app/MacGameFix.app/
+# SwiftPM's build folder, from building MacGameFixKit.
+.build/
+# The fix payloads are shipped as they are, and the root's .gitignore keeps
+# build products out: these are not build products.
+!fixes/*.dylib
+!fixes/*.so
+!fixes/*.a

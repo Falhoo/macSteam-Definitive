@@ -18,6 +18,10 @@ final class InstallModel: ObservableObject {
     @Published private(set) var canToggleBlock = false
     @Published private(set) var canOpenSteam = false
     @Published private(set) var isBusy = false
+    /// The CrossOver offer, while the sheet that warns about it is up.
+    @Published var crossOverOffer: CrossOverOffer?
+
+    private var crossOverAnswers: CheckedContinuation<Bool, Never>?
 
     private var bundledDylib: URL? {
         Bundle.main.url(forResource: "macsteam", withExtension: "dylib")
@@ -98,22 +102,24 @@ final class InstallModel: ObservableObject {
 
     func install() {
         guard let dylib = bundledDylib else { return }
-        switch MacCrab.status() {
-        case .unsupported(let version):
-            promptVersionFix(currentBuild: version, dylib: dylib)
-        default:
-            // Only OnlineFix is missing: install it without reinstalling NotProton.
-            if SteamInstaller.status() == .needsOnlineFix {
-                runBusy(verb: "Installing OnlineFix") { _ in
-                    try SteamInstaller.install(sourceDylib: dylib)
+        Task { @MainActor in
+            switch MacCrab.status() {
+            case .unsupported(let version):
+                await promptVersionFix(currentBuild: version, dylib: dylib)
+            default:
+                // Only OnlineFix is missing: install it without reinstalling NotProton.
+                if SteamInstaller.status() == .needsOnlineFix {
+                    runBusy(verb: "Installing OnlineFix") { _ in
+                        try SteamInstaller.install(sourceDylib: dylib)
+                    }
+                    return
                 }
-                return
+                await runInstall(dylib: dylib, pinFirst: false)
             }
-            runInstall(dylib: dylib, pinFirst: false)
         }
     }
 
-    private func promptVersionFix(currentBuild: String, dylib: URL) {
+    private func promptVersionFix(currentBuild: String, dylib: URL) async {
         let tooOld = Int(currentBuild).flatMap { current in
             Int(MacCrab.supportedVersion).map { current < $0 }
         } ?? false
@@ -138,15 +144,15 @@ final class InstallModel: ObservableObject {
         alert.addButton(withTitle: "Cancel")
 
         switch alert.runModal() {
-        case .alertFirstButtonReturn: runInstall(dylib: dylib, pinFirst: true)
-        case .alertSecondButtonReturn: runInstall(dylib: dylib, pinFirst: false)
+        case .alertFirstButtonReturn: await runInstall(dylib: dylib, pinFirst: true)
+        case .alertSecondButtonReturn: await runInstall(dylib: dylib, pinFirst: false)
         default: return
         }
     }
 
     // CrossOver first, because NotProton will not install without it: activate what is
     // there, or download it when there is none and the player says yes.
-    private func runInstall(dylib: URL, pinFirst: Bool) {
+    private func runInstall(dylib: URL, pinFirst: Bool) async {
         switch CrossOverCrack.locate() {
         case .installed:
             installNotProton(dylib: dylib, pinFirst: pinFirst)
@@ -165,14 +171,10 @@ final class InstallModel: ObservableObject {
         case .missing:
             let other = CrossOverCrack.variants(in: CrossOverCrack.searchDirectories).first
             let nearby = other.map {
-                "\n\nThere is already \($0.deletingPathExtension().lastPathComponent) on this Mac. macSteam "
+                "There is already \($0.deletingPathExtension().lastPathComponent) on this Mac. macSteam "
                     + "installs vanilla CrossOver beside it and leaves that copy alone."
-            } ?? ""
-            guard confirm("CrossOver is not installed",
-                          "macSteam runs Windows games through CrossOver. This installer downloads the current "
-                              + "release from CodeWeavers (about 700 MB) and activates it, so there is no patcher "
-                              + "to install and no account to sign in to." + nearby,
-                          confirmTitle: "Download CrossOver") else { return }
+            }
+            guard await askCrossOver(nearby: nearby) else { return }
             runCrossOverDownload()
             guard CrossOverCrack.isInstalled(CrossOverCrack.locate()) else {
                 refresh()
@@ -186,6 +188,25 @@ final class InstallModel: ObservableObject {
             }
             installNotProton(dylib: dylib, pinFirst: pinFirst)
         }
+    }
+
+    /// The warning screen, and its answer: the sheet says what CrossOver is for and
+    /// that a licence is still what buys it, before anything is downloaded.
+    private func askCrossOver(nearby: String?) async -> Bool {
+        await withCheckedContinuation { continuation in
+            crossOverAnswers = continuation
+            crossOverOffer = CrossOverOffer(nearby: nearby) { [weak self] yes in
+                self?.answerCrossOver(yes)
+            }
+        }
+    }
+
+    /// The sheet's answer, once: a dismissed sheet is a no.
+    func answerCrossOver(_ yes: Bool) {
+        guard let waiting = crossOverAnswers else { return }
+        crossOverAnswers = nil
+        crossOverOffer = nil
+        waiting.resume(returning: yes)
     }
 
     /// CrossOver's own steps are async: the download is a progress-reporting wait, and
@@ -327,5 +348,8 @@ struct InstallPage: View {
                 .disabled(model.isBusy || !model.canInstall)
         }
         .onAppear { model.refresh() }
+        .sheet(item: $model.crossOverOffer, onDismiss: { model.answerCrossOver(false) }) { offer in
+            CrossOverInstallSheet(offer: offer)
+        }
     }
 }

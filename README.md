@@ -388,6 +388,33 @@ request and reply of a session to
 message header, the body, and where each configured app id sits inside it. That
 file is a diagnostic, not something the running client reads.
 
+## MacGameFix, inside the app
+
+macSteam carries [MacGameFix](https://github.com/MathiasKowoll/MacGameFix) (GPL-3.0-or-later),
+Mathias Kowoll's fixes for Windows games on a Mac. Its four pages are a sidebar group of their
+own, and the fixes are the same ones his app installs:
+
+- **Game Fixes** finds the supported games in your Steam libraries and says whether each one's
+  fix is installed; installing puts the fix in the game's own folder (or its prefix, for the
+  titles that need that), and removing puts the game's files back.
+- **Improvements** is the NotProton plugins MacGameFix brings (video codecs, the D3DMetal
+  freeze fix, DualSense support), installed in one place.
+- **Recomp** builds a game the Mac version of Steam can no longer run from the copy you own
+  (Batman: Arkham Asylum, BioShock Infinite), or opens the port's own installer for the titles
+  that ship one (DOOM, Wolfenstein, Ori).
+- **Game Feel** is the controller work: per-game XInput and DualSense settings.
+
+The Store's rows also carry what MacGameFix knows about a game: a **Fix** button beside any
+supported title, and **Recomp** beside one with a build of its own, so a game can be fixed from
+where you found it. `./build.sh` gathers MacGameFix's catalog, its installers and their payloads
+and puts them in `macSteam.app` (`macgamefix/app/make-resources.sh`), so nothing else has to be
+installed for them to work. Its app does not update itself here: its fixes and modules update
+from their own catalogs, and a newer MacGameFix arrives with the next macSteam.
+
+macSteam activates CrossOver without a CodeWeavers licence, and the Install button says so before
+anything is downloaded: we do not condone piracy, and buying CrossOver at
+[codeweavers.com/store](https://www.codeweavers.com/store) is what keeps it coming.
+
 ## Contributing
 
 PRs are welcome. I could currently badly use a **real name** and an **icon**.

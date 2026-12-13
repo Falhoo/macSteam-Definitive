@@ -569,6 +569,7 @@ struct HubcapStoreView: View {
             art: game.headerImageURL.map(StoreArtSource.remote)
         ) {
             VStack(alignment: .trailing, spacing: 6) {
+                if let appID = game.appID { StoreMacGameFixControls(appID: appID) }
                 Text(game.manifestAvailable ? "Manifest available" : "No manifest")
                     .font(.caption)
                     .foregroundStyle(game.manifestAvailable ? AnyShapeStyle(.secondary)

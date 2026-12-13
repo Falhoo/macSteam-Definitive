@@ -1,0 +1,323 @@
+#!/usr/bin/env bash
+# MacGameFix's resources for macSteam.app: the catalog, the installers, their
+# payloads, the Wine modules and the plugins.
+#
+# Taken from MacGameFix's own app/build-app.sh, which builds a whole
+# MacGameFix.app (its sources live in ../Sources/MacGameFixKit here, without
+# @main, so it cannot compile them itself). This runs the same gathering and
+# writing steps and stops before the app: no Info.plist, no icon, no binary.
+#
+#   OUT, the folder to write: default ../app/MacGameFix.app/Contents/Resources
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(dirname "$HERE")"
+APP="$HERE/MacGameFix.app"
+MACOS="$APP/Contents/MacOS"
+RES="$APP/Contents/Resources"
+CACHE="${TMPDIR:-/tmp}/mgf-swift-cache"
+VERSION="2.0.3"
+PRERELEASE_TAG=""
+# The oldest app that can use the catalogs this build writes. 2.0.0 for both: from it on a
+# NotProton runner of 41303 keeps its own Wine files, and what the modules and the fixes put
+# there before comes from NotProton's plugins, which an older app cannot install. An older
+# app that took these catalogs would take MacGameFix's files out of that runner and have
+# nothing to give in their place; refused, it keeps the catalogs it has and says the new
+# ones need 2.0.0, and 1.6.4 and later bring themselves to it.
+CATALOG_MIN_APP="2.0.0"
+MODULES_MIN_APP="2.0.0"
+# The NotProton plugins' catalog (plugins.json): no app before the one that first reads it looks
+# for it, so this only has to rise when the definitions ask more of the app than their "schema" says.
+PLUGINS_MIN_APP="2.0.1"
+# The private half of the key whose public half Automation.swift carries. It
+# never enters the repository; without it the build writes no release catalog.
+SIGNING_KEY="${MACGAMEFIX_SIGNING_KEY:-$HOME/.config/macgamefix/catalog-signing.key}"
+
+# Where the service that keeps the table of the app's versions is, and the key of the
+# app's OAuth client there (AppUpdate.swift): two lines, BASE=https://… and SECRET=…,
+# in a file that never enters the repository. Without it the app asks GitHub whether
+# there is a newer MacGameFix, as a build of anybody else's does.
+UPDATES_CONF="${MACGAMEFIX_UPDATES_CONF:-$HOME/.config/macgamefix/updates.conf}"
+UPDATES_BASE=""
+UPDATES_SECRET=""
+if [ -f "$UPDATES_CONF" ]; then
+  UPDATES_BASE="$(sed -n 's/^BASE=//p' "$UPDATES_CONF" | head -1)"
+  UPDATES_SECRET="$(sed -n 's/^SECRET=//p' "$UPDATES_CONF" | head -1)"
+  case "$UPDATES_BASE$UPDATES_SECRET" in *[\<\>\&]*) echo "error: $UPDATES_CONF holds a character an Info.plist cannot" >&2; exit 1 ;; esac
+fi
+
+SIGN_ID="${MACGAMEFIX_CODESIGN_IDENTITY:-}"
+SIGN_WHY=""
+IDENTITIES="$(security find-identity -v -p codesigning 2>/dev/null || true)"
+if [ -z "$SIGN_ID" ]; then
+  SIGN_ID="$(printf '%s\n' "$IDENTITIES" | sed -n 's/^ *[0-9]*) \([0-9A-F]\{40\}\) "Developer ID Application: .*"$/\1/p')"
+  SIGN_ID="${SIGN_ID%%$'\n'*}"
+  [ -n "$SIGN_ID" ] || { SIGN_ID=-; SIGN_WHY="there is no Developer ID Application identity in the keychain"; }
+elif [ "$SIGN_ID" = - ]; then
+  SIGN_WHY="MACGAMEFIX_CODESIGN_IDENTITY is -"
+fi
+if [ "$SIGN_ID" != - ]; then
+  SIGN_NAME="$(printf '%s\n' "$IDENTITIES" | /usr/bin/grep -F -- "$SIGN_ID" | sed -n 's/^.*"\(.*\)"$/\1/p' || true)"
+  SIGN_NAME="${SIGN_NAME%%$'\n'*}"
+  SIGN_TEAM="$(printf '%s\n' "$SIGN_NAME" | sed -n 's/^Developer ID Application: .*(\([A-Z0-9]\{10\}\))$/\1/p')"
+  [ -n "$SIGN_TEAM" ] || { echo "error: '$SIGN_ID' is not a valid Developer ID Application identity in the keychain" >&2; exit 1; }
+fi
+
+STAGE="$(mktemp -d)"
+trap 'rm -rf "$STAGE"' EXIT
+
+echo "==> choosing the games"
+# games.json is the app's whole table: one row per title, with the installer
+# that serves it. Written by python3 from the two sources above; a title the
+# rules keep out is named on the way, so the build says what it left behind.
+/usr/bin/python3 - "$ROOT" "$STAGE/games.json" <<'PY'
+import json, re, sys, pathlib
+root, out = pathlib.Path(sys.argv[1]), sys.argv[2]
+procs = json.loads((root / "process-features.json").read_text())["processes"]
+games, testing, by_hand_rows, left = [], [], [], []
+for script in sorted((root / "fixes").glob("install-*.sh")):
+    text = script.read_text()
+    scope = re.search(r"^# MGVF-SCOPE: (\S+)", text, re.M)
+    why = re.search(r"^# MGVF-WHY: (.*)$", text, re.M)
+    # The logs the fix's DLL writes beside itself while the game runs, by name:
+    # a fix's report (It Works… in Games) carries their last lines.
+    logs = re.search(r"^# MGVF-LOG: (.*)$", text, re.M)
+    # The improvements of the Improvements tab the fix needs in the CrossOver that runs
+    # the game (MGVF-NEEDS: rosetta), and, for a fix in the prefix, whether it writes
+    # registry values alone (MGVF-IN-PREFIX: registry) rather than DLLs as well.
+    needs = re.search(r"^# MGVF-NEEDS: (.*)$", text, re.M)
+    in_prefix = re.search(r"^# MGVF-IN-PREFIX: (\S+)", text, re.M)
+    # The ways a fix goes in (MGVF-WAYS: folder plugin): "plugin" for one NotProton's "Game fix"
+    # row can load with nothing put in the game's folder (game-fix-row.sh). The app then lets
+    # the person choose.
+    ways = re.search(r"^# MGVF-WAYS: (.*)$", text, re.M)
+    # The way the app starts from where the person has chosen none and none is in place
+    # (MGVF-WAY-FIRST: folder), for a fix whose row's way has not been played yet: without the
+    # line it is the row's wherever the row can load the fix.
+    way_first = re.search(r"^# MGVF-WAY-FIRST: (\S+)$", text, re.M)
+    # A fix for NotProton alone (MGVF-ONLY: notproton): its installer refuses a CrossOver
+    # bottle, so the app does not offer one.
+    only = re.search(r"^# MGVF-ONLY: (\S+)$", text, re.M)
+    # Special instructions the user needs (MGVF-INSTRUCTIONS: <file> in fixes/): their
+    # Markdown goes into games.json, and the app shows it from the game's row.
+    instructions = re.search(r"^# MGVF-INSTRUCTIONS: (\S+)$", text, re.M)
+    instructions_text = (root / "fixes" / instructions.group(1)).read_text() if instructions else None
+    # A fix nobody has played here yet names who is testing it (MGVF-TESTING:
+    # macprotips): it goes into games.json's "testing" table, which only an app
+    # with the testing switch on reads. Its credits are "name | url" lines.
+    in_testing = re.search(r"^# MGVF-TESTING:(.*)$", text, re.M)
+    credits = [c.strip() for c in re.findall(r"^# MGVF-CREDIT: (.*)$", text, re.M)]
+    # A fix that is only ever installed from the window (MGVF-BY-HAND: <why>), never by
+    # the agent: one that works for minutes. It goes into games.json's "byHand" table,
+    # which an app that would let it be kept never reads.
+    by_hand = re.search(r"^# MGVF-BY-HAND: (.*)$", text, re.M)
+    for m in re.finditer(r"^# MGVF-GAME: (.*?) \| (.*?) \|(.*)$", text, re.M):
+        # An optional fourth field names the other executables the title runs as
+        # (MK11.exe beside MK11_DX12.exe), so the app knows it is running either way.
+        rest = m.group(3).split("|")
+        name, exe, carrier = m.group(1).strip(), m.group(2).strip(), rest[0].strip()
+        also = [x.strip() for x in rest[1].split(",") if x.strip()] if len(rest) > 1 else []
+        p = procs.get(exe)
+        reason = None
+        if not scope or scope.group(1) not in ("folder", "prefix", "app"):
+            reason = "not a game-folder, a prefix or an app fix"
+        elif p is None:
+            reason = "not in process-features.json"
+        elif p.get("codec") and not p.get("codec_shipped_by"):
+            reason = "needs " + p["codec"] + " inside the engine"
+        elif p.get("needs_engine") and not p.get("engine_not_needed_on"):
+            reason = "needs a winegstreamer carrying " + p["needs_engine"]
+        if reason:
+            left.append((name, reason)); continue
+        (by_hand_rows if by_hand else testing if in_testing else games).append({
+            "name": name,
+            "supportStatus": "WIP" if "# MGVF-STATUS: WIP" in text else "",
+            "exe": exe,
+            "alsoRuns": also,
+            "logs": logs.group(1).split() if logs else [],
+            "improvements": needs.group(1).split() if needs else [],
+            "inPrefixWhat": in_prefix.group(1) if in_prefix else "",
+            **({"ways": ways.group(1).split()} if ways else {}),
+            **({"wayFirst": way_first.group(1)} if way_first else {}),
+            **({"only": only.group(1)} if only else {}),
+            # Whether the fix puts rows into NotProton (it uses notproton-plugins.sh, or switches
+            # a row on in the launch options): in a prefix NotProton keeps, the app then says
+            # the fix goes into NotProton's plugins, not into "a Steam Play prefix".
+            **({"rows": True} if ("notproton-plugins.sh" in text or "steam-launch-options.pl" in text) else {}),
+            "carrierDir": carrier,
+            "script": script.name,
+            # folder, prefix or app: the app then says where the fix goes.
+            "scope": scope.group(1),
+            # The one installer that writes registry keys sources bottles.sh to
+            # find where; the app has to name that place for it.
+            "needsPrefix": ". \"$HERE/bottles.sh\"" in text,
+            "symptom": p.get("symptom", ""),
+            "backend": p.get("backend", ""),
+            "gptk": p.get("gptk", ""),
+            "gptkAlso": p.get("gptk_also", ""),
+            # Empty for a title that needs no codec. For one that does, the
+            # CrossOver that ships it, which is then the only one it plays on.
+            "codecShippedBy": p.get("codec_shipped_by", "") if p.get("codec") else "",
+            # A title whose engine requirement holds on stable 26.3 and not on
+            # the CrossOver named here, which then is the one it plays on.
+            "engineFreeOn": p.get("engine_not_needed_on", "") if p.get("needs_engine") else "",
+            # The toolkit from which this title plays without its fix at all.
+            "notNeededFrom": p.get("not_needed_from_gptk", ""),
+            "why": why.group(1).strip() if why else "",
+            "credits": credits,
+            **({"instructions": instructions_text} if instructions_text else {}),
+            **({"testing": in_testing.group(1).strip()} if in_testing else {}),
+            **({"byHand": by_hand.group(1).strip()} if by_hand else {}),
+        })
+games.sort(key=lambda g: g["name"].lower())
+testing.sort(key=lambda g: g["name"].lower())
+by_hand_rows.sort(key=lambda g: g["name"].lower())
+json.dump({"games": games, "testing": testing, "byHand": by_hand_rows}, open(out, "w"), indent=2)
+for g in games:
+    print(f"    in   {g['name']}")
+for g in testing:
+    print(f"    test {g['name']}" + (f" (by {g['testing']})" if g["testing"] else ""))
+for g in by_hand_rows:
+    print(f"    hand {g['name']}" + (f" (being tested by {g['testing']})" if g.get("testing") else ""))
+for name, reason in left:
+    print(f"    out  {name}: {reason}")
+if not games and not by_hand_rows:
+    sys.exit("error: no game qualified; the rules above found nothing to carry")
+PY
+
+# The payload is every file the chosen installers name as $HERE/<name>, plus the
+# installers themselves. Read from the scripts, so a helper an installer starts
+# to use is carried without anybody remembering to add it here.
+SCRIPTS=()
+while IFS= read -r s; do SCRIPTS+=("$s"); done < <(
+  /usr/bin/python3 -c 'import json,sys; t=json.load(open(sys.argv[1])); print("\n".join(sorted({g["script"] for g in t["games"] + t["testing"] + t.get("byHand", [])})))' "$STAGE/games.json")
+PAYLOAD=()
+for s in "${SCRIPTS[@]}"; do
+  PAYLOAD+=("$s")
+  while IFS= read -r want; do PAYLOAD+=("$want"); done < <(
+    grep -oE '\$HERE/[A-Za-z0-9._-]+' "$ROOT/fixes/$s" | sed 's|\$HERE/||' | sort -u)
+done
+# The rows kept for every game have no game's installer to name their script (NotProtonPlugins.swift
+# runs it); what it names is already what the games' installers name.
+PAYLOAD+=("notproton-every-game.sh")
+# The game fixes laid down before their games (GameFixesAhead in NotProtonPlugins.swift): the script
+# and its table; the installers it runs are the games' own, carried above.
+PAYLOAD+=("notproton-game-fixes-ahead.sh" "game-fixes-ahead.txt")
+# The rows switched on per game (RowsByGame.swift): the table, and the program that writes them.
+PAYLOAD+=("notproton-rows.json" "steam-launch-options.pl")
+# The native ports that come with an installer of their own (NativeInstallers.swift): which file of each.
+PAYLOAD+=("native-installers.json")
+# The NotProton versions MacGameFix was tested with (NotProtonVersion.swift).
+PAYLOAD+=("notproton-versions.json")
+# The NotProton plugins' libraries (NotProtonPlugins.swift), built and signed in fixes/ by
+# build-plugins.sh and tools/sign-payload.sh: part of the catalog, so a change to one needs no new app.
+PAYLOAD+=("d3dmetal-freeze.dylib" "d3dmetal-notifier.dylib" "tcp-noopt.dylib" "mgf-shaders.dylib" "mgf-controls.dylib")
+# The winedevice.exe the DualSense controllers plugin brings to a game on the FEX tool, as a runner
+# variant (fixes/controls/fex, build-controls.sh): a Windows program, so nothing signs it.
+PAYLOAD+=("mgf-winedevice-fex.exe")
+# Where the controls passed their checks (fixes/check-controls-runners.sh): the row is for those
+# tools (NotProtonPlugins.swift, ControlsChecks).
+PAYLOAD+=("controls-checked.json")
+# Said at every build, not refused: a NotProton runner of this Mac the controls were not checked
+# on (a new CrossOver), or controls changed since their checks. check-controls-runners.sh mends both.
+echo "==> DualSense controls' checks"
+bash "$ROOT/fixes/check-controls-runners.sh" --verify 2>&1 | sed 's/^/    /' || true
+# The GStreamer decoders CrossOver does not ship (fixes/build-gst-codecs.sh), for the row that
+# points GStreamer at them, and their licences, which go beside them.
+PAYLOAD+=("libgstopus.dylib" "libgstvpx.dylib" "libgstlibav.dylib" "gst-codecs-LICENCES.md")
+PAYLOAD=($(printf '%s\n' "${PAYLOAD[@]}" | sort -u))
+
+# The NotProton plugins' own catalog (CatalogKind.plugins): the rows' definitions, each with a
+# version of its own, and every file a row brings, so a plugin changes without a new app and
+# without the game fixes' catalog. The files stay in the fixes' catalog as well, where a
+# MacGameFix from before this catalog reads them; the definitions are in this one alone.
+PLUGINS=("notproton-plugins.json" "controls-checked.json" "gst-codecs-LICENCES.md")
+while IFS= read -r n; do PLUGINS+=("$n"); done < <(/usr/bin/python3 -I - "$ROOT/fixes/notproton-plugins.json" <<'PY'
+import json, sys
+names = set()
+for p in json.load(open(sys.argv[1]))["plugins"]:
+    names.update(n for n in [p.get("library"), (p.get("companion") or {}).get("program")] if n)
+    names.update((p.get("codecs") or {}).get("files", []))
+print("\n".join(sorted(names)))
+PY
+)
+for f in "${PLUGINS[@]}"; do
+  [ -e "$ROOT/fixes/$f" ] || { echo "error: fixes/$f is missing, and a NotProton plugin names it" >&2; exit 1; }
+done
+# A plugin whose row or files changed has a new version of its own, or the build stops here.
+/usr/bin/python3 -I "$ROOT/tools/plugin-versions.py" --check | sed 's/^/==> /'
+
+missing=0
+for f in "${PAYLOAD[@]}"; do
+  [ -e "$ROOT/fixes/$f" ] || { echo "error: fixes/$f is missing, and an installer here names it" >&2; missing=1; }
+done
+[ "$missing" = 0 ] || exit 1
+
+rm -rf "$APP"
+mkdir -p "$MACOS" "$RES" "$CACHE"
+
+echo "==> fan helper"
+mkdir -p "$RES/fans"
+clang -O2 -Wall -Wextra -arch arm64 -mmacosx-version-min=14.0 -o "$RES/fans/io.github.macgamefix.fans" \
+  "$HERE/fans/mgf-fans.c" -framework IOKit
+if [ "$SIGN_ID" != - ]; then
+  codesign --force --options runtime --timestamp --identifier io.github.macgamefix.fans \
+    --sign "$SIGN_ID" "$RES/fans/io.github.macgamefix.fans"
+fi
+
+echo "==> bundling ${#PAYLOAD[@]} files"
+for f in "${PAYLOAD[@]}"; do
+  cp -a "$ROOT/fixes/$f" "$RES/$f"
+done
+for s in "${SCRIPTS[@]}" notproton-every-game.sh notproton-game-fixes-ahead.sh; do chmod +x "$RES/$s"; done
+for f in "${PLUGINS[@]}"; do
+  cp -a "$ROOT/fixes/$f" "$RES/$f"
+done
+cp "$STAGE/games.json" "$RES/games.json"
+# The Controllers tab's presets: options measured per title.
+python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$HERE/pad-presets.json" || { echo "pad-presets.json is not valid JSON"; exit 1; }
+cp "$HERE/pad-presets.json" "$RES/pad-presets.json"
+
+# The Wine modules (engine/): their installer, and every built module with
+# engine-modules.json, as bundle-engine.py lays them out.
+echo "==> Wine modules"
+cp -a "$ROOT/engine/engine-modules.sh" "$RES/engine-modules.sh"
+ENGINE=(engine-modules.sh engine-modules.json)
+/usr/bin/python3 "$HERE/bundle-engine.py" "$ROOT/engine/modules" "$RES" > "$STAGE/engine-names"
+while IFS= read -r n; do ENGINE+=("$n"); done < "$STAGE/engine-names"
+[ -f "$RES/engine-modules.json" ] || { echo "error: the Wine modules could not be bundled" >&2; exit 1; }
+echo "    ${#ENGINE[@]} files"
+
+# catalog.json, modules.json and plugins.json: what each catalog is -- built now, so a
+# newer build wins -- and every file with its hash. The agent compares a release's
+# catalogs with them, each on its own: the game fixes, the Wine modules, the NotProton plugins.
+# "notes" is what the catalog brings, a line for each thing, as fixes/WHATS-NEW.txt and
+# engine/WHATS-NEW.txt say it when the catalog is built: the app shows it with the
+# update, and the agent in its notification. Lines that start with # are not carried.
+manifest() { # <name> <minimum app> <notes file> <files...>
+  /usr/bin/python3 - "$RES" "$@" <<'PY'
+import hashlib, json, pathlib, sys, time
+res, out, minimum, notes, names = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3], pathlib.Path(sys.argv[4]), sys.argv[5:]
+files = {n: hashlib.sha256((res / n).read_bytes()).hexdigest() for n in names}
+manifest = {"version": int(time.time()), "minimumApp": minimum, "files": files}
+if notes.is_file():
+    said = "\n".join(l.rstrip() for l in notes.read_text().splitlines() if l.strip() and not l.startswith("#"))
+    if said:
+        manifest["notes"] = said
+json.dump(manifest, open(res / out, "w"), indent=2, sort_keys=True)
+PY
+}
+manifest catalog.json "$CATALOG_MIN_APP" "$ROOT/fixes/WHATS-NEW.txt" games.json "${PAYLOAD[@]}"
+manifest modules.json "$MODULES_MIN_APP" "$ROOT/engine/WHATS-NEW.txt" "${ENGINE[@]}"
+manifest plugins.json "$PLUGINS_MIN_APP" "$ROOT/fixes/PLUGINS-WHATS-NEW.txt" "${PLUGINS[@]}"
+
+# No entitlements. Read from the code, the hardened runtime asks for one only
+# for what the app does not do: it compiles no code at run time (no JIT), loads
+# no library of its own (no dlopen; only the system's frameworks), sends no Apple
+# Events, and records nothing (the pad test plays to the pad's audio output,
+# never from an input). The agent's paths in test-automation.sh run under it;
+# the window and the pad test have not been run under it yet.
+# What it does run is other programs, each under its own signature: /bin/bash
+# for the installers, codesign, ditto, ps, launchctl and lsregister; it downloads

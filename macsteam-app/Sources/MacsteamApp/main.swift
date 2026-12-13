@@ -3,6 +3,7 @@ import Dispatch
 import Darwin
 import NotProtonApp
 import OnlineFixApp
+import MacGameFixKit
 
 // NotProton can be started by Steam with command-line flags (rebuild a game's prefix, remove
 // everything). This handles those and exits; for a normal launch it returns straight away.
@@ -307,6 +308,14 @@ if CommandLine.arguments.contains("--install") {
             exit(EXIT_FAILURE)
         }
     }
+    dispatchMain()
+}
+
+// MacGameFix's background agent: its own app runs it from a LaunchAgent to keep
+// fixes up to date without a window. Inside macSteam the same code runs from here,
+// for --mgf-agent. It never returns.
+if CommandLine.arguments.contains("--mgf-agent") {
+    Task { @MainActor in MacGameFixEmbed.runAgent() }
     dispatchMain()
 }
 
