@@ -5,6 +5,27 @@
     <description>Combined macSteam + NotProton releases. Add each one with scripts/appcast-add.sh.</description>
     <language>en</language>
     <item>
+      <title>Version 0.8.32</title>
+      <pubDate>Sun, 13 Dec 2026 13:17:57 GMT</pubDate>
+      <sparkle:version>0.8.32</sparkle:version>
+      <sparkle:shortVersionString>0.8.32</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<div style="white-space: pre-wrap">**Achievements no longer need a restart of their own.**
+
+Steam only writes a game&#x27;s achievement schema after a stats reply for it has succeeded, so a game Steam does not own had no list until its library page had been opened once. The card&#x27;s **Restart** used to load that page, wait a moment, quit and start again — and on a slow page it took two restarts.
+
+The community&#x27;s achievement page for an app is public and carries the whole schema, so macSteam now reads it directly (`src/feats/achiev_schema.c`), keeps a copy per game and builds the library cache entry from it. Adding a game writes that entry while Steam is still closing, so the library page has the list on its first show.
+
+- Achievements: schema from the community page, internal keys included, so unlock state and highlight rows are right.
+- One restart to add a game, and only for the library: the page load, the three second wait and the second restart are gone.
+- The &quot;View My Achievements&quot; page patch works on this client build again (its minified names had moved, so that page was failing to load).
+- A game with no achievements is remembered as such, so it is not re-read on every launch.</div>]]></description>
+      <enclosure url="https://github.com/Falhoo/macsteam/releases/download/v0.8.32/macSteam-0.8.32.dmg"
+                 type="application/octet-stream"
+                 sparkle:edSignature="W5ub77hv3N/qfDA1FqlRWjQewFRqpPhh1X0WTYLgFR6GWFWipkP6Ctny7TsMouxv1SyLtLnm21aLrhEY8hg/DQ=="
+                 length="109001060" />
+    </item>
+    <item>
       <title>Version 0.8.31</title>
       <pubDate>Sun, 13 Dec 2026 11:16:07 GMT</pubDate>
       <sparkle:version>0.8.31</sparkle:version>
