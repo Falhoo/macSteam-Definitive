@@ -170,6 +170,9 @@ final class LuaToolsStoreModel: ObservableObject {
                 let result = try LuaToolsManifestInstaller.installManifest(
                     data: data, appID: game.id, store: self.store)
                 self.onConfigChanged()
+                // Its achievements go in before the library can read them, so the
+                // card is there the first time the game's page is opened.
+                await AchievCache.syncNowOffMain(appID: game.id)
                 try? await SteamLibraryActivation.refresh(appID: game.id)
                 self.setStatus("Added \(result.title)", tone: .ok)
                 self.refreshConfigured()
@@ -194,6 +197,9 @@ final class LuaToolsStoreModel: ObservableObject {
             setStatus("Downloading Lua + manifests for \(game.name) from Hubcap…", tone: .neutral)
             try await hubcapInstaller.install(appID: game.id, name: game.name)
             onConfigChanged()
+            // As above: the list goes in now, so the game's page shows its
+            // achievements on the first open instead of the second.
+            await AchievCache.syncNowOffMain(appID: game.id)
             let title = game.name
             setStatus("Added \(title)", tone: .ok)
             refreshConfigured()

@@ -29,6 +29,13 @@ enum AchievCache {
         return sync(Int32(appID)) != 0
     }
 
+    /// The same, away from the main thread: a game nobody has opened yet is
+    /// fetched from the community first, which a window must not wait on.
+    @discardableResult
+    static func syncNowOffMain(appID: Int) async -> Bool {
+        await Task.detached { syncNow(appID: appID) }.value
+    }
+
     /// Whether the library cache entry already carries a non-empty achievement
     /// list for the app, across every account on this Mac.
     static func hasList(appID: Int) -> Bool {

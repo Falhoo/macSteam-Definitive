@@ -810,7 +810,10 @@ final class Model: ObservableObject {
             if quitSteam {
                 status = "Quitting Steam…"
                 if await Self.quitSteam() { note("Steam quit, so the rows can be switched on.") }
-                else { note("Steam did not quit: the files go in and the rows stay off until an install with Steam closed.") }
+                else {
+                    quitSteam = false
+                    note("Steam did not quit: the files go in and the rows stay off until an install with Steam closed.")
+                }
             }
             for hit in targets {
                 done += 1
@@ -863,6 +866,12 @@ final class Model: ObservableObject {
                 }
             }
             busy = false
+            if quitSteam {
+                status = "Starting Steam…"
+                note("Steam starts again, with the fix in place.")
+                if await Self.startSteam() { note("Steam is back.") }
+                else { note("Steam did not start; open it by hand and the fix is in place.") }
+            }
             status = failed == 0 ? "Done: \(done) game(s)." : "Done, \(failed) of \(done) need attention."
         }
     }
@@ -889,8 +898,9 @@ final class Model: ObservableObject {
 
     private enum SteamAnswer { case quit, asItIs, cancel }
 
-    /// With Steam open and a fix that puts rows into NotProton to install: quit Steam first,
-    /// install with the rows left off, or not at all. Steam is not quit under a running game.
+    /// With Steam open and a fix that puts rows into NotProton to install: restart Steam
+    /// first, install with the rows left off, or not at all. Steam is not closed under a
+    /// running game.
     private func confirmSteamClosed(_ hits: [Hit]) -> SteamAnswer {
         guard !hits.isEmpty else { return .asItIs }
         let names = Self.processes()
@@ -903,9 +913,9 @@ final class Model: ObservableObject {
             + "writes over while it is open. "
             + (game ? "A game is running, so Steam is left open: the files go in now and the fix stays off until you "
                     + "install again with Steam closed, or switch its row on in the game's Compatibility page."
-                    : "Quit Steam and the fix is switched on now. With Steam left open the files go in and the fix stays "
-                    + "off until you switch its row on in the game's Compatibility page.")
-        if !game { alert.addButton(withTitle: "Quit Steam and Install") }
+                    : "Steam restarts for the install and the fix is switched on now. With Steam left open the files go "
+                    + "in and the fix stays off until you switch its row on in the game's Compatibility page.")
+        if !game { alert.addButton(withTitle: "Restart Steam and Install") }
         alert.addButton(withTitle: game ? "Install" : "Install with Steam Open")
         alert.addButton(withTitle: "Cancel")
         let answer = alert.runModal()
@@ -923,6 +933,17 @@ final class Model: ObservableObject {
         for app in NSRunningApplication.runningApplications(withBundleIdentifier: "com.valvesoftware.steam") { app.terminate() }
         for _ in 0..<90 {
             if !steamOpen(await Task.detached { processes() }.value) { return true }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+        }
+        return false
+    }
+
+    /// Starts Steam again after a restart-for-the-install, the way its icon does, and
+    /// waits for it: the rows the fix wrote are read when the client starts.
+    private static func startSteam() async -> Bool {
+        _ = NotProtonPlugins.command("/usr/bin/open", ["-b", "com.valvesoftware.steam"], [:])
+        for _ in 0..<240 {
+            if steamOpen(await Task.detached { processes() }.value) { return true }
             try? await Task.sleep(nanoseconds: 500_000_000)
         }
         return false

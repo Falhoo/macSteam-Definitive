@@ -39,4 +39,9 @@ typedef struct {
 // is 0 when the game has none or the fetch failed.
 int sx_achiev_schema_get(int app_id, int allow_fetch, sx_achiev_t *out, int max);
 
+// Whether a copy of the app's schema is on disk at all, whatever it lists: a
+// game with no achievements has one too, and its answer is not worth waiting for
+// again.
+int sx_achiev_schema_have_copy(int app_id);
+
 #endif // MACSTEAM_FEATS_ACHIEV_SCHEMA_H

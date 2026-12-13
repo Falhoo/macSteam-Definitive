@@ -391,3 +391,10 @@ int sx_achiev_schema_get(int app_id, int allow_fetch, sx_achiev_t *out, int max)
     if (fresh > 0) return fresh;
     return count > 0 ? count : 0;
 }
+
+int sx_achiev_schema_have_copy(int app_id) {
+    char dir[1200], path[1400];
+    if (app_id <= 0 || snapshot_dir(dir, sizeof(dir)) != 0) return 0;
+    snprintf(path, sizeof(path), "%s/%d.json", dir, app_id);
+    return access(path, R_OK) == 0;
+}
