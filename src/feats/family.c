@@ -14,6 +14,7 @@
 #include "../util/file.h"
 #include "../util/log.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -35,6 +36,7 @@ static int g_loaned_count = -1;
 
 // The account signed in here, from loginusers.vdf.
 static uint32_t g_account = 0;
+static unsigned long long g_steam_id = 0;
 static int g_account_loaded = 0;
 
 static void family_steam_path(char *buf, size_t size, const char *rel) {
@@ -75,8 +77,10 @@ static uint32_t family_my_account(void) {
     fclose(f);
 
     unsigned long long steamId = autoLogin ? candidate : latest;
-    if (steamId > 76561197960265728ULL)
+    if (steamId > 76561197960265728ULL) {
+        g_steam_id = steamId;
         g_account = (uint32_t)(steamId - 76561197960265728ULL);
+    }
     return g_account;
 }
 
@@ -118,6 +122,84 @@ static void family_load_shared_log_locked(void) {
     if (g_loaned_count > 0)
         SX_LOG("family: %d app(s) in the library belong to other members; leaving them to Steam",
                g_loaned_count);
+}
+
+// Steam writes the account whose licence was used to install a game into its
+// manifest, so a game installed from somebody else's library says so on disk.
+// That is what an unowned but installed family copy looks like.
+static void family_load_manifests_locked(void) {
+    static int loaded = 0;
+    if (loaded) return;
+    loaded = 1;
+
+    if (family_my_account() == 0) return;
+    unsigned long long me = g_steam_id ? g_steam_id
+        : 76561197960265728ULL + (unsigned long long)g_account;
+
+    char libraries[8][512];
+    int library_count = 0;
+
+    char steamapps[512];
+    snprintf(steamapps, sizeof(steamapps), "%s/Library/Application Support/Steam/steamapps",
+             sx_resolve_home());
+    snprintf(libraries[library_count++], sizeof(libraries[0]), "%s", steamapps);
+
+    char folders[512];
+    snprintf(folders, sizeof(folders), "%s/libraryfolders.vdf", steamapps);
+    FILE *vdf = fopen(folders, "r");
+    if (vdf) {
+        char line[512];
+        while (fgets(line, sizeof(line), vdf) && library_count < 8) {
+            char *at = strstr(line, "\"path\"");
+            if (!at) continue;
+            char *first = strchr(at + 6, '"');
+            if (!first) continue;
+            char *last = strchr(first + 1, '"');
+            if (!last) continue;
+            size_t len = (size_t)(last - first - 1);
+            if (len == 0 || len > 400) continue;
+            snprintf(libraries[library_count], sizeof(libraries[0]), "%.*s/steamapps",
+                     (int)len, first + 1);
+            library_count++;
+        }
+        fclose(vdf);
+    }
+
+    for (int i = 0; i < library_count; i++) {
+        DIR *dir = opendir(libraries[i]);
+        if (!dir) continue;
+        struct dirent *entry;
+        while ((entry = readdir(dir)) != NULL && g_loaned_count < FAMILY_MAX) {
+            unsigned int appId = 0;
+            if (sscanf(entry->d_name, "appmanifest_%u.acf", &appId) != 1 || appId == 0)
+                continue;
+
+            char path[1024];
+            snprintf(path, sizeof(path), "%s/%s", libraries[i], entry->d_name);
+            FILE *manifest = fopen(path, "r");
+            if (!manifest) continue;
+
+            unsigned long long owner = 0;
+            char line[256];
+            while (fgets(line, sizeof(line), manifest)) {
+                if (strstr(line, "\"LastOwner\"") &&
+                    sscanf(line, " \"LastOwner\" \"%llu\"", &owner) == 1)
+                    break;
+            }
+            fclose(manifest);
+
+            if (owner == 0 || owner == me) continue;
+
+            int known = 0;
+            for (int k = 0; k < g_loaned_count; k++) {
+                if (g_loaned[k] == appId) { known = 1; break; }
+            }
+            if (known) continue;
+            g_loaned[g_loaned_count++] = appId;
+            SX_LOG("family: appid %u was installed from another account's licence", appId);
+        }
+        closedir(dir);
+    }
 }
 
 static int family_path(char *buf, size_t size) {
@@ -221,6 +303,7 @@ int sx_family_is_shared(uint32_t appId) {
     pthread_mutex_lock(&g_lock);
     family_load_locked();
     family_load_shared_log_locked();
+    family_load_manifests_locked();
     int shared = family_index_locked(appId) >= 0;
     for (int i = 0; !shared && i < g_loaned_count; i++)
         shared = g_loaned[i] == appId;

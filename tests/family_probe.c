@@ -49,6 +49,22 @@ static void put_steam_fixture(const char *home) {
         "\t}\n"
         "}\n");
 
+    snprintf(dir, sizeof(dir), "%s/Library/Application Support/Steam/steamapps", home);
+    make_dir(dir);
+    char manifest[640];
+    snprintf(manifest, sizeof(manifest), "%s/appmanifest_220440.acf", dir);
+    write_file(manifest,
+        "\"AppState\"\n{\n"
+        "\t\"appid\"\t\t\"220440\"\n"
+        "\t\"LastOwner\"\t\t\"76561199233342463\"\n"
+        "}\n");
+    snprintf(manifest, sizeof(manifest), "%s/appmanifest_504230.acf", dir);
+    write_file(manifest,
+        "\"AppState\"\n{\n"
+        "\t\"appid\"\t\t\"504230\"\n"
+        "\t\"LastOwner\"\t\t\"76561199490534468\"\n"
+        "}\n");
+
     snprintf(dir, sizeof(dir), "%s/Library/Application Support/Steam/logs", home);
     make_dir(dir);
     char sharing[640];
@@ -88,6 +104,11 @@ int main(void) {
     assert(sx_family_skip_app(borrowedApp) == 1);
     assert(sx_family_is_shared(ownApp) == 0);
     assert(sx_family_is_shared(2161700) == 1);   // from a shared lock line
+
+    // An installed game whose manifest names another account was installed from
+    // that account's licence; one that names this account was not.
+    assert(sx_family_is_shared(220440) == 1);
+    assert(sx_family_is_shared(504230) == 0);
 
     // Nothing recorded about this one yet: macSteam adds it as usual.
     assert(sx_family_is_shared(observedApp) == 0);
