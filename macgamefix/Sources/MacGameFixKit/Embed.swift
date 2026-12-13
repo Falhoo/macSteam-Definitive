@@ -59,6 +59,7 @@ public enum MacGameFixEmbed {
     @MainActor private static var recompLoaded = false
 
     @MainActor private static var catalogLoaded = false
+    @MainActor private static var started = false
 
     /// The catalog is read once: it decides which games have a fix.
     @MainActor
@@ -68,10 +69,14 @@ public enum MacGameFixEmbed {
         model.loadCatalog()
     }
 
-    /// Call once, at launch, when macSteam's window opens.
+    /// Call once, at launch, when macSteam's window opens. The shell builds each
+    /// page's view when the page is shown, so this is asked again on every visit;
+    /// the look for games and the plugins happens once.
     @MainActor
     public static func start() {
         prepare()
+        guard !started else { return }
+        started = true
         model.scan()
         model.refreshPlugins()
     }
