@@ -5,6 +5,39 @@
     <description>Combined macSteam + NotProton releases. Add each one with scripts/appcast-add.sh.</description>
     <language>en</language>
     <item>
+      <title>Version 0.8.25</title>
+      <pubDate>Sun, 13 Dec 2026 03:49:43 GMT</pubDate>
+      <sparkle:version>0.8.25</sparkle:version>
+      <sparkle:shortVersionString>0.8.25</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<div style="white-space: pre-wrap">## Games from Steam Families are no longer added
+
+Launching a game the account only borrows left a second copy on its cover and &quot;added using
+macSteam&quot; on its store page, because macSteam put the game in Steam&#x27;s subscribed list and
+Steam believed the account owned a licence it had been given.
+
+Steam already records who a licence belongs to, in three places, and macSteam now reads all
+of them before adding anything:
+
+- **the game&#x27;s own manifest** — `appmanifest_&lt;id&gt;.acf` carries `LastOwner`, the account whose
+  licence installed it; when that is not this account, the installed copy is a family copy;
+- **Steam&#x27;s library-sharing log**, where a shared app names its `preferred owner`;
+- **Steam&#x27;s ownership answer** (`familyShared` / `realOwner`), remembered in
+  `family-shared.apps` so a later launch does not have to ask again.
+
+A borrowed app is then skipped by the subscribed-list injection, by `BIsSubscribedApp`, by the
+depot check and by ownership spoofing. It stays a family copy: one cover, the sharing badge,
+and the member who owns it keeps their copy. Buying it later takes it back out of the family
+list and macSteam adds it as usual.
+
+Checked on DmC Devil May Cry (220440) and Stardew Valley (413150), both borrowed: the
+subscribed list dropped by exactly those two, and nothing else changed.</div>]]></description>
+      <enclosure url="https://github.com/Falhoo/macsteam/releases/download/v0.8.25/macSteam-0.8.25.dmg"
+                 type="application/octet-stream"
+                 sparkle:edSignature="1MUg7w/OzFz6bXJiUcS9exu61VRpYIDkbRZjRHU1SHwmL1dXp8Z1cn5fOEkONt2h4uD1xvctTAZiCoYuMyl6Cg=="
+                 length="82479029" />
+    </item>
+    <item>
       <title>Version 0.8.24</title>
       <pubDate>Sat, 12 Dec 2026 14:26:04 GMT</pubDate>
       <sparkle:version>0.8.24</sparkle:version>
