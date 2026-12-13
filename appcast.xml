@@ -5,6 +5,26 @@
     <description>Combined macSteam + NotProton releases. Add each one with scripts/appcast-add.sh.</description>
     <language>en</language>
     <item>
+      <title>Version 0.8.34</title>
+      <pubDate>Sun, 13 Dec 2026 15:36:37 GMT</pubDate>
+      <sparkle:version>0.8.34</sparkle:version>
+      <sparkle:shortVersionString>0.8.34</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<div style="white-space: pre-wrap">The store card&#x27;s **Restart** button now actually lands on the game&#x27;s page, every time.
+
+Before, it handed a `steam://nav/games/details/…` URL to macOS after a fixed ten-second wait. Steam draws its window a moment after the process appears, and a page asked for before that is simply dropped — which is why it worked about half the time.
+
+Now the app asks Steam&#x27;s own UI for the page, as soon as its window is on screen, and asks again a second later (landing twice on the same page costs nothing). It also writes the achievement list once more with the client closed, after Steam has finished its own cache writes, so the page has its achievements the first time it is shown.
+
+Underneath, the app&#x27;s connection to Steam&#x27;s DevTools had been sending the wrong frame type and quietly never getting an answer — so going through Steam&#x27;s own UI always failed and every such change fell back to quitting the client. That is fixed, which also makes launch options and compatibility-tool changes go through Steam directly again.
+
+The card no longer says a second restart may be needed: one is now enough.</div>]]></description>
+      <enclosure url="https://github.com/Falhoo/macsteam/releases/download/v0.8.34/macSteam-0.8.34.dmg"
+                 type="application/octet-stream"
+                 sparkle:edSignature="stXHb9WKDjoTGa7OoHZP8hT+ST9lMJ2ZIJyoI0QGA55jt3JqVlmotU4Lf9ACn6bX3HfBSHhR/Jbjw/hn63h0Cw=="
+                 length="109001464" />
+    </item>
+    <item>
       <title>Version 0.8.33</title>
       <pubDate>Sun, 13 Dec 2026 14:47:41 GMT</pubDate>
       <sparkle:version>0.8.33</sparkle:version>
