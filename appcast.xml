@@ -5,6 +5,24 @@
     <description>Combined macSteam + NotProton releases. Add each one with scripts/appcast-add.sh.</description>
     <language>en</language>
     <item>
+      <title>Version 0.8.33</title>
+      <pubDate>Sun, 13 Dec 2026 14:47:41 GMT</pubDate>
+      <sparkle:version>0.8.33</sparkle:version>
+      <sparkle:shortVersionString>0.8.33</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<div style="white-space: pre-wrap">Two small fixes to the last release&#x27;s two annoyances.
+
+**Installing a MacGameFix restarts Steam, instead of only closing it.** The &quot;Steam is open&quot; question now reads &quot;Restart Steam and Install&quot;: Steam quits, the fix goes in with its rows switched on, and Steam starts again by itself — no second trip to the Dock.
+
+**A game added with macSteam shows its achievements straight away.** The app&#x27;s own Store page (LuaTools and Hubcap) now writes the game&#x27;s achievement list into Steam&#x27;s library cache the moment the game is added, in the same way the Store card on Steam&#x27;s store page already did. The game&#x27;s page has its achievements on the first open, with no page-visit-then-restart dance.
+
+Also quieter: a game that genuinely has no achievements (most DLC) is no longer retried in the background for a minute after being added.</div>]]></description>
+      <enclosure url="https://github.com/Falhoo/macsteam/releases/download/v0.8.33/macSteam-0.8.33.dmg"
+                 type="application/octet-stream"
+                 sparkle:edSignature="7+GGGlszjfC8jdEibsfMNLED9+38/EU7XU5IjZfbHq6GkIA8Hnb/VnoVIfI+ADvt/VbN9cxOOHaQardroSmQDQ=="
+                 length="109008965" />
+    </item>
+    <item>
       <title>Version 0.8.32</title>
       <pubDate>Sun, 13 Dec 2026 13:17:57 GMT</pubDate>
       <sparkle:version>0.8.32</sparkle:version>
