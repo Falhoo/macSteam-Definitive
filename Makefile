@@ -31,6 +31,7 @@ SRCS := src/core/loader.c \
         src/feats/apps.c \
         src/feats/family.c \
         src/feats/achiev_cache.c \
+        src/feats/achiev_schema.c \
         src/feats/cloud.c \
         src/feats/dlc.c \
         src/feats/package.c \

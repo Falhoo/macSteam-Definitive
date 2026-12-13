@@ -1,11 +1,14 @@
 // Restarts Steam from the store card.
 //
-// A game added while Steam runs only gets its achievement list once the client
-// has fetched it, and a library page draws only the list its cache held when the
-// page was opened. So the card's "Restart" button loads the game's library page
-// in the running client first — that is what makes Steam fetch the achievements —
-// then quits Steam through its own `steam://exit` (as the menu does, so the client
-// writes its cache on the way out), starts it again and comes back to that page.
+// A game added while Steam runs is only in the library after the client has read
+// the new config, and that read happens at launch. So adding a game restarts
+// Steam once and comes back to its page.
+//
+// The achievements used to need a second restart: the client only caches a game's
+// schema once its library page has been opened, so the card was empty on the
+// first page open after the restart. The schema now comes from the community
+// (feats/achiev_schema.c) and the library cache entry is written before Steam
+// starts, so the page has the list on its first show.
 
 import Foundation
 
@@ -49,14 +52,11 @@ enum SteamRestarter {
             return
         }
 
-        // Load the game's library page in the running client first: opening the
-        // page is what makes Steam fetch the achievements, and it is what the
-        // player does by hand before quitting. Three seconds is all it needs.
+        // Build the game's library cache entry now, while the store page is still
+        // up and before the client reads the new config. The schema comes from
+        // macsteam's own copy, so this does not need Steam or its page open.
         AchievCache.syncNow(appID: appID)
-        _ = Subprocess.run("/usr/bin/open", ["steam://nav/games/details/\(appID)"])
-        try? await Task.sleep(for: .seconds(3))
-        let hadList = AchievCache.hasList(appID: appID)
-        note("app \(appID): page loaded, list in the cache: \(hadList ? "yes" : "no")")
+        note("app \(appID): list in the cache: \(AchievCache.hasList(appID: appID) ? "yes" : "no")")
 
         _ = await launchAndShow(appID: appID, quitting: true)
     }

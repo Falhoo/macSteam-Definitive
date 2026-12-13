@@ -67,17 +67,21 @@ static const sx_ui_patch_t kPatches[] = {
 // padded to the length of the method it replaces, since Steam checks sp.js's
 // size at startup.
 #define SX_ACHIEV_MY_FIND "async LoadMyAchievements("
-#define SX_ACHIEV_MY_END  "m_mapInflightMyAchievementsRequests.delete(A)})}"
+#define SX_ACHIEV_MY_END  "m_mapInflightMyAchievementsRequests.delete(T)})}"
 
+// The method is rebuilt rather than edited in place: Steam's minifier names the
+// locals differently from build to build, so the replacement brings its own.
+// h() and F() are the module's own "my achievements" and "global achievements"
+// transforms, and i.h5 is the update scheduler the original body uses.
 static const char kMyAchievementsPatch[] =
-    "async LoadMyAchievements(A){"
-    "this.m_mapInflightMyAchievementsRequests.set(A,1);"
-    "let M=await SteamClient.Apps.GetMyAchievementsForApp(A+\"\");"
-    "if(M.result!=e.R)M.data={rgAchievements:(await window.appDetailsCache"
-    ".GetCachedDataForApp(A+\"\",\"achievements\",2))?.vecAll};"
-    "(0,f.h5)(()=>{this.m_mapMyAchievements.set(A,{data:z(M.data)}),"
-    "this.m_mapGlobalAchievements.set(A,{data:S(M.data)}),"
-    "this.m_mapInflightMyAchievementsRequests.delete(A)})}";
+    "async LoadMyAchievements(T){"
+    "this.m_mapInflightMyAchievementsRequests.set(T,1);"
+    "let M=await SteamClient.Apps.GetMyAchievementsForApp(T+\"\");"
+    "if(M.result!==e.R)M.data={rgAchievements:(await window.appDetailsCache"
+    ".GetCachedDataForApp(T+\"\",\"achievements\",2))?.vecAll||[]};"
+    "(0,i.h5)(()=>{this.m_mapMyAchievements.set(T,{data:h(M.data)}),"
+    "this.m_mapGlobalAchievements.set(T,{data:F(M.data)}),"
+    "this.m_mapInflightMyAchievementsRequests.delete(T)})}";
 
 static void patch_my_achievements(const char *path) {
     size_t size = 0;
@@ -92,6 +96,14 @@ static void patch_my_achievements(const char *path) {
     }
     size_t at = (size_t)(start - buf);
 
+    // Already ours: the bundle is patched in place and stays patched until Steam
+    // replaces it, so this is the normal case on every start after the first.
+    size_t repl = sizeof(kMyAchievementsPatch) - 1;
+    if (at + repl <= size && memcmp(buf + at, kMyAchievementsPatch, repl) == 0) {
+        free(buf);
+        return;
+    }
+
     uint8_t *end = memmem(buf + at, size - at, SX_ACHIEV_MY_END, sizeof(SX_ACHIEV_MY_END) - 1);
     if (!end) {
         SX_WARN("Achievements: could not locate the end of the achievements page method");
@@ -99,7 +111,6 @@ static void patch_my_achievements(const char *path) {
         return;
     }
     size_t span = (size_t)(end - buf) + (sizeof(SX_ACHIEV_MY_END) - 1) - at;
-    size_t repl = sizeof(kMyAchievementsPatch) - 1;
 
     if (repl == span) {  // already patched in this bundle
         free(buf);

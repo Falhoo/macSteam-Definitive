@@ -125,17 +125,16 @@ re-add downloads the manifest again. Once the removal succeeds the card offers a
 that makes Steam drop the title from the library; it does not load a page or wait
 for achievements.
 
-**One restart is enough for the achievements.** A game's list reaches the library
-cache only once Steam has fetched its achievements, and a library page draws only
-the list its cache held when the page was opened — which is why the game used to
-need two restarts. Restart now opens that game's library page in the client that
-is running, waits three seconds for Steam to fetch its achievements, then quits the
-client through its own `steam://exit` — the way the menu does, so it writes its
-library cache on the way out instead of being killed — and starts it again, coming
-back to the same page: the first start after the restart already has the list. The
-Store bridge also writes the entry as part of the add (`AchievCache` loads the
-client dylib's `sx_achiev_cache_sync_app` in the helper process). Each step it
-takes is logged with a `[restart]` prefix in `macsteam.log`.
+**One restart, and only for the library.** A game added while Steam runs is only
+in the library once the client has read the new config, and it reads that file at
+launch, so adding a game restarts Steam and comes back to its page. The
+achievements no longer need a restart of their own: the achievement schema comes
+from the community's public page for the app (`src/feats/achiev_schema.c`), so
+the library cache entry is written while Steam is still closing and the page has
+the list on its first show. The Store bridge writes that entry as part of the add
+(`AchievCache` loads the client dylib's `sx_achiev_cache_sync_app` in the helper
+process, which fetches the schema if it has no copy yet). Each step it takes is
+logged with a `[restart]` prefix in `macsteam.log`.
 
 **Uninstalling a fix:** the patch sheet, the store card and the game's Properties
 window all have **Uninstall**. It restores the files the fix replaced from their
@@ -207,7 +206,9 @@ The schema is already on disk — the client writes
 `appcache/stats/UserGameStatsSchema_<appid>.bin` for every app it has seen one
 for — so macsteam turns it into the entry the library reads
 (`src/feats/achiev_cache.c`): name, description and icon for each achievement,
-with the unlock state taken from the local stats blob. A game that has never been
+with the unlock state taken from the local stats blob. When that file is not there
+yet, the list comes from macsteam's own copy of the schema instead
+(`src/feats/achiev_schema.c`, described below). A game that has never been
 played therefore starts at 0/N, and progress the client recorded shows up on the
 next launch. Files that already hold a list of the right size are rewritten from
 the schema; a list Steam wrote that disagrees with the schema, or that is further
@@ -246,6 +247,17 @@ mid-session, because the library fetches its achievements a moment later — is
 queued by the live add and retried every couple of seconds for about a minute,
 which is how long that fetch usually takes. Changing a setting alone does not
 trigger any of it.
+
+**The schema without Steam.** Steam writes that schema file only after a stats
+request for the app has succeeded, so a game whose page has never been opened has
+none — which is what used to make an imported game wait for a restart. The
+community's achievement page for an app is public and carries the whole schema, so
+`src/feats/achiev_schema.c` fetches it
+(`https://steamcommunity.com/achievements/<appid>`), keeps a copy under
+`~/Library/Application Support/macSteam/achievements/schema/` and hands it to the
+writer, internal keys included. That is one page read per game, re-read after 14
+days, and it happens in the background thread (or in the app's helper process as
+the game is added), never on Steam's start-up path.
 
 **The game page's "View all achievements".** That page asks the client for the
 signed-in account's achievements (`Apps.GetMyAchievementsForApp`), which the
@@ -406,43 +418,14 @@ own, and the fixes are the same ones his app installs:
 
 The Store's rows also carry what MacGameFix knows about a game: a **Fix** button beside any
 supported title, and **Recomp** beside one with a build of its own, so a game can be fixed from
-where you found it. The same card sits on **Steam's own store page for the game**, in the client,
-under the purchase box: the symptom in MacGameFix's words, the button, and one line saying where
-the fix goes and whether it is in place, so a game can be fixed without leaving Steam. A fix that
-is switched on in NotProton's launch options needs Steam closed to change, since Steam writes
-those options over while it runs: the card says so, Steam quits for a moment, the fix is put in
-place, and Steam starts again on the same page.
-
-MacGameFix's fixes and OnlineFix's run together, because they take different places: OnlineFix
-replaces the game's `steam_api64.dll` with its own Steam emulator, and MacGameFix's fixes that
-touch the same DLL are proxies — they move the DLL that is there aside and forward every export
-to it, so what the proxy forwards to is OnlineFix's emulator. Install OnlineFix first, then the
-MacGameFix fix (the Store's plugin way leaves the game's files alone altogether). LuaTools fixes
-are the exception: those patch the same files OnlineFix does, so pick one. `./build.sh` gathers MacGameFix's catalog, its installers and their payloads
+where you found it. `./build.sh` gathers MacGameFix's catalog, its installers and their payloads
 and puts them in `macSteam.app` (`macgamefix/app/make-resources.sh`), so nothing else has to be
 installed for them to work. Its app does not update itself here: its fixes and modules update
 from their own catalogs, and a newer MacGameFix arrives with the next macSteam.
 
-macSteam updates itself. It carries Sparkle with the feed named by `SUFeedURL` and the
-EdDSA key that signs every release, so a new build arrives without anyone downloading a disk
-image: the badge in the window's corner says what it is doing — looking, a version found,
-downloading it, ready to restart — and a click takes you to Sparkle's own window. Checks run at
-launch and every three hours, an update downloads on its own, and it installs when you quit
-macSteam. `scripts/appcast-add.sh` signs each release into `appcast.xml`; that file being pushed
-is what makes the update visible. Settings › Updates has the switches (check automatically,
-download and install automatically) and what the badge is showing.
-
-Until the dylibs are in Steam there is nothing for the tabs to work on, so the sidebar shows
-only macSteam's own pages and the app opens on Install: Library, OnlineFix, NotProton and
-MacGameFix appear once `Install` has run, and go away again if you uninstall. CrossOver is
-checked first, because NotProton will not install without it — the Install button asks before
-it downloads anything, and activates CrossOver in the same pass, with a warning that a
-CodeWeavers licence is what actually buys it.
-
-macSteam activates CrossOver without a CodeWeavers licence, and says so before anything is
-downloaded: `Install CrossOver` in macSteam, and again in NotProton's Status page when CrossOver is
-already there, ask first and put the store in front of you. We do not condone piracy, and buying
-CrossOver at [codeweavers.com/store](https://www.codeweavers.com/store) is what keeps it coming.
+macSteam activates CrossOver without a CodeWeavers licence, and the Install button says so before
+anything is downloaded: we do not condone piracy, and buying CrossOver at
+[codeweavers.com/store](https://www.codeweavers.com/store) is what keeps it coming.
 
 ## Contributing
 

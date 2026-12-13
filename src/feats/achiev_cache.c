@@ -17,6 +17,7 @@
 #include "../core/reconcile.h"
 #include "../core/stats_cache.h"
 #include "../constants.h"
+#include "achiev_schema.h"
 #include "../util/file.h"
 #include "../util/log.h"
 #include "../../vendor/cJSON.h"
@@ -32,10 +33,6 @@
 #include <zlib.h>
 
 #define ACHIEV_MAX        512
-#define ACHIEV_API_LEN    128
-#define ACHIEV_NAME_LEN   192
-#define ACHIEV_DESC_LEN   512
-#define ACHIEV_ICON_LEN   256
 #define ACHIEV_SHOWN      12    // vecHighlight / vecUnachieved hold at most this
 #define ACHIEV_BKV_DEPTH  128
 
@@ -48,16 +45,6 @@ enum {
     BKV_END     = 0x08,
     BKV_INT64   = 0x0A,
 };
-
-typedef struct {
-    uint32_t stat;
-    uint32_t bit;
-    char     api[ACHIEV_API_LEN];
-    char     name[ACHIEV_NAME_LEN];
-    char     desc[ACHIEV_DESC_LEN];
-    char     icon[ACHIEV_ICON_LEN];
-    int      hidden;
-} sx_achiev_t;
 
 typedef struct {
     const uint8_t *d;
@@ -425,9 +412,18 @@ static int load_schema_querycache(const char *userdir, int app_id,
                 cJSON *desc = cJSON_GetObjectItemCaseSensitive(entry, "description");
                 cJSON *icon = cJSON_GetObjectItemCaseSensitive(entry, "icon_unachieved");
                 cJSON *hidden = cJSON_GetObjectItemCaseSensitive(entry, "hidden");
+                cJSON *key = cJSON_GetObjectItemCaseSensitive(entry, "internal_key");
 
                 sx_achiev_t *a = &out[count];
                 memset(a, 0, sizeof(*a));
+                // internal_key is stat * 256 + bit, the same pair the binary
+                // schema names its stats and bits with, and what the local stats
+                // blob records unlocks against.
+                if (cJSON_IsNumber(key)) {
+                    uint32_t k = (uint32_t)key->valuedouble;
+                    a->stat = k >> 8;
+                    a->bit = k & 0xFF;
+                }
                 copy_str(a->api, sizeof(a->api),
                          cJSON_IsString(api) ? api->valuestring : "");
                 copy_str(a->name, sizeof(a->name),
@@ -1130,7 +1126,7 @@ static void retry_done(int app_id) {
 // Returns 1 when the file was rewritten, 2 when it already held the list, and 0
 // when there was no schema to build one from.
 static int sync_app(int app_id, const char *root, const char *cache_dir,
-                    const char *userdir) {
+                    const char *userdir, int allow_fetch) {
     sx_achiev_t *list = calloc(ACHIEV_MAX, sizeof(*list));
     if (!list) return 0;
 
@@ -1160,6 +1156,11 @@ static int sync_app(int app_id, const char *root, const char *cache_dir,
     snprintf(schema, sizeof(schema),
              "%s/appcache/stats/UserGameStatsSchema_%d.bin", root, app_id);
     int count = access(schema, R_OK) == 0 ? load_schema(schema, list, ACHIEV_MAX) : 0;
+    // macsteam's own copy next: it exists for every game, whether or not Steam
+    // has ever shown its page, and it carries the internal keys the binary file
+    // has.
+    if (count <= 0)
+        count = sx_achiev_schema_get(app_id, allow_fetch, list, ACHIEV_MAX);
     if (count <= 0 && userdir)
         count = load_schema_querycache(userdir, app_id, list, ACHIEV_MAX);
     if (count <= 0) { free(list); return 0; }
@@ -1244,7 +1245,7 @@ int sx_achiev_cache_sync_app(int app_id) {
         SX_DBG("[achiev] app %d: no userdata library cache yet", app_id);
         return 0;
     }
-    int rc = sync_app(app_id, root, cache_dir, userdir);
+    int rc = sync_app(app_id, root, cache_dir, userdir, 1);
     if (rc == 1)
         SX_LOG("[achiev] app %d: achievement list written to the library cache", app_id);
     return rc;
@@ -1261,7 +1262,7 @@ void sx_achiev_cache_sync(sx_config_t *cfg) {
     }
     int filled = 0;
     for (int i = 0; i < cfg->app_count; i++)
-        if (sync_app(cfg->app_ids[i], root, cache_dir, userdir) == 1) filled++;
+        if (sync_app(cfg->app_ids[i], root, cache_dir, userdir, 0) == 1) filled++;
     if (filled)
         SX_LOG("[achiev] %d app(s): achievement lists written to the library cache", filled);
 }
@@ -1343,7 +1344,10 @@ void sx_achiev_cache_watch(sx_config_t *cfg) {
             for (int k = 0; k < done_count; k++)
                 if (done[k] == app) { known = 1; break; }
             if (known) continue;
-            if (sync_app(app, root, cache_dir, userdir) != 0 && done_count < WATCH_MAX)
+            // No network here: a game added in the macSteam app has already had
+            // its entry built, and the ~800 depot-carrying ids in the config (DLC
+            // included) must not each cost a page read on every launch.
+            if (sync_app(app, root, cache_dir, userdir, 0) != 0 && done_count < WATCH_MAX)
                 done[done_count++] = app;
         }
 
@@ -1354,7 +1358,7 @@ void sx_achiev_cache_watch(sx_config_t *cfg) {
         int retry_count = take_retries(retries, ACHIEV_RETRY_MAX);
         int wrote_retry = 0;
         for (int i = 0; i < retry_count; i++) {
-            int rc = sync_app(retries[i], root, cache_dir, userdir);
+            int rc = sync_app(retries[i], root, cache_dir, userdir, 1);
             if (rc == 0) continue;             // still no schema: keep trying
             retry_done(retries[i]);
             SX_LOG("[achiev] retry: app %d synced (rc=%d)", retries[i], rc);

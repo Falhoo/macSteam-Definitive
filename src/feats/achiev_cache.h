@@ -18,8 +18,9 @@ void sx_achiev_cache_sync(sx_config_t *cfg);
 // Keep the config's apps supplied with a list in the background, and re-read the
 // config file as it changes so a game imported in the config app is picked up
 // without restarting Steam. The client only caches a game's schema once its
-// library page has been opened, so an app added just now is retried until it can
-// be built.
+// library page has been opened, so the schema is fetched from the community
+// (feats/achiev_schema.c) and an app that could not be built yet is retried,
+// which covers a fetch that failed while the network was down.
 void sx_achiev_cache_watch(sx_config_t *cfg);
 
 // Drop the progress the stats redirect left in the client's caches for an app,
