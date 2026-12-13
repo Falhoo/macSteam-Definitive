@@ -1,0 +1,22 @@
+// Apps the account already has through Steam Families
+#ifndef MACSTEAM_FEATS_FAMILY_H
+#define MACSTEAM_FEATS_FAMILY_H
+
+#include <stdint.h>
+#include "../steam_types.h"
+
+// True when Steam has told us this app is licensed to the account by a family
+// member rather than by a licence the account owns.
+int sx_family_is_shared(uint32_t appId);
+
+// True when the app should not be added at all: either it is shared, or Steam
+// already answered for it. Reads the same remembered list, so it is cheap.
+int sx_family_skip_app(uint32_t appId);
+
+// What Steam answered for one app. `result` is CheckAppOwnership's return value,
+// `info` its ownership struct (may be NULL when Steam was only asked a yes/no
+// question). Learns which apps are borrowed, forgets ones that became owned.
+void sx_family_observe(uint32_t appId, const AppOwnershipInfo_t *info,
+                       int result, uint32_t accountId);
+
+#endif // MACSTEAM_FEATS_FAMILY_H

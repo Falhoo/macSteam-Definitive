@@ -1,5 +1,6 @@
 // Ownership spoofing
 #include "apps.h"
+#include "family.h"
 #include "../config/config.h"
 #include "../constants.h"
 #include "../util/log.h"
@@ -22,6 +23,13 @@ int sx_apps_spoof_ownership(uint32_t appId, int origResult,
         return origResult;
 
     if (!g_applist_requested)
+        return origResult;
+
+    // An app the account has through Steam Families is already playable, so it is
+    // not added: a fake licence would make Steam treat the borrowed copy as one
+    // the account owns, and the family member who owns it loses the badge.
+    sx_family_observe(appId, info, origResult, ownerAccountId);
+    if (sx_family_skip_app(appId))
         return origResult;
 
     // Steam already answers for this app: it is a licence the account holds,
@@ -60,6 +68,9 @@ int sx_apps_is_owned_for_depot(uint32_t appId, uint32_t depotCtxAppId, int origR
     if (!g_applist_requested)
         return origResult;
 
+    if (sx_family_skip_app(appId))
+        return origResult;
+
     SX_LOG_ONCE_KEY(appId, "BIsAppOwnedForDepot: SPOOFING owned for appid %u (depotCtx=%u, orig=%d)",
                     appId, depotCtxAppId, origResult);
     return 1;
@@ -72,6 +83,7 @@ uint32_t sx_apps_inject_subscribed(uint32_t *appids, uint32_t max_apps, uint32_t
     int to_inject = 0;
     for (int i = 0; i < g_cfg->app_count; i++) {
         uint32_t app = (uint32_t)g_cfg->app_ids[i];
+        if (sx_family_skip_app(app)) continue;
         int found = 0;
         if (appids) {
             for (uint32_t j = 0; j < count && j < max_apps; j++) {
@@ -92,6 +104,7 @@ uint32_t sx_apps_inject_subscribed(uint32_t *appids, uint32_t max_apps, uint32_t
 
     for (int i = 0; i < g_cfg->app_count; i++) {
         uint32_t app = (uint32_t)g_cfg->app_ids[i];
+        if (sx_family_skip_app(app)) continue;
         int found = 0;
         for (uint32_t j = 0; j < count; j++) {
             if (appids[j] == app) { found = 1; break; }
@@ -115,6 +128,9 @@ int sx_apps_is_subscribed(uint32_t appId, int origResult) {
     sx_config_t *g_cfg = sx_config_current;
 
     if (origResult || !g_cfg || !sx_config_has_app(g_cfg, (int)appId))
+        return origResult;
+
+    if (sx_family_skip_app(appId))
         return origResult;
 
     SX_LOG_ONCE_KEY(appId, "BIsSubscribedApp: SPOOFING subscribed for appid %u (orig=%d)",

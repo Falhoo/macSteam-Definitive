@@ -29,6 +29,7 @@ SRCS := src/core/loader.c \
         src/core/session.c \
         src/core/stats_cache.c \
         src/feats/apps.c \
+        src/feats/family.c \
         src/feats/achiev_cache.c \
         src/feats/cloud.c \
         src/feats/dlc.c \
@@ -156,6 +157,15 @@ $(OUT_DIR)/tests/license_probe: tests/license_probe.c src/feats/license.c src/fe
 	@mkdir -p $(dir $@)
 	$(CC) -std=c17 -Wall -Wextra -Isrc -o $@ tests/license_probe.c src/feats/license.c
 
+FAMILY_PROBE := $(OUT_DIR)/tests/family_probe
+
+test-family: $(FAMILY_PROBE)
+	@$(FAMILY_PROBE)
+
+$(FAMILY_PROBE): tests/family_probe.c src/feats/family.c src/feats/family.h src/util/file.c src/util/log.c src/steam_types.h
+	@mkdir -p $(dir $@)
+	$(CC) -std=c17 -Wall -Wextra -Isrc -o $@ tests/family_probe.c src/feats/family.c src/util/file.c src/util/log.c
+
 LAUNCH_OPTIONS_PROBE := $(OUT_DIR)/tests/launch_options_probe
 
 test-launch-options: $(LAUNCH_OPTIONS_PROBE)
@@ -165,7 +175,7 @@ $(LAUNCH_OPTIONS_PROBE): tests/launch_options_probe.c src/feats/launch_options_m
 	@mkdir -p $(dir $@)
 	$(CC) -std=c17 -Wall -Wextra -Isrc -o $@ tests/launch_options_probe.c src/feats/launch_options_match.c
 
-test: test-onlinefix test-manifest test-license test-launch-options
+test: test-onlinefix test-manifest test-license test-family test-launch-options
 	@if [ ! -d macsteam-app/Tests ]; then echo "==> No existing app tests, skipping app test suite."; exit 0; fi; \
 	 $(MAKE) $(PROBE_BIN) $(STATS_PROBE_BIN) $(AOB_PROBE_BIN) $(ANCHOR_PROBE_BIN); \
 	 echo "==> Running C stats-resolver probe..."; \
