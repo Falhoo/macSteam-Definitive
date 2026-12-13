@@ -41,6 +41,29 @@ enum SteamUICompat {
         return await evaluate(plain)
     }
 
+    /// Opens the game's own library page, through the client itself. A `steam://`
+    /// URL handed to LaunchServices while Steam is still starting is dropped, which
+    /// is why the page used to open only half the time; this call is made in Steam's
+    /// own UI realm, so it lands once the UI is there.
+    /// Returns false when the UI is not up yet: the caller asks again.
+    @discardableResult
+    static func openAppPage(appID: Int) async -> Bool {
+        await evaluate("SteamClient.URL.ExecuteSteamURL('steam://nav/games/details/\(appID)'); true")
+    }
+
+    /// What the client's window is showing, as text: empty while Steam is still
+    /// starting. The window is its own target; its body holds the page on screen.
+    static func windowText() async -> String {
+        guard let target = await windowTarget(), let endpoint = target.endpoint else { return "" }
+        guard let reply = await roundTrip(endpoint, payload: evaluatePayload(
+            "document.body ? document.body.innerText : ''")),
+              let result = reply["result"] as? [String: Any],
+              result["exceptionDetails"] == nil,
+              let value = (result["result"] as? [String: Any])?["value"] as? String
+        else { return "" }
+        return value
+    }
+
     private static func evaluate(_ expression: String) async -> Bool {
         if await evaluateDirect(expression) { return true }
         return await evaluateAttached(expression)
@@ -109,7 +132,9 @@ enum SteamUICompat {
 
     private static func send(_ payload: [String: Any], on socket: URLSessionWebSocketTask) async -> Bool {
         guard let data = try? JSONSerialization.data(withJSONObject: payload) else { return false }
-        return (try? await socket.send(.data(data))) != nil
+        // A text frame: Chrome's inspector answers text frames only, and stays
+        // silent for the binary one this used to send.
+        return (try? await socket.send(.string(String(decoding: data, as: UTF8.self)))) != nil
     }
 
     private static func roundTrip(_ endpoint: URL, payload: [String: Any]) async -> [String: Any]? {
@@ -123,8 +148,13 @@ enum SteamUICompat {
                                 on socket: URLSessionWebSocketTask) async -> [String: Any]? {
         for _ in 0..<20 {
             guard let message = try? await socket.receive() else { return nil }
-            guard case .data(let data) = message,
-                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let data: Data
+            switch message {
+            case .data(let raw): data = raw
+            case .string(let text): data = Data(text.utf8)
+            @unknown default: continue
+            }
+            guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let replyID = object["id"] as? Int, replyID == id else { continue }
             return object
         }
@@ -151,6 +181,13 @@ enum SteamUICompat {
         let targets = await allTargets()
         return targets.first { $0.url.contains("steamloopback.host/index.html") && $0.endpoint != nil }
             ?? targets.first { $0.title == "Steam" && $0.endpoint != nil }
+    }
+
+    /// The window Steam draws its library and store pages in: titled `Steam`, and
+    /// not the hidden context the client keeps for scripts.
+    private static func windowTarget() async -> Target? {
+        let targets = await allTargets()
+        return targets.first { $0.title == "Steam" && $0.endpoint != nil }
     }
 
     private static func allTargets() async -> [Target] {

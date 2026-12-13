@@ -40,7 +40,7 @@ enum SteamRestarter {
         _restarting = false
     }
 
-    static func restart(appID: Int?) async {
+    static func restart(appID: Int?, name: String = "") async {
         guard begin() else { return }
         defer { end() }
 
@@ -48,17 +48,17 @@ enum SteamRestarter {
         try? await Task.sleep(for: .milliseconds(600))
 
         guard let appID, appID > 0 else {
-            _ = await launchAndShow(appID: nil, quitting: false)
+            _ = await launchAndShow(appID: nil, name: "", quitting: false)
             return
         }
 
-        // Build the game's library cache entry now, while the store page is still
-        // up and before the client reads the new config. The schema comes from
-        // macsteam's own copy, so this does not need Steam or its page open.
+        // Build the game's library cache entry first, while the store page is
+        // still up: the schema comes from macsteam's own copy, so this needs
+        // neither Steam nor its page.
         AchievCache.syncNow(appID: appID)
         note("app \(appID): list in the cache: \(AchievCache.hasList(appID: appID) ? "yes" : "no")")
 
-        _ = await launchAndShow(appID: appID, quitting: true)
+        _ = await launchAndShow(appID: appID, name: name, quitting: true)
     }
 
     /// Quits Steam and starts it again without opening anything: the store card
@@ -76,8 +76,7 @@ enum SteamRestarter {
             Subprocess.killSteam()
             _ = await waitForExit(seconds: 10)
         }
-        _ = Subprocess.run("/usr/bin/open", [Paths.steamApp.path])
-        _ = await waitForStart(seconds: 120)
+        _ = await startSteam()
     }
 
     /// Quits Steam, does `work`, and starts Steam again: a fix that is switched on
@@ -97,8 +96,7 @@ enum SteamRestarter {
             _ = await waitForExit(seconds: 10)
         }
         await work()
-        _ = Subprocess.run("/usr/bin/open", [Paths.steamApp.path])
-        _ = await waitForStart(seconds: 120)
+        _ = await startSteam()
     }
 
     /// Appends one line to macSteam's log, so a restart can be followed.
@@ -114,7 +112,7 @@ enum SteamRestarter {
     }
 
     /// Quits Steam (when asked), starts it again and opens the game's page.
-    private static func launchAndShow(appID: Int?, quitting: Bool) async -> Bool {
+    private static func launchAndShow(appID: Int?, name: String, quitting: Bool) async -> Bool {
         if quitting {
             // Quit the way the menu does: Steam://exit closes the client itself,
             // so it writes its own library cache on the way out. A killed client
@@ -127,9 +125,20 @@ enum SteamRestarter {
                 Subprocess.killSteam()
                 _ = await waitForExit(seconds: 10)
             }
+            // Written again now that the client is gone: its own cache writes
+            // have finished, so this is the entry its next start reads.
+            if let appID, appID > 0, !AchievCache.hasList(appID: appID) {
+                AchievCache.syncNow(appID: appID)
+            }
         }
 
-        // Launch it the way its icon does.
+        guard await startSteam() else { return false }
+        guard let appID, appID > 0 else { return true }
+        return await show(appID: appID, name: name)
+    }
+
+    /// Starts Steam the way its icon does, and waits until its process is there.
+    private static func startSteam() async -> Bool {
         _ = Subprocess.run("/usr/bin/open", [Paths.steamApp.path])
         var started = await waitForStart(seconds: 120)
         if !started {
@@ -138,13 +147,38 @@ enum SteamRestarter {
             _ = Subprocess.run("/usr/bin/open", [Paths.steamApp.path])
             started = await waitForStart(seconds: 60)
         }
-        guard started else { return false }
+        return started
+    }
 
-        // The library is only there a moment after the process appears.
-        try? await Task.sleep(for: .seconds(10))
-        if let appID, appID > 0 {
-            _ = Subprocess.run("/usr/bin/open", ["steam://nav/games/details/\(appID)"])
+    /// Puts the game's library page on screen.
+    ///
+    /// Two things made this miss: the request used to be a `steam://` URL handed to
+    /// LaunchServices after a fixed wait, and the window it should open into is
+    /// drawn a moment after the process appears — asked for any earlier, the page
+    /// is dropped. So the client itself is asked, once its own window is on screen,
+    /// and asked again a couple of seconds later: landing twice on the same page
+    /// costs nothing, and one landing is all that is wanted.
+    private static func show(appID: Int, name: String) async -> Bool {
+        let deadline = Date().addingTimeInterval(90)
+        var ready = false
+        while Date() < deadline {
+            let text = await SteamUICompat.windowText()
+            // The library's own furniture: the window is drawn and the UI mounted.
+            if text.contains("LIBRARY") || text.contains("Home | Games and Software") {
+                ready = true
+                break
+            }
+            try? await Task.sleep(for: .seconds(1))
         }
+        guard ready else {
+            note("app \(appID): the client's window never came up; the game is in the library")
+            return false
+        }
+        for attempt in 0..<3 {
+            _ = await SteamUICompat.openAppPage(appID: appID)
+            if attempt < 2 { try? await Task.sleep(for: .seconds(2)) }
+        }
+        note("app \(appID)\(name.isEmpty ? "" : " (\(name))"): the game's page was asked for")
         return true
     }
 

@@ -1523,7 +1523,9 @@
         message.textContent = action === 'restart-plain'
             ? 'Restarting Steam. It drops the removed game from your library when it comes back.'
             : "Opening this game's library page, then restarting Steam back into it.";
-        const reply = await request(action);
+        // The name goes along: the restart puts this game's library page back on
+        // screen, and the page is recognised by that name.
+        const reply = await request(action, null, gameName());
         // The page normally goes away with Steam; if it did not, undo the state.
         restarting = false;
         if (restartButton) restartButton.disabled = false;
@@ -1616,8 +1618,7 @@
             configured = !!(result.configured || result.ready);
             // The achievement list is only built while Steam starts, so say what to
             // do next: the Restart button does it.
-            message.textContent = 'Added to your library. Restart Steam to load its achievements.'
-                + '\nIf you are restarting later, restart twice to load achievements.';
+            message.textContent = 'Added to your library. Restart Steam to load its achievements.';
             message.style.color = '#a4d007';
         } else {
             state = 'add';

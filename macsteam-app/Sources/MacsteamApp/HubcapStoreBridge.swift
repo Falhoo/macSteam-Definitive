@@ -532,11 +532,12 @@ private final class HubcapStorePage {
         }
         if let restartMode {
             let appID = request.appID
+            let name = request.name ?? ""
             Task.detached(priority: .userInitiated) {
                 if restartMode == "plain" {
                     await SteamRestarter.restartOnly()
                 } else {
-                    await SteamRestarter.restart(appID: appID)
+                    await SteamRestarter.restart(appID: appID, name: name)
                 }
             }
         }
