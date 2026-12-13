@@ -411,7 +411,14 @@ under the purchase box: the symptom in MacGameFix's words, the button, and one l
 the fix goes and whether it is in place, so a game can be fixed without leaving Steam. A fix that
 is switched on in NotProton's launch options needs Steam closed to change, since Steam writes
 those options over while it runs: the card says so, Steam quits for a moment, the fix is put in
-place, and Steam starts again on the same page. `./build.sh` gathers MacGameFix's catalog, its installers and their payloads
+place, and Steam starts again on the same page.
+
+MacGameFix's fixes and OnlineFix's run together, because they take different places: OnlineFix
+replaces the game's `steam_api64.dll` with its own Steam emulator, and MacGameFix's fixes that
+touch the same DLL are proxies — they move the DLL that is there aside and forward every export
+to it, so what the proxy forwards to is OnlineFix's emulator. Install OnlineFix first, then the
+MacGameFix fix (the Store's plugin way leaves the game's files alone altogether). LuaTools fixes
+are the exception: those patch the same files OnlineFix does, so pick one. `./build.sh` gathers MacGameFix's catalog, its installers and their payloads
 and puts them in `macSteam.app` (`macgamefix/app/make-resources.sh`), so nothing else has to be
 installed for them to work. Its app does not update itself here: its fixes and modules update
 from their own catalogs, and a newer MacGameFix arrives with the next macSteam.

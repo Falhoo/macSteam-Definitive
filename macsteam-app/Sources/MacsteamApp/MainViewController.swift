@@ -120,11 +120,30 @@ final class PageControllers {
         case .status: .native(NotProtonEmbed.view(for: .status))
         case .prefixes: .native(NotProtonEmbed.view(for: .prefixes))
         case .prefixBackups: .native(NotProtonEmbed.view(for: .backups))
-        case .gameFixes: .native(MacGameFixEmbed.view(for: .games))
-        case .improvements: .native(MacGameFixEmbed.view(for: .improvements))
-        case .recomp: .native(MacGameFixEmbed.view(for: .recomp))
-        case .gameFeel: .native(MacGameFixEmbed.view(for: .gameFeel))
+        case .gameFixes: .native(Self.macGameFix(.games))
+        case .improvements: .native(Self.macGameFix(.improvements))
+        case .recomp: .native(Self.macGameFix(.recomp))
+        case .gameFeel: .native(Self.macGameFix(.gameFeel))
         }
+    }
+
+    /// MacGameFix's pages say how tall they are from what they list, and a list of
+    /// every fix is taller than the window: in the shell's split view that grew the
+    /// whole page past the top of the window and left a blank pane. Given the
+    /// window's own size, their lists scroll inside it as they do in their window.
+    private static func macGameFix(_ screen: MacGameFixEmbed.Screen) -> AnyView {
+        AnyView(
+            VStack(spacing: 0) {
+                // The page takes what is left of the window; its own list scrolls
+                // inside that, as it does in MacGameFix's window.
+                GeometryReader { size in
+                    MacGameFixEmbed.pageView(for: screen)
+                        .frame(width: size.size.width, height: size.size.height,
+                               alignment: .topLeading)
+                }
+                MacGameFixEmbed.statusView()
+            }
+        )
     }
 
     /// Bookkeeping the old sidebar did when the selection moved.

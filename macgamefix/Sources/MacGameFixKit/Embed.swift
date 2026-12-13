@@ -87,14 +87,10 @@ public enum MacGameFixEmbed {
         Agent.runForever()
     }
 
+    /// One of MacGameFix's pages, with no status line under it.
     @MainActor
-    public static func view(for screen: Screen) -> AnyView {
+    public static func pageView(for screen: Screen) -> AnyView {
         start()
-        // MacGameFix's own window carries a status line and a progress bar under
-        // its tabs, and every install, remove and scan writes one line there. Its
-        // pages are hosted one at a time here, so each one brings that line with
-        // it: without it a click that starts a minute of work looks like a click
-        // that did nothing.
         let page: AnyView
         switch screen {
         case .games: page = AnyView(GamesView(model: model))
@@ -104,10 +100,25 @@ public enum MacGameFixEmbed {
         case .report: page = AnyView(ReportView(model: model))
         case .settings: page = AnyView(SettingsView(model: model))
         }
-        return AnyView(
+        return AnyView(page.padding(.top, 6))
+    }
+
+    /// The status line and progress bar MacGameFix's own window keeps under its
+    /// tabs. Every install, remove and scan writes one line there, so a hosted
+    /// page carries it: without it a click that starts a minute of work looks
+    /// like a click that did nothing.
+    @MainActor
+    public static func statusView() -> AnyView {
+        start()
+        return AnyView(MacGameFixStatus(model: model))
+    }
+
+    @MainActor
+    public static func view(for screen: Screen) -> AnyView {
+        AnyView(
             VStack(spacing: 0) {
-                page.padding(.top, 6)
-                MacGameFixStatus(model: model)
+                pageView(for: screen)
+                statusView()
             }
         )
     }

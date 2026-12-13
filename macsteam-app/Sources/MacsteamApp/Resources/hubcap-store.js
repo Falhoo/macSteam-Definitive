@@ -370,7 +370,11 @@
         luaOnlineFix = (result.error || !result.fixes?.length || !showRows)
             ? null
             : ((result.fixes || []).find(f => f.onlineFix) || null);
-        if (result.error || !result.fixes?.length) { applyOnlineRecommendation(); return; }
+        // An OnlineFix-carrying fix is the OnlineFix card's business: it is not a
+        // LuaTools fix, and listing it here as one says the game has a fix it does
+        // not have. A game whose only fix is that one gets no LuaTools card at all.
+        const luatoolsFixes = (result.fixes || []).filter(f => !f.onlineFix);
+        if (result.error || !luatoolsFixes.length) { applyOnlineRecommendation(); return; }
         fixesRoot = document.createElement('div');
         fixesRoot.id = 'macsteam-fixes';
         fixesRoot.className = 'game_area_purchase_game';
@@ -419,12 +423,12 @@
         status.setAttribute('aria-live', 'polite');
         status.style.cssText = 'font-size:12px;color:#acb2b8;margin:6px 0';
         if (statusColor) status.style.color = statusColor;
-        const needsGame = !result.gameInstalled && result.fixes.some(f => f.hasFix);
+        const needsGame = !result.gameInstalled && luatoolsFixes.some(f => f.hasFix);
         status.textContent = statusText ||
             (needsGame ? 'You can only install game fixes AFTER you install the game!' : '');
         status.hidden = !status.textContent;
         rows.appendChild(status);
-        for (const fix of result.fixes) {
+        for (const fix of luatoolsFixes) {
             const row = document.createElement('div');
             row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid rgba(198,212,223,.12)';
             const info = document.createElement('div');
