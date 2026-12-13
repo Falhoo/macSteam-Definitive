@@ -5,6 +5,49 @@
     <description>Combined macSteam + NotProton releases. Add each one with scripts/appcast-add.sh.</description>
     <language>en</language>
     <item>
+      <title>Version 0.8.26</title>
+      <pubDate>Sun, 13 Dec 2026 08:29:07 GMT</pubDate>
+      <sparkle:version>0.8.26</sparkle:version>
+      <sparkle:shortVersionString>0.8.26</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<div style="white-space: pre-wrap">## MacGameFix, inside macSteam
+
+[MacGameFix](https://github.com/MathiasKowoll/MacGameFix) — Mathias Kowoll&#x27;s fixes for Windows
+games on a Mac — is now part of the app, pages and fixes both. Nothing else has to be installed.
+
+- **A MacGameFix group in the sidebar**: **Game Fixes** (the supported games in your libraries,
+  with install and remove), **Improvements** (its NotProton plugins: video codecs, the D3DMetal
+  freeze fix, DualSense), **Recomp** (games built from the copy you own) and **Game Feel**
+  (per-game controller settings).
+- **In the Store**: every row now carries what MacGameFix knows about that game — a **Fix**
+  button beside a supported title, and **Recomp** beside one with a build of its own. Installing
+  from there puts the fix in the folder Steam installed the game in, and the button says so when
+  it is in.
+- **In the build**: `./build.sh` gathers MacGameFix&#x27;s catalog, its 34 installers and their
+  payloads, its Wine modules and its plugins into `macSteam.app`
+  (`macgamefix/app/make-resources.sh`), so the pages have their catalog on first launch. Its app
+  no longer replaces the bundle it runs in: newer fixes arrive from their own catalogs.
+- GPL-3.0-or-later, as MacGameFix is; its licence travels with the app.
+
+## Buying CrossOver
+
+Clicking **Install** with no CrossOver on the Mac now shows a screen before anything is
+downloaded: what CrossOver is for, what the 700 MB download is, and that macSteam activates it
+without a licence. We do not condone piracy — if you can, buy CrossOver from CodeWeavers at
+https://www.codeweavers.com/store. The screen links straight there.
+
+## Also
+
+- The Store&#x27;s rows show the fix&#x27;s own state (installed, half, broken) and its symptom text in the
+  tooltip, for the titles MacGameFix supports.
+- Family-shared games keep working as in 0.8.25: a game the account merely borrows is never added
+  as owned.</div>]]></description>
+      <enclosure url="https://github.com/Falhoo/macsteam/releases/download/v0.8.26/macSteam-0.8.26.dmg"
+                 type="application/octet-stream"
+                 sparkle:edSignature="o13nDW0OduW+9BnCrTQqHe/PNQQrGtdm5cFmWBUBYlGzwNWobMCXKzjfucH3043aLty9/vipkYvq891+TN8+Cw=="
+                 length="108858490" />
+    </item>
+    <item>
       <title>Version 0.8.12</title>
       <pubDate>Sat, 28 Nov 2026 05:39:00 GMT</pubDate>
       <sparkle:version>0.8.12</sparkle:version>
