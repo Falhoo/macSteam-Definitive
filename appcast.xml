@@ -5,6 +5,24 @@
     <description>Combined macSteam + NotProton releases. Add each one with scripts/appcast-add.sh.</description>
     <language>en</language>
     <item>
+      <title>Version 0.8.30</title>
+      <pubDate>Sun, 13 Dec 2026 10:50:46 GMT</pubDate>
+      <sparkle:version>0.8.30</sparkle:version>
+      <sparkle:shortVersionString>0.8.30</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<div style="white-space: pre-wrap">## What&#x27;s new in 0.8.30
+
+**A new app icon, by SkillzNoLogic.** The Saturn design that landed in the repository
+(`macsteam-app/AppIcon.icns`, 1024 px with every size in the set) is now the icon the build
+carries, so the app, its window, the Dock and the disk image all show it.
+
+Nothing else changed. NotProton stays pinned at 1.3.1, as a matched pair with this build.</div>]]></description>
+      <enclosure url="https://github.com/Falhoo/macsteam/releases/download/v0.8.30/macSteam-0.8.30.dmg"
+                 type="application/octet-stream"
+                 sparkle:edSignature="RpdWvpOytzIRD1TgcJhSB4B9IlpyUGaZCaNo09LYJwYWf/eh4FXETf/I3bCKYHarcJfeF+uvaT++xjUdTjKTBQ=="
+                 length="108946258" />
+    </item>
+    <item>
       <title>Version 0.8.29</title>
       <pubDate>Sun, 13 Dec 2026 10:41:03 GMT</pubDate>
       <sparkle:version>0.8.29</sparkle:version>
