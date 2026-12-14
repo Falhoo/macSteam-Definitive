@@ -34,21 +34,24 @@ final class MainViewController: NSHostingController<GlassShell> {
 
     /// Show the Fixes pane for one game. The Steam store page hands a game over this way.
     func openFixes(appID: Int) {
-        model.select(.fixes)
+        pages.gamesModel.show(.fixes)
+        model.select(.apps)
         pages.fixesModel.focus(appID: appID)
     }
 
     /// Show a game's settings on the merged OnlineFix page. The Apps pane's
     /// OnlineFix dialog hands the game over this way.
     func openOnlineFix(appID: Int) {
-        model.select(.myGames)
+        pages.gamesModel.show(.onlineFix)
+        model.select(.apps)
         OnlineFixEmbed.openPatch(appID: appID)
     }
 
     // MARK: - Menu actions (routed via first responder / nil target)
 
     @objc func importZip() {
-        model.select(.importApps)
+        pages.gamesModel.show(.add)
+        model.select(.apps)
         pages.importModel.pickZip()
     }
 }
@@ -71,6 +74,7 @@ final class PageControllers {
     let fixesModel: FixesModel
     let importModel: ImportModel
     let appsModel: AppsModel
+    let gamesModel: GamesModel
     let installModel = InstallModel()
     let repairModel = RepairModel()
     let settingsModel: SettingsModel
@@ -80,6 +84,7 @@ final class PageControllers {
         let appsModel = AppsModel(store: store)
         let settingsModel = SettingsModel(store: store)
         self.appsModel = appsModel
+        self.gamesModel = GamesModel(store: store)
         self.settingsModel = settingsModel
 
         // Pages that show config.yaml re-read it when another page changes it.
@@ -108,11 +113,11 @@ final class PageControllers {
     func content(for page: Page) -> PageContent {
         switch page {
         case .store: .native(AnyView(StorePage(model: storeModel)))
-        case .fixes: .native(AnyView(FixesPage(model: fixesModel)))
         case .importApps: .native(AnyView(ImportPage(model: importModel)))
-        case .apps: .native(AnyView(AppsPage(model: appsModel)))
-        case .myGames: .native(OnlineFixEmbed.view(for: .myGames))
-        case .addGames: .native(OnlineFixEmbed.view(for: .addGames))
+        // The older sidebar entries all land on the one Games page now, Fixes too.
+        case .apps, .myGames, .addGames, .fixes:
+            .native(AnyView(GamesPage(model: gamesModel, apps: appsModel,
+                                      imports: importModel, fixes: fixesModel)))
         case .install: .native(AnyView(InstallPage(model: installModel)))
         case .repairSteam: .native(AnyView(RepairPage(model: repairModel)))
         case .settings: .native(AnyView(SettingsPage(model: settingsModel)))
@@ -148,6 +153,9 @@ final class PageControllers {
 
     /// Bookkeeping the old sidebar did when the selection moved.
     func willShow(_ page: Page, leaving previous: Page?) {
+        if page == .apps || page == .myGames || page == .addGames || page == .fixes {
+            gamesModel.appearing()
+        }
         if let previous, let left = Self.notProtonScreen(previous), previous != page {
             NotProtonEmbed.didLeave(left)
         }

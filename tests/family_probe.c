@@ -1,4 +1,5 @@
 // Family-sharing memory: what the dylib does with a borrowed licence
+#include "config/config.h"
 #include "feats/family.h"
 #include "steam_types.h"
 
@@ -148,6 +149,52 @@ int main(void) {
 
     // App 0 is never anything.
     assert(sx_family_is_shared(0) == 0);
+
+    // The bypass is off until the setting says so, and then only borrowed apps are
+    // its business.
+    assert(sx_family_bypass_enabled() == 0);
+    assert(sx_family_bypass_app(observedApp) == 0);
+
+    sx_config_t *cfg = calloc(1, sizeof(*cfg));
+    cfg->family_bypass = 1;
+    cfg->app_ids = calloc(1, sizeof(int));
+    cfg->app_ids[0] = (int)observedApp;
+    cfg->app_count = 1;
+    sx_config_current = cfg;
+
+    // The owned answer above forgot the app, so borrow it again first.
+    info = borrowed();
+    sx_family_observe(observedApp, &info, 0, myAccount);
+    assert(sx_family_is_shared(observedApp) == 1);
+
+    assert(sx_family_bypass_enabled() == 1);
+    assert(sx_family_bypass_app(observedApp) == 1);   // borrowed, bypassed
+    assert(sx_family_bypass_app(ownApp) == 0);        // not borrowed
+    assert(sx_family_bypass_app(0) == 0);
+
+    // The group's running-apps notification is recognised by its name in the raw
+    // packet, and nothing else is taken for it.
+    {
+        char wire[] = "\x08\xF1\x01\x12\x26" "FamilyGroupsClient.NotifyRunningApps#1";
+        CNetPacket_t packet;
+        memset(&packet, 0, sizeof(packet));
+        packet.pubData = (uint8_t *)wire;
+        packet.cubData = (uint32_t)strlen(wire);
+        assert(sx_family_drop_packet(&packet) == 1);
+
+        strcpy(wire, "\x08\xF1\x01\x12\x0B" "FriendInvite#1");
+        packet.cubData = (uint32_t)strlen(wire);
+        assert(sx_family_drop_packet(&packet) == 0);
+
+        // An empty or absent packet is not a drop, and neither is one when the
+        // setting is off.
+        packet.cubData = 0;
+        assert(sx_family_drop_packet(&packet) == 0);
+        assert(sx_family_drop_packet(NULL) == 0);
+        cfg->family_bypass = 0;
+        packet.cubData = (uint32_t)strlen(wire);
+        assert(sx_family_drop_packet(&packet) == 0);
+    }
 
     printf("family probe: ok\n");
     return 0;

@@ -20,6 +20,11 @@ enum SteamInstaller {
         let fm = FileManager.default
         guard fm.fileExists(atPath: Paths.steamApp.path) else { return .steamMissing }
 
+        // Checked here as well as at install: a Steam update replaces the app bundle
+        // and a fresh Steam install never went through the install at all, while
+        // games that ask for the client API need the link to exist before they start.
+        ensureClientBridge()
+
         let dylibPresent = fm.fileExists(atPath: Paths.steamAppInjectedDylib.path)
         let insertsUs = insertedLibraries().contains(Paths.steamAppInjectedDylib.path)
 
@@ -60,6 +65,40 @@ enum SteamInstaller {
             return true
         } catch {
             AppLog.write("Steam was replaced by an update and the repair failed: \(error.localizedDescription)", category: "install")
+            return false
+        }
+    }
+
+    /// Wine's `lsteamclient` loads the client's own bridge with `dlopen` at
+    /// `<STEAM_COMPAT_CLIENT_INSTALL_PATH>/steamclient.dylib`, and Steam sets that
+    /// variable to the support folder — while the library itself lives inside
+    /// Steam.AppBundle. Without the link the name resolves to nothing, and every
+    /// game that loads `steamclient64.dll` (OnlineFix's `SteamOverlay64.dll` does,
+    /// and so does anything asking for the client API) dies in `steamclient_init`
+    /// on an assertion before its first frame: "unable to load native steamclient
+    /// library". Steam's updates replace the app bundle and leave the link alone,
+    /// so it is only re-made when it is gone.
+    @discardableResult
+    static func ensureClientBridge() -> Bool {
+        let fm = FileManager.default
+        let link = Paths.steamRoot.appendingPathComponent("steamclient.dylib")
+        let target = Paths.steamRoot.appendingPathComponent("Steam.AppBundle/Steam/Contents/MacOS/steamclient.dylib")
+        let linkPath = link.path(percentEncoded: false)
+        let targetPath = target.path(percentEncoded: false)
+        guard fm.fileExists(atPath: targetPath) else { return false }
+        if let destination = try? fm.destinationOfSymbolicLink(atPath: linkPath) {
+            if destination == targetPath { return true }
+            // A link to somewhere else is not ours to move: Steam may have made it.
+            return true
+        }
+        // A real file there is Valve's own; leave it.
+        if fm.fileExists(atPath: linkPath) { return true }
+        do {
+            try fm.createSymbolicLink(atPath: linkPath, withDestinationPath: targetPath)
+            AppLog.write("linked steamclient.dylib beside the client for lsteamclient", category: "install")
+            return true
+        } catch {
+            AppLog.write("could not link steamclient.dylib: \(error.localizedDescription)", category: "install")
             return false
         }
     }
@@ -206,6 +245,7 @@ enum SteamInstaller {
         guard fm.fileExists(atPath: sourceDylib.path) else {
             throw StepFailure(step: "Locate payload", detail: "Bundled macsteam.dylib is missing.")
         }
+        ensureClientBridge()
         // App Management permission follows the app's signature, so a freshly built
         // macSteam loses it and cannot write the bundle at all. Root is not subject to
         // that check, so the same copies, plist writes and signatures run through an

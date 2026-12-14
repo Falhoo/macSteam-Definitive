@@ -16,6 +16,17 @@ static void check(const char *cmd, int want, const char *what) {
     }
 }
 
+static void check_quote(const char *in, const char *want, const char *what) {
+    char out[1024];
+    sx_launch_options_quote_assignments(out, in);
+    if (strcmp(out, want) != 0) {
+        printf("FAIL %s\n  expected: %s\n  got:      %s\n", what, want, out);
+        failures++;
+    } else {
+        printf("  ok    %s\n        %s\n", what, out);
+    }
+}
+
 int main(void) {
     const char *game = "'/x/compatibilitytools.d/notproton-26.3/.'/run waitforexitandrun '/g/a.exe'";
     char line[512];
@@ -27,6 +38,20 @@ int main(void) {
     check(line, 1, "one assignment");
     check("DXVK_HUD=0", 1, "assignment only");
     check("  A=1", 1, "leading spaces");
+
+    printf("== a semicolon list is quoted so the shell keeps it one word ==\n");
+    check_quote("WINEDLLOVERRIDES=onlinefix64.dll=n;steam_api64.dll=n;steamoverlay64.dll=n '/x/run' waitforexitandrun '/g/a.exe'",
+                "WINEDLLOVERRIDES=\"onlinefix64.dll=n;steam_api64.dll=n;steamoverlay64.dll=n\" '/x/run' waitforexitandrun '/g/a.exe'",
+                "the OnlineFix line");
+    check_quote("WINEDLLOVERRIDES='a=n;b=n' %command%", "WINEDLLOVERRIDES='a=n;b=n' %command%",
+                "already quoted, left alone");
+    check_quote("WINEDLLOVERRIDES=\"a=n;b=n\" %command%", "WINEDLLOVERRIDES=\"a=n;b=n\" %command%",
+                "double quoted, left alone");
+    check_quote("WINEMSYNC=1 %command%", "WINEMSYNC=1 %command%", "no list, no quotes");
+    check_quote("PROTON_LOG=1 WINEDLLOVERRIDES=a=n;b=n %command%",
+                "PROTON_LOG=1 WINEDLLOVERRIDES=\"a=n;b=n\" %command%", "after another assignment");
+    check_quote("/x/run waitforexitandrun /g/a.exe", "/x/run waitforexitandrun /g/a.exe",
+                "a plain command is untouched");
 
     printf("== anything else is left exactly as it was ==\n");
     check(game, 0, "a plain tool command");

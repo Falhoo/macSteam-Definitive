@@ -158,14 +158,16 @@ $(OUT_DIR)/tests/license_probe: tests/license_probe.c src/feats/license.c src/fe
 	@mkdir -p $(dir $@)
 	$(CC) -std=c17 -Wall -Wextra -Isrc -o $@ tests/license_probe.c src/feats/license.c
 
+# The bypass reads the setting out of the live config, so the probe links it too.
+FAMILY_CFG := src/config/config.c
 FAMILY_PROBE := $(OUT_DIR)/tests/family_probe
 
 test-family: $(FAMILY_PROBE)
 	@$(FAMILY_PROBE)
 
-$(FAMILY_PROBE): tests/family_probe.c src/feats/family.c src/feats/family.h src/util/file.c src/util/log.c src/steam_types.h
+$(FAMILY_PROBE): tests/family_probe.c src/feats/family.c src/feats/family.h src/util/file.c src/util/log.c src/steam_types.h src/config/config.h
 	@mkdir -p $(dir $@)
-	$(CC) -std=c17 -Wall -Wextra -Isrc -o $@ tests/family_probe.c src/feats/family.c src/util/file.c src/util/log.c
+	$(CC) -std=c17 -Wall -Wextra -Isrc -o $@ tests/family_probe.c src/feats/family.c src/util/file.c src/util/log.c $(FAMILY_CFG)
 
 LAUNCH_OPTIONS_PROBE := $(OUT_DIR)/tests/launch_options_probe
 

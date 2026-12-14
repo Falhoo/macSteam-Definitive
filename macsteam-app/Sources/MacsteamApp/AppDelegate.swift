@@ -37,6 +37,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Steam keeps its own generated copy of NotProton's runner. An older tool
         // splits a game path with spaces, so repair it on every start.
         _ = CompatibilityRunner.ensure()
+        // Wine's lsteamclient looks for the client's bridge beside the support
+        // folder; a Steam update or a fresh Steam install leaves it missing, and a
+        // game that loads the client API then dies before its first frame.
+        _ = SteamInstaller.ensureClientBridge()
 
         // A game that went back to a native launch keeps NotProton's Windows-only
         // launch options, and Steam's macOS client cannot run them: the game stops

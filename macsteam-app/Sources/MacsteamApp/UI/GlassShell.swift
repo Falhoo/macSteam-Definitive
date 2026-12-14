@@ -21,8 +21,8 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .store: "Store"
         case .fixes: "Fixes"
-        case .importApps: "Import Apps"
-        case .apps: "Apps"
+        case .importApps: "Import a file"
+        case .apps: "Games"
         case .myGames: "My Games"
         case .addGames: "Add Games"
         case .install: "Install"
@@ -95,8 +95,11 @@ enum SidebarSection: String, CaseIterable, Identifiable {
 
     var pages: [Page] {
         switch self {
-        case .library: [.store, .fixes, .importApps, .apps]
-        case .onlineFix: [.myGames, .addGames]
+        // The games are one page now (GamesPage): the list, OnlineFix's halves and
+        // importing a file all live behind its switch, and the Fixes catalog is
+        // opened per game from the Store.
+        case .library: [.store, .apps]
+        case .onlineFix: []
         case .macSteam: [.install, .repairSteam, .settings, .cloudSaves]
         case .notProton: [.status, .prefixes, .prefixBackups]
         case .macGameFix: [.gameFixes, .improvements, .recomp, .gameFeel]

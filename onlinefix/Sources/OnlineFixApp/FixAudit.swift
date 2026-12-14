@@ -893,22 +893,22 @@ enum FixAudit {
             }
         }
 
-        // OF115: the override reaches Wine through the launch options, not the
-        // prefix. NotProton exports its own `WINEDLLOVERRIDES` into the game's
+        // OF115: the override reaches Wine through NotProton's own plugin rows, not
+        // the prefix. NotProton exports its own `WINEDLLOVERRIDES` into the game's
         // environment, and Wine ignores the prefix registry whenever that variable
         // is set — so a prefix-only setup starts the game with none of the fix's
         // DLLs loaded, which reads as a working install and a broken online mode.
         if WineOverride.prefix(appID: appID) != nil, !report.plan.wineDLLs.isEmpty {
-            let assignments = report.plan.wineDLLs.map(WineOverride.environment)
-            if !LaunchOptionsStore.has(appID: appID, assignments: assignments) {
+            let names = PluginOverrides.names(from: report.plan.wineDLLs.map(WineOverride.environment))
+            if !PluginOverrides.has(appID: appID, names: names) {
                 report.findings.append(FixFinding(
                     code: "OF115", level: .warning,
                     title: "Wine is not told to load the fix's own DLLs",
                     detail: "NotProton passes its own WINEDLLOVERRIDES to the game, and Wine "
                         + "then ignores the prefix, so \(report.plan.wineDLLs.count) DLL(s) "
                         + "the fix brought are never loaded.",
-                    remedy: "Install the fix: the names are written into the app's launch "
-                        + "options, which is the copy Wine is given."))
+                    remedy: "Install the fix: the names are written into a NotProton plugin "
+                        + "row for the game, which is the copy Wine is given."))
             }
         }
 

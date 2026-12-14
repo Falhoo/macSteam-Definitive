@@ -329,7 +329,7 @@ public enum OnlineFixCommand {
                                           progress: { print($0) })
         print(result.message)
         if result.outcome == .failed, result.issue.repairable, repair {
-            let applied = LaunchTestRepair.apply(result, appID: appID, name: display,
+            let applied = await LaunchTestRepair.apply(result, appID: appID, name: display,
                                                 progress: { print($0) })
             print(applied.notes.joined(separator: " "))
             if applied.changed {

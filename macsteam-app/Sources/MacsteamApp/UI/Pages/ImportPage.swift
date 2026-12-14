@@ -270,6 +270,18 @@ final class ImportModel: ObservableObject {
                     }
                     self.onConfigChanged()
 
+                    // Same as the Store's own add: the achievement list is written
+                    // into Steam's library cache now, so the game's page has its
+                    // achievements the first time it is opened rather than the second.
+                    let added = plans.flatMap { plan in
+                        [plan.mainAppID].compactMap { $0 } + plan.dlcAppIDs
+                    }
+                    await withTaskGroup(of: Void.self) { group in
+                        for id in added {
+                            group.addTask { _ = await AchievCache.syncNowOffMain(appID: id) }
+                        }
+                    }
+
                     let games = plans.count
                     self.batchGeneration += 1
                     for item in self.items { ZipImporter.cleanup(item.extractDir) }

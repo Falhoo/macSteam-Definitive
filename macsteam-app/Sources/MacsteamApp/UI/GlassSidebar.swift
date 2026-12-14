@@ -12,7 +12,9 @@ struct Sidebar: View {
     @State private var hovered: Page?
 
     private var sections: [SidebarSection] {
-        SidebarSection.allCases.filter { installed || $0 == .macSteam }
+        SidebarSection.allCases
+            .filter { !$0.pages.isEmpty }
+            .filter { installed || $0 == .macSteam }
     }
 
     private var allPages: [Page] { sections.flatMap(\.pages) }

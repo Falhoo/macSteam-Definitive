@@ -129,6 +129,8 @@ struct CloudSavesPage: View {
                 subtitle: "CloudRedirect makes Steam Cloud work for games macSteam unlocks: the client sees normal cloud saves, and the bytes live in the account or folder you choose. macSteam installs its runtime into Steam and keeps its own older save snapshots switched off."
             )
 
+            CloudRedirectCard(model: model)
+
             GlassSection(title: "Runtime") {
                 GlassRow(
                     title: "CloudRedirect runtime",
@@ -216,5 +218,81 @@ struct AnyPrimitiveButtonStyle: PrimitiveButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         make(configuration)
+    }
+}
+
+/// CloudRedirect itself, as the page's front door.
+///
+/// The sections below are settings; this is the thing they are settings for. It is
+/// liquid glass over a pair of soft colour blobs so the card has something to bend,
+/// and it says in one line what state the runtime is in and which cloud it is
+/// pointed at — the two questions a player opens this page to answer.
+private struct CloudRedirectCard: View {
+    @ObservedObject var model: CloudSavesModel
+
+    private var summary: String {
+        let cloud = model.provider == .folder
+            ? "saving into a folder on this Mac"
+            : "saving into \(model.provider.title)"
+        return model.isInstalled
+            ? "Installed in Steam and \(cloud)."
+            : "Not installed in Steam yet. Install it, then open Cloud Redirect to pick a cloud."
+    }
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            // Two blobs, blurred: the glass has something to refract or it reads as
+            // a plain grey box.
+            GeometryReader { size in
+                Circle()
+                    .fill(Color.cyan.opacity(0.55))
+                    .frame(width: size.size.width * 0.55)
+                    .offset(x: size.size.width * 0.05, y: -size.size.height * 0.55)
+                    .blur(radius: 60)
+                Circle()
+                    .fill(Color.blue.opacity(0.45))
+                    .frame(width: size.size.width * 0.45)
+                    .offset(x: size.size.width * 0.55, y: size.size.height * 0.35)
+                    .blur(radius: 70)
+            }
+            .clipShape(.rect(cornerRadius: 30))
+            .allowsHitTesting(false)
+
+            HStack(alignment: .center, spacing: 18) {
+                ZStack {
+                    Circle()
+                        .fill(.white.opacity(0.18))
+                    Image(systemName: "arrow.triangle.2.circlepath.icloud")
+                        .font(.system(size: 26, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+                .frame(width: 56, height: 56)
+
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 8) {
+                        Text("CloudRedirect")
+                            .font(.title2.weight(.semibold))
+                        StatusDot(kind: model.isInstalled ? .ok : .inactive)
+                    }
+                    Text(summary)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineSpacing(1.5)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 16)
+
+                Button(model.provider.needsSetup ? "Set Up \(model.provider.title)…" : "Open Cloud Redirect…") {
+                    model.openCloudRedirect()
+                }
+                .buttonStyle(.glassProminent)
+                .contentTransition(.interpolate)
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassEffect(.regular, in: .rect(cornerRadius: 30))
+        }
+        .frame(minHeight: 132)
     }
 }

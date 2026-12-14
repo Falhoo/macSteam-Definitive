@@ -12,6 +12,7 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var provider = LuaProvider.current
     @Published private(set) var hideWhatsNew = false
     @Published private(set) var hideCloudErrors = false
+    @Published private(set) var familyBypass = false
     @Published private(set) var autoCheckForUpdates = false
     @Published private(set) var autoDownloadUpdates = false
     @Published private(set) var canCheckForUpdates = false
@@ -19,6 +20,10 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var accountText = "Not signed in"
     @Published private(set) var isSignedIn = false
     @Published private(set) var isAuthBusy = false
+    /// What this build carries and what the newest release does, for the two
+    /// components macSteam ships (Components.swift).
+    @Published private(set) var notProtonComponent = Components.State.unknown
+    @Published private(set) var macGameFixComponent = Components.State.unknown
 
     private var subscriptions: Set<AnyCancellable> = []
 
@@ -44,9 +49,29 @@ final class SettingsModel: ObservableObject {
         provider = LuaProvider.current
         hideWhatsNew = store.config.hideWhatsNew
         hideCloudErrors = store.config.hideCloudErrors
+        familyBypass = store.config.familyBypass
         autoCheckForUpdates = UpdaterManager.shared.automaticallyChecksForUpdates
         autoDownloadUpdates = UpdaterManager.shared.automaticallyDownloadsUpdates
         refreshLuaToolsAuth()
+    }
+
+    /// NotProton and MacGameFix are pinned to this build: a newer one is a newer
+    /// macSteam, so the answer is also what the update button offers.
+    func refreshComponents() async {
+        let release = await Components.newestRelease()
+        notProtonComponent = Components.notProton(release: release)
+        macGameFixComponent = Components.macGameFix(release: release)
+    }
+
+    func componentDetail(_ state: Components.State, name: String) -> String {
+        switch state {
+        case .unknown:
+            "This build does not record which \(name) it carries."
+        case .current(let version):
+            "\(name) \(version), the one this build pins."
+        case .newer(let carried, let release, let app):
+            "\(name) \(release) ships with macSteam \(app). This build carries \(carried)."
+        }
     }
 
     // MARK: Lua source
@@ -95,6 +120,11 @@ final class SettingsModel: ObservableObject {
     func setHideCloudErrors(_ on: Bool) {
         persisting { try store.setHideCloudErrors(on) }
         hideCloudErrors = store.config.hideCloudErrors
+    }
+
+    func setFamilyBypass(_ on: Bool) {
+        persisting { try store.setFamilyBypass(on) }
+        familyBypass = store.config.familyBypass
     }
 
     func setAutoCheckForUpdates(_ on: Bool) {
@@ -217,6 +247,34 @@ struct SettingsPage: View {
                                                                     set: { model.setHideCloudErrors($0) }))
                         .labelsHidden()
                 }
+                RowDivider()
+                GlassRow(
+                    title: "Treat family-shared games as owned",
+                    subtitle: "Play a game another member of your Steam Family owns without either "
+                        + "of you being kicked off, and without the two-minute family-shared timer. "
+                        + "It shows up in your library as your own copy. Restart Steam to apply."
+                ) {
+                    Toggle("Treat family-shared games as owned",
+                           isOn: Binding(get: { model.familyBypass },
+                                         set: { model.setFamilyBypass($0) }))
+                        .labelsHidden()
+                }
+            }
+
+            GlassSection(title: "What macSteam ships") {
+                GlassRow(title: "NotProton", subtitle: model.componentDetail(model.notProtonComponent, name: "NotProton")) {
+                    if model.notProtonComponent.isNewer {
+                        Button("Update macSteam") { model.checkForUpdates() }
+                            .buttonStyle(.glass)
+                    }
+                }
+                RowDivider()
+                GlassRow(title: "MacGameFix", subtitle: model.componentDetail(model.macGameFixComponent, name: "MacGameFix")) {
+                    if model.macGameFixComponent.isNewer {
+                        Button("Update macSteam") { model.checkForUpdates() }
+                            .buttonStyle(.glass)
+                    }
+                }
             }
 
             GlassSection(title: "Updates") {
@@ -245,5 +303,6 @@ struct SettingsPage: View {
         }
         .toggleStyle(.switch)
         .onAppear { model.reload() }
+        .task { await model.refreshComponents() }
     }
 }

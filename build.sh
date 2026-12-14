@@ -262,6 +262,9 @@ else
 fi
 
 NP_APP_VERSION="$(sed -n 's/^#define NOTPROTON_VERSION "\(.*\)"/\1/p' "$NP_DIR/dylib/version.h")"
+# The component versions this build carries, for the update check (Components.swift):
+# a newer pair is offered as the macSteam update it comes with.
+MGF_VERSION="$(sed -n 's/^VERSION="\(.*\)"/\1/p' "$ROOT/macgamefix/app/build-app.sh" | head -1)"
 # Automatic updates (Sparkle). The app checks this repo's appcast.xml, and only
 # installs an update signed with the private key whose public half is below
 # (the app is ad-hoc signed, so this key is what proves an update is ours).
@@ -293,6 +296,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleVersion</key>            <string>$MS_VERSION</string>
     $SPARKLE_PLIST
     <key>NotProtonVersion</key>           <string>$NP_APP_VERSION</string>
+    <key>MacGameFixVersion</key>          <string>${MGF_VERSION:-unknown}</string>
     <key>LSMinimumSystemVersion</key>     <string>26.0</string>
     <key>LSApplicationCategoryType</key>  <string>public.app-category.utilities</string>
     <key>NSHumanReadableCopyright</key>   <string>macSteam/CloudRedirect © 2026 Selectively11/ElfariaKensington. NotProton © NotProtonNot. Achievements, merging and others by Falhoo.</string>

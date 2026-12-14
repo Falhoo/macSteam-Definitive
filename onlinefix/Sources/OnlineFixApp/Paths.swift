@@ -27,6 +27,11 @@ enum Paths {
         steamSupport.appendingPathComponent("steamapps", isDirectory: true)
     }
 
+    /// NotProton's plugin folder: its runner reads these rows before Wine starts.
+    static var notProtonPlugins: URL {
+        home.appendingPathComponent("Library/Application Support/notproton/plugins", isDirectory: true)
+    }
+
     static var compatData: URL {
         steamApps.appendingPathComponent("compatdata", isDirectory: true)
     }

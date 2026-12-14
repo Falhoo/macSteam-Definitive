@@ -2,6 +2,7 @@
 #include "hooks.h"
 #include "../config/config.h"
 #include "../core/reconcile.h"
+#include "../feats/family.h"
 #include "../feats/license.h"
 #include "../constants.h"
 #include "../steam_types.h"
@@ -33,6 +34,12 @@ static uint64_t hook_InitFromPacket(void *self, void *packet) {
 
     if (!packet)
         return result;
+
+    // The family bypass picks this packet as the place to drop the group's
+    // running-apps notification: it is a notification, so nothing waits for a
+    // reply, and the client skips a message it could not parse.
+    if (sx_family_drop_packet((const CNetPacket_t *)packet))
+        return 0;
 
     sx_license_inject_from_packet((CProtoBufMsg_t *)self);
     return result;

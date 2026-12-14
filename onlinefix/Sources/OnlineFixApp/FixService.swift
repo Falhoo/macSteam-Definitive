@@ -682,6 +682,7 @@ enum FixService {
         let assignments = recipe.map { launchAssignments(recipe: $0, folder: folder) } ?? []
         let removed = try FixPack.undo(in: folder)
         clearLaunchOverrides(appID: appID, assignments: assignments)
+        PluginOverrides.clear(appID: appID)
         return removed
     }
 
@@ -704,7 +705,8 @@ enum FixService {
               let recipe = FixPack.read(in: folder) else { return [] }
         let assignments = launchAssignments(recipe: recipe, folder: folder)
         guard !assignments.isEmpty else { return [] }
-        return LaunchOptionsStore.has(appID: appID, assignments: assignments) ? [] : assignments
+        let names = PluginOverrides.names(from: assignments)
+        return PluginOverrides.has(appID: appID, names: names) ? [] : assignments
     }
 
     /// Writes the fix's DLL names into the launch options and says whether they
@@ -733,16 +735,12 @@ enum FixService {
               let recipe = FixPack.read(in: folder) else { return true }
         let assignments = launchAssignments(recipe: recipe, folder: folder)
         guard !assignments.isEmpty else { return true }
-        if !steamIsRunning {
-            return LaunchOptionsStore.apply(appID: appID, assignments: assignments)
-        }
-        if let ensure = OnlineFixLaunchBridge.ensurer, await ensure(appID, assignments) {
-            return true
-        }
-        // No host app, or its UI would not take the change: do it the slow way.
-        return await withSteamClosed {
-            LaunchOptionsStore.apply(appID: appID, assignments: assignments)
-        }
+        let names = PluginOverrides.names(from: assignments)
+        // A plugin row is read by NotProton's runner as the game starts, so the write
+        // lands on the launch that follows without Steam being touched at all.
+        let written = PluginOverrides.apply(appID: appID, names: names)
+        _ = LaunchOptionsStore.clear(appID: appID, assignments: assignments)
+        return written
     }
 
     /// Runs `work` with Steam shut down, then starts it again. A game already running

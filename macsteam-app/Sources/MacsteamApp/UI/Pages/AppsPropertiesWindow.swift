@@ -83,7 +83,7 @@ struct AppsLuaFix: Identifiable {
 
 @MainActor
 final class AppsPropertiesModel: ObservableObject {
-    enum Tab: Hashable { case luaTools, onlineFix }
+    enum Tab: Hashable { case luaTools, onlineFix, compatibility }
 
     let appID: Int
     let gameName: String
@@ -115,11 +115,37 @@ final class AppsPropertiesModel: ObservableObject {
     @Published private(set) var manifestInstalled = false
     @Published private(set) var luaBusy = false
 
+    // Compatibility tab: NotProton's per-game option rows.
+    @Published private(set) var compatibilityRows: [NotProtonCompatibility.Row] = []
+    @Published private(set) var compatibilityMessage = ""
+
     init(appID: Int, gameName: String) {
         self.appID = appID
         self.gameName = gameName
         refreshOnlineFix()
         refreshLuaFixes()
+        refreshCompatibility()
+    }
+
+    // MARK: Compatibility
+
+    func refreshCompatibility() {
+        compatibilityRows = NotProtonCompatibility.rows(for: appID)
+        compatibilityMessage = compatibilityRows.isEmpty
+            ? "No NotProton options apply to this game yet."
+            : ""
+    }
+
+    func compatibilityValue(_ row: NotProtonCompatibility.Row) -> String {
+        NotProtonCompatibility.value(of: row, appID: appID)
+    }
+
+    func setCompatibility(_ row: NotProtonCompatibility.Row, to value: String?) {
+        guard NotProtonCompatibility.set(value, for: row, appID: appID) else {
+            compatibilityMessage = "Steam has no settings for this game yet: launch it once."
+            return
+        }
+        compatibilityMessage = ""
     }
 
     // MARK: OnlineFix
@@ -337,6 +363,7 @@ struct AppsPropertiesView: View {
             Picker("Section", selection: $model.tab) {
                 Text("LuaTools Fixes").tag(AppsPropertiesModel.Tab.luaTools)
                 Text("OnlineFix").tag(AppsPropertiesModel.Tab.onlineFix)
+                Text("Compatibility").tag(AppsPropertiesModel.Tab.compatibility)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -346,6 +373,7 @@ struct AppsPropertiesView: View {
                 switch model.tab {
                 case .luaTools: luaTab
                 case .onlineFix: onlineTab
+                case .compatibility: compatibilityTab
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -353,6 +381,67 @@ struct AppsPropertiesView: View {
         .padding(18)
         .frame(minWidth: 560, minHeight: 440)
         .animation(.snappy, value: model.tab)
+    }
+
+    // MARK: Compatibility tab
+
+    private var compatibilityTab: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("NotProton options for \(model.gameName)")
+                    .font(.system(size: 15, weight: .semibold))
+                Spacer()
+                Button("Refresh", systemImage: "arrow.clockwise") { model.refreshCompatibility() }
+                    .buttonStyle(.glass)
+            }
+            if !model.compatibilityMessage.isEmpty {
+                Text(model.compatibilityMessage)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(NotProtonCompatibility.grouped(model.compatibilityRows), id: \.group) { group in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(group.group)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            GlassCard(cornerRadius: 18) {
+                                ForEach(Array(group.rows.enumerated()), id: \.element.id) { index, row in
+                                    if index > 0 { RowDivider() }
+                                    compatibilityRow(row)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func compatibilityRow(_ row: NotProtonCompatibility.Row) -> some View {
+        let value = model.compatibilityValue(row)
+        GlassRow(title: row.label, subtitle: row.detail) {
+            switch row.kind {
+            case .toggle:
+                Toggle(row.label, isOn: Binding(
+                    get: { value == "1" || value.lowercased() == "true" },
+                    set: { model.setCompatibility(row, to: $0 ? "1" : "0") }))
+                    .labelsHidden()
+            case .choice(let choices):
+                Picker(row.label, selection: Binding(
+                    get: { value },
+                    set: { model.setCompatibility(row, to: $0) })) {
+                    ForEach(choices, id: \.value) { choice in
+                        Text(choice.label).tag(choice.value)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
+            }
+        }
     }
 
     // MARK: LuaTools tab

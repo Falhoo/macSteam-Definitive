@@ -56,16 +56,27 @@ static int parse_shell_hook(const char *cmd, void *argv, int max, const char **r
         return parse_shell_original(cmd, argv, max, rest);
 
     size_t cap = 4 * strlen(cmd) + 16;
-    char  *wrapped = malloc(cap);
-    if (!wrapped) return parse_shell_original(cmd, argv, max, rest);
+    char  *prepared = malloc(cap);
+    if (!prepared) return parse_shell_original(cmd, argv, max, rest);
+    sx_launch_options_quote_assignments(prepared, cmd);
+
+    // append_quoted turns one ' into four characters, so the room has to allow for
+    // that: the tool path itself arrives quoted.
+    size_t cap2 = 4 * strlen(prepared) + 32;
+    char  *wrapped = malloc(cap2);
+    if (!wrapped) {
+        free(prepared);
+        return parse_shell_original(cmd, argv, max, rest);
+    }
 
     memcpy(wrapped, "/bin/sh -c ", 11);
-    size_t n = 11 + append_quoted(wrapped + 11, cmd);
+    size_t n = 11 + append_quoted(wrapped + 11, prepared);
     wrapped[n] = 0;
 
-    SX_LOG("[launch] options handed to /bin/sh -c: %s", cmd);
+    SX_LOG("[launch] options handed to /bin/sh -c: %s", prepared);
     int rc = parse_shell_original(wrapped, argv, max, rest);
     free(wrapped);
+    free(prepared);
     return rc;
 }
 

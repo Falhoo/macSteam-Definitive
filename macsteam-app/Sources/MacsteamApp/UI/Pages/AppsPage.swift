@@ -381,7 +381,7 @@ struct AppsPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 PageHeader(
-                    title: "Apps",
+                    title: "Unlocked",
                     subtitle: "The games macSteam unlocks. Double-click a game for its properties; select games and press Delete to remove them."
                 )
                 LazyVStack(spacing: 10) {

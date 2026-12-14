@@ -343,3 +343,58 @@ void sx_family_observe(uint32_t appId, const AppOwnershipInfo_t *info,
     // happen before it knows which account it is, so only a yes counts.
     if (result) family_forget(appId);
 }
+
+// MARK: - Family bypass
+
+// Steam Families gives one running copy per game to the group. A member who
+// borrows a game and starts it is playing *that* copy, so Steam counts the group's
+// copy as taken and tells everybody else in the group to stop; on top of that the
+// client applies the borrowed-licence timer and closes the game after two minutes
+// when the owner starts theirs.
+//
+// The bypass hands Steam an ownership answer that says the account owns the app
+// outright (own licence, no borrowed flags) and keeps it out of the family
+// bookkeeping, so the client never runs the shared-copy path. The cost is that the
+// game is treated as the account's own in the library, which is exactly what the
+// setting says.
+//
+// The one thing an ownership answer cannot change is the client's own group
+// notifications: those come over the wire, which is what sx_family_drop_packet
+// below is for.
+#include "../config/config.h"
+
+int sx_family_bypass_enabled(void) {
+    sx_config_t *cfg = sx_config_current;
+    return cfg && cfg->family_bypass;
+}
+
+int sx_family_bypass_app(uint32_t appId) {
+    return appId != 0 && sx_family_bypass_enabled() && sx_family_is_shared(appId);
+}
+
+// The group's running-apps notification, as it arrives. The message is a protobuf
+// and its type is only resolved after the parse, so the job name is looked for in
+// the raw packet instead of decoding it: it is specific enough to match nothing
+// else, and a false positive would only mean one dropped notification.
+#define FAMILY_PACKET_SCAN_MAX 4096
+
+static int family_packet_holds(const uint8_t *p, size_t len, const char *needle) {
+    size_t n = strlen(needle);
+    if (!p || len < n) return 0;
+    for (size_t i = 0; i + n <= len; i++) {
+        if (p[i] == (uint8_t)needle[0] && memcmp(p + i, needle, n) == 0) return 1;
+    }
+    return 0;
+}
+
+int sx_family_drop_packet(const CNetPacket_t *packet) {
+    if (!packet || !packet->pubData || packet->cubData == 0) return 0;
+    if (!sx_family_bypass_enabled()) return 0;
+
+    size_t len = packet->cubData;
+    if (len > FAMILY_PACKET_SCAN_MAX) len = FAMILY_PACKET_SCAN_MAX;
+    if (!family_packet_holds(packet->pubData, len, "NotifyRunningApps")) return 0;
+
+    SX_LOG_ONCE_KEY(0xF1, "family bypass: dropped a group running-apps notification");
+    return 1;
+}

@@ -40,6 +40,25 @@ from email.utils import formatdate
 
 appcast, version, url, signature, length, notes_file = sys.argv[1:7]
 notes = open(notes_file, encoding="utf-8").read().strip() if notes_file else ""
+# First line, read by the app (Components.swift): which pinned pair this release
+# carries. An installed copy compares it with its own and offers the update for the
+# component, not only for macSteam.
+import os
+pair = ""
+try:
+    np = open(os.path.join(os.path.dirname(appcast), "notproton/payload-version"),
+              encoding="utf-8").read().strip()
+    mgf = ""
+    for line in open(os.path.join(os.path.dirname(appcast), "macgamefix/app/build-app.sh"),
+                     encoding="utf-8"):
+        if line.startswith("VERSION="):
+            mgf = line.split("=", 1)[1].strip().strip('"').strip("'")
+            break
+    if np and mgf:
+        pair = f"components: NotProton {np}, MacGameFix {mgf}\n"
+except OSError:
+    pair = ""
+notes = (pair + notes) if pair else notes
 notes = notes or f"macSteam {version}"
 body = f'<div style="white-space: pre-wrap">{html.escape(notes)}</div>'
 
