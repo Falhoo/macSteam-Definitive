@@ -175,9 +175,10 @@ case "$ACTION" in
       # whatever the stale copy happened to be.
       [ -f "$REAL" ] || { echo "nothing to restore"; exit 0; }
       if [ -f "$CARRIER" ] && ! is_ours "$CARRIER"; then
-        echo "error: $CARRIER is the game's own, not ours -- nothing was changed." >&2
-        echo "       $REAL is a leftover copy; remove it by hand if you want it gone." >&2
-        exit 1
+        # The game's own file is back in place, so the copy kept beside it is
+        # only a leftover: clearing it lets the fix go in again.
+        rm -f "$REAL"
+        echo "  cleared a leftover copy of the game's own file"
       fi
       rm -f "$CARRIER"
       mv "$REAL" "$CARRIER"
