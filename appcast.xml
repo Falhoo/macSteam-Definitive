@@ -5,6 +5,27 @@
     <description>Combined macSteam + NotProton releases. Add each one with scripts/appcast-add.sh.</description>
     <language>en</language>
     <item>
+      <title>Version 0.8.37</title>
+      <pubDate>Mon, 14 Dec 2026 20:56:06 GMT</pubDate>
+      <sparkle:version>0.8.37</sparkle:version>
+      <sparkle:shortVersionString>0.8.37</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<div style="white-space: pre-wrap">components: NotProton 1.3.1, MacGameFix 2.0.3
+Before this one, an OnlineFix game&#x27;s DLL preferences were written into its Steam launch options as `WINEDLLOVERRIDES=a;b;c`. Steam splits an option at every `;`, so Wine only ever saw the first name and took its own `steam_api64.dll` — the game then died in `steamclient_init` before its first frame. The list is a NotProton plugin row now (`overrides`), which the runner exports itself and which needs no Steam restart.
+
+- Wine&#x27;s `lsteamclient` could not find `steamclient.dylib` at all: the path it asks for is made by the installer now.
+- Steam Families: a new setting plays a borrowed copy as if you owned it, so neither of you is kicked off and the two-minute shared-copy timer does not run.
+- The games pages are one page (Library, OnlineFix, Add, Fixes). Importing a file moved into Add, and the library is what &quot;Games&quot; shows.
+- Cloud Saves opens on a CloudRedirect card that says what state the runtime is in.
+- A game&#x27;s properties have a Compatibility tab: NotProton&#x27;s own option rows for that game, switches and menus, written where NotProton reads them.
+- Settings says which NotProton and MacGameFix this build pins, and offers the update when a newer pair is out; both are tied to macSteam&#x27;s own version.
+- Achievements are written for imported games too, not only for ones added from the Store.</div>]]></description>
+      <enclosure url="https://github.com/Falhoo/macsteam/releases/download/v0.8.37/macSteam-0.8.37.dmg"
+                 type="application/octet-stream"
+                 sparkle:edSignature="Nb55MlgXILq7NpiIqNiEoSPb2ObbL2lXnZbG+h8CjFtcx1FPbWTRQ7XMm41aVbetujQXN1tse5GgcgNiFAGmCg=="
+                 length="109071889" />
+    </item>
+    <item>
       <title>Version 0.8.36</title>
       <pubDate>Mon, 14 Dec 2026 13:11:42 GMT</pubDate>
       <sparkle:version>0.8.36</sparkle:version>
