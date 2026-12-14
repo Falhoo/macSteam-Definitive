@@ -45,7 +45,7 @@ enum SteamRestarter {
         defer { end() }
 
         // Let the store page's reply reach it before the page goes away.
-        try? await Task.sleep(for: .milliseconds(600))
+        try? await Task.sleep(for: .milliseconds(250))
 
         guard let appID, appID > 0 else {
             _ = await launchAndShow(appID: nil, name: "", quitting: false)
@@ -56,7 +56,7 @@ enum SteamRestarter {
         // Valve about it and writes its own achievement files, which the page
         // needs when it comes back after the restart.
         _ = await show(appID: appID, name: name, phase: "before")
-        try? await Task.sleep(for: .seconds(2))
+        try? await Task.sleep(for: .milliseconds(400))
 
         // Then the cache entry, with those files now on disk: this prefers the
         // client's own schema, and the community's only where it has none.
@@ -73,7 +73,7 @@ enum SteamRestarter {
         defer { end() }
 
         // Let the store page's reply reach it before the page goes away.
-        try? await Task.sleep(for: .milliseconds(600))
+        try? await Task.sleep(for: .milliseconds(250))
         _ = Subprocess.run("/usr/bin/open", ["steam://exit"])
         let exited = await waitForExit(seconds: 20)
         note("plain restart: Steam quit \(exited ? "by itself" : "by force")")
@@ -92,7 +92,7 @@ enum SteamRestarter {
         defer { end() }
 
         // Let the store page's reply reach it before the page goes away.
-        try? await Task.sleep(for: .milliseconds(600))
+        try? await Task.sleep(for: .milliseconds(250))
         _ = Subprocess.run("/usr/bin/open", ["steam://exit"])
         let exited = await waitForExit(seconds: 20)
         note("fix: Steam quit \(exited ? "by itself" : "by force")")
@@ -160,20 +160,23 @@ enum SteamRestarter {
     /// Two things made this miss: the request used to be a `steam://` URL handed to
     /// LaunchServices after a fixed wait, and the window it should open into is
     /// drawn a moment after the process appears — asked for any earlier, the page
-    /// is dropped. So the client itself is asked, once its own window is on screen,
-    /// and asked again a couple of seconds later: landing twice on the same page
-    /// costs nothing, and one landing is all that is wanted.
+    /// is dropped. So the client itself is asked, once its own window is on screen.
+    /// The ask is only repeated while the window's text has not moved: a second
+    /// landing on the same page costs nothing, and the whole thing is over in a
+    /// second instead of the four the fixed waits used to take.
     private static func show(appID: Int, name: String, phase: String) async -> Bool {
         let deadline = Date().addingTimeInterval(90)
+        var before = ""
         var ready = false
         while Date() < deadline {
             let text = await SteamUICompat.windowText()
             // The library's own furniture: the window is drawn and the UI mounted.
             if text.contains("LIBRARY") || text.contains("Home | Games and Software") {
+                before = text
                 ready = true
                 break
             }
-            try? await Task.sleep(for: .seconds(1))
+            try? await Task.sleep(for: .milliseconds(250))
         }
         guard ready else {
             note("app \(appID): the client's window never came up; the game is in the library")
@@ -181,7 +184,10 @@ enum SteamRestarter {
         }
         for attempt in 0..<3 {
             _ = await SteamUICompat.openAppPage(appID: appID)
-            if attempt < 2 { try? await Task.sleep(for: .seconds(2)) }
+            if attempt == 2 { break }
+            try? await Task.sleep(for: .milliseconds(350))
+            // Anything else on screen now means the ask landed.
+            if await SteamUICompat.windowText() != before { break }
         }
         note("app \(appID)\(name.isEmpty ? "" : " (\(name))"): the game's page was asked for (\(phase) the restart)")
         return true
@@ -195,7 +201,7 @@ enum SteamRestarter {
         let deadline = Date().addingTimeInterval(seconds)
         while Date() < deadline {
             if !steamIsRunning() { return true }
-            try? await Task.sleep(for: .milliseconds(500))
+            try? await Task.sleep(for: .milliseconds(200))
         }
         return !steamIsRunning()
     }

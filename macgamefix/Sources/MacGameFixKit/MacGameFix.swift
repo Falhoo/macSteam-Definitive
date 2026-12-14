@@ -797,19 +797,20 @@ final class Model: ObservableObject {
         // NotProton's rows are switched on in Steam's launch options, which Steam writes over
         // while it is open: the person is offered to quit it first.
         var quitSteam = false
-        if install {
-            switch confirmSteamClosed(targets.filter(usesRows)) {
-            case .cancel: return
-            case .quit: quitSteam = true
-            case .asItIs: break
-            }
+        // Taking a row-way fix out writes the same launch options as putting it in,
+        // so a removal is offered the quit too -- without it the script refuses with
+        // "Quit Steam first" and the fix stays on.
+        switch confirmSteamClosed(targets.filter { usesRows($0) && (install || $0.state == .installed) }, removing: !install) {
+        case .cancel: return
+        case .quit: quitSteam = true
+        case .asItIs: break
         }
         busy = true
         Task {
             var done = 0, failed = 0
             if quitSteam {
                 status = "Quitting Steam…"
-                if await Self.quitSteam() { note("Steam quit, so the rows can be switched on.") }
+                if await Self.quitSteam() { note("Steam quit, so the rows can be \(install ? "switched on" : "taken out").") }
                 else {
                     quitSteam = false
                     note("Steam did not quit: the files go in and the rows stay off until an install with Steam closed.")
@@ -901,7 +902,7 @@ final class Model: ObservableObject {
     /// With Steam open and a fix that puts rows into NotProton to install: restart Steam
     /// first, install with the rows left off, or not at all. Steam is not closed under a
     /// running game.
-    private func confirmSteamClosed(_ hits: [Hit]) -> SteamAnswer {
+    private func confirmSteamClosed(_ hits: [Hit], removing: Bool = false) -> SteamAnswer {
         guard !hits.isEmpty else { return .asItIs }
         let names = Self.processes()
         guard Self.steamOpen(names) else { return .asItIs }
@@ -909,14 +910,21 @@ final class Model: ObservableObject {
         let alert = NSAlert()
         alert.messageText = "Steam is open"
         let what = hits.count == 1 ? "\(hits[0].game.name)'s fix" : "These fixes"
-        alert.informativeText = what + " \(hits.count == 1 ? "is" : "are") switched on in the game's launch options, which Steam "
+        let one = hits.count == 1
+        alert.informativeText = what + " \(one ? "is" : "are") switched on in the game's launch options, which Steam "
             + "writes over while it is open. "
-            + (game ? "A game is running, so Steam is left open: the files go in now and the fix stays off until you "
-                    + "install again with Steam closed, or switch its row on in the game's Compatibility page."
-                    : "Steam restarts for the install and the fix is switched on now. With Steam left open the files go "
-                    + "in and the fix stays off until you switch its row on in the game's Compatibility page.")
-        if !game { alert.addButton(withTitle: "Restart Steam and Install") }
-        alert.addButton(withTitle: game ? "Install" : "Install with Steam Open")
+            + (game
+                ? "A game is running, so Steam is left open: "
+                    + (removing ? "the fix stays on until it is removed with Steam closed."
+                                : "the files go in now and the fix stays off until you "
+                                    + "install again with Steam closed, or switch its row on in the game's Compatibility page.")
+                : (removing ? "Steam restarts, since taking the row out of those options needs it closed."
+                            : "Steam restarts for the install and the fix is switched on now. With Steam left open the files go "
+                                + "in and the fix stays off until you switch its row on in the game's Compatibility page."))
+        if !game {
+            alert.addButton(withTitle: removing ? "Restart Steam and Remove" : "Restart Steam and Install")
+        }
+        alert.addButton(withTitle: (game ? "" : "") + (removing ? "Remove with Steam Open" : "Install with Steam Open"))
         alert.addButton(withTitle: "Cancel")
         let answer = alert.runModal()
         if game { return answer == .alertFirstButtonReturn ? .asItIs : .cancel }
