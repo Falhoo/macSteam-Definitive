@@ -5,6 +5,24 @@
     <description>Combined macSteam + NotProton releases. Add each one with scripts/appcast-add.sh.</description>
     <language>en</language>
     <item>
+      <title>Version 0.8.35</title>
+      <pubDate>Mon, 14 Dec 2026 12:29:51 GMT</pubDate>
+      <sparkle:version>0.8.35</sparkle:version>
+      <sparkle:shortVersionString>0.8.35</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<div style="white-space: pre-wrap">**Achievements appear the first time a new game&#x27;s page opens.** A game added through the Store card has no achievements file in Steam&#x27;s cache — Steam only writes one after it has asked Valve about the game — so the library page drew no ACHIEVEMENTS section at all until the page had been opened once. macSteam now builds that file itself from the community list it already stores, so the section is there on the first open.
+
+**The Store card&#x27;s Restart goes to the game&#x27;s page first.** It asks for the page, waits for the library cache to hold the game, quits Steam, starts it again, and asks for the page once more, so the window comes back on the game with its achievements showing.
+
+**MacGameFix installs recover from Steam&#x27;s &quot;Verify integrity of game files&quot;.** That check puts the game&#x27;s own DLL back and leaves the fix&#x27;s backup beside it, and every install script then refused to run (&quot;already exists and is not this fix&quot;). The scripts now clear the stale backup themselves, and `--restore` no longer asks you to delete it by hand.
+
+**The Install page stops claiming an update is available** when the copy in Steam.app is already the bundled one and only its version marker is old.</div>]]></description>
+      <enclosure url="https://github.com/Falhoo/macsteam/releases/download/v0.8.35/macSteam-0.8.35.dmg"
+                 type="application/octet-stream"
+                 sparkle:edSignature="Xa6DvNarSq/4/LVdayJY5mprOfR4v29ATeSPqXTJ+MZd5Z8EI4/hsx5KJhuy3+Rw81egfCTWUkMbv4HCHRKmCg=="
+                 length="109002210" />
+    </item>
+    <item>
       <title>Version 0.8.34</title>
       <pubDate>Sun, 13 Dec 2026 15:36:37 GMT</pubDate>
       <sparkle:version>0.8.34</sparkle:version>
