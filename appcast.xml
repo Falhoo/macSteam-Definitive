@@ -5,6 +5,20 @@
     <description>Combined macSteam + NotProton releases. Add each one with scripts/appcast-add.sh.</description>
     <language>en</language>
     <item>
+      <title>Version 0.8.36</title>
+      <pubDate>Mon, 14 Dec 2026 13:11:42 GMT</pubDate>
+      <sparkle:version>0.8.36</sparkle:version>
+      <sparkle:shortVersionString>0.8.36</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<div style="white-space: pre-wrap">**Restart is about a second now.** The store card asks for the game&#x27;s page and stops waiting as soon as the window has moved, instead of always sitting through two- and four-second pauses before anything happens. Steam&#x27;s own quit and start are unchanged, so the window still comes back on the game with its achievements showing.
+
+**MacGameFix can remove a fix again.** Taking one out writes the same NotProton launch options as putting it in, but the app only offered to quit Steam when installing: removing a fix that lives in a launch-option row failed with &quot;Quit Steam first&quot; and the fix stayed installed. Removal now asks the same question (&quot;Restart Steam and Remove&quot;) and the row goes.</div>]]></description>
+      <enclosure url="https://github.com/Falhoo/macsteam/releases/download/v0.8.36/macSteam-0.8.36.dmg"
+                 type="application/octet-stream"
+                 sparkle:edSignature="rEABZ7zNbojN912SFFtMRrmWO08j5/Ngwa5uUcZC1pNfJI7Zk8MofaQweTfP01BjRX+9VqZaP/6MvRBt4WTyCQ=="
+                 length="109003705" />
+    </item>
+    <item>
       <title>Version 0.8.35</title>
       <pubDate>Mon, 14 Dec 2026 12:29:51 GMT</pubDate>
       <sparkle:version>0.8.35</sparkle:version>
