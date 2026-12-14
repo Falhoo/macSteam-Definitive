@@ -52,9 +52,14 @@ enum SteamRestarter {
             return
         }
 
-        // Build the game's library cache entry first, while the store page is
-        // still up: the schema comes from macsteam's own copy, so this needs
-        // neither Steam nor its page.
+        // Its page first, while Steam is still up: the client reads the game, asks
+        // Valve about it and writes its own achievement files, which the page
+        // needs when it comes back after the restart.
+        _ = await show(appID: appID, name: name, phase: "before")
+        try? await Task.sleep(for: .seconds(2))
+
+        // Then the cache entry, with those files now on disk: this prefers the
+        // client's own schema, and the community's only where it has none.
         AchievCache.syncNow(appID: appID)
         note("app \(appID): list in the cache: \(AchievCache.hasList(appID: appID) ? "yes" : "no")")
 
@@ -134,7 +139,7 @@ enum SteamRestarter {
 
         guard await startSteam() else { return false }
         guard let appID, appID > 0 else { return true }
-        return await show(appID: appID, name: name)
+        return await show(appID: appID, name: name, phase: "after")
     }
 
     /// Starts Steam the way its icon does, and waits until its process is there.
@@ -158,7 +163,7 @@ enum SteamRestarter {
     /// is dropped. So the client itself is asked, once its own window is on screen,
     /// and asked again a couple of seconds later: landing twice on the same page
     /// costs nothing, and one landing is all that is wanted.
-    private static func show(appID: Int, name: String) async -> Bool {
+    private static func show(appID: Int, name: String, phase: String) async -> Bool {
         let deadline = Date().addingTimeInterval(90)
         var ready = false
         while Date() < deadline {
@@ -178,7 +183,7 @@ enum SteamRestarter {
             _ = await SteamUICompat.openAppPage(appID: appID)
             if attempt < 2 { try? await Task.sleep(for: .seconds(2)) }
         }
-        note("app \(appID)\(name.isEmpty ? "" : " (\(name))"): the game's page was asked for")
+        note("app \(appID)\(name.isEmpty ? "" : " (\(name))"): the game's page was asked for (\(phase) the restart)")
         return true
     }
 

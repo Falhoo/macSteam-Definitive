@@ -171,6 +171,22 @@ enum SteamInstaller {
     }
 
     static func deployedDylibVersion() -> String? {
+        // The file itself is the truth: a copy put in place by hand (install.sh run
+        // in a terminal, or a build moved into place) leaves the marker behind, and
+        // the window then offered an update that was already installed.
+        if let bundled = bundledDylibVersion(),
+           let mine = Bundle.main.url(forResource: "macsteam", withExtension: "dylib"),
+           let theirs = try? Data(contentsOf: Paths.steamAppInjectedDylib),
+           let ours = try? Data(contentsOf: mine), theirs == ours {
+            let marker = Paths.configDir.appendingPathComponent("dylib.version")
+            let recorded = (try? String(contentsOf: marker, encoding: .utf8))?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if recorded != bundled {
+                try? Paths.ensureDir(Paths.configDir)
+                try? bundled.write(to: marker, atomically: true, encoding: .utf8)
+            }
+            return bundled
+        }
         let url = Paths.configDir.appendingPathComponent("dylib.version")
         return try? String(contentsOf: url, encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines)

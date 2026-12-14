@@ -771,6 +771,109 @@ static int write_schema_from_querycache(const char *root, const char *userdir,
     return rc == 0;
 }
 
+// The same file, built from macsteam's own copy of the schema.
+//
+// Steam only writes UserGameStatsSchema_<app>.bin once it has asked Valve about
+// the game, so a game added a moment ago has none -- and its library page then
+// draws no achievements at all, however complete the library cache entry is.
+// The community page has the whole schema (names, descriptions, icons, internal
+// keys), so the file is built here instead of waiting for a page visit.
+#define ACHIEV_SCHEMA_VERSION 18
+
+static int write_schema_from_own(const char *root, int app_id,
+                                 const sx_achiev_t *list, int count) {
+    if (!root || !list || count <= 0) return 0;
+    char path[1500];
+    snprintf(path, sizeof(path),
+             "%s/appcache/stats/UserGameStatsSchema_%d.bin", root, app_id);
+
+    // In internal-key order: the client's own files are written that way, and the
+    // stats and bits that follow are grouped by stat.
+    int *order = calloc((size_t)count, sizeof(*order));
+    if (!order) return 0;
+    for (int i = 0; i < count; i++) order[i] = i;
+    for (int i = 1; i < count; i++) {
+        int v = order[i], j = i - 1;
+        uint32_t key = (list[v].stat << 8) | (list[v].bit & 0xFF);
+        while (j >= 0 && ((list[order[j]].stat << 8) | (list[order[j]].bit & 0xFF)) > key) {
+            order[j + 1] = order[j];
+            j--;
+        }
+        order[j + 1] = v;
+    }
+
+    bkvw_t b = {0};
+    b.ok = 1;
+    char rootname[16];
+    snprintf(rootname, sizeof(rootname), "%d", app_id);
+    bw_open(&b, rootname);
+    bw_open(&b, "stats");
+
+    int i = 0;
+    while (i < count) {
+        uint32_t stat = list[order[i]].stat;
+        char sname[16];
+        snprintf(sname, sizeof(sname), "%u", stat);
+        bw_open(&b, sname);
+        bw_str(&b, "type", "ACHIEVEMENTS");
+
+        bw_open(&b, "bits");
+        while (i < count && list[order[i]].stat == stat) {
+            const sx_achiev_t *a = &list[order[i]];
+            char bname[16];
+            snprintf(bname, sizeof(bname), "%u", a->bit & 0xFF);
+            bw_open(&b, bname);
+
+            const char *api = a->api[0] ? a->api : "";
+            bw_str(&b, "name", api);
+
+            bw_open(&b, "display");
+            bw_open(&b, "name");
+            bw_str(&b, "english", a->name[0] ? a->name : api);
+            bw_end(&b);
+            bw_open(&b, "desc");
+            bw_str(&b, "english", a->desc);
+            bw_end(&b);
+            char icon[ACHIEV_ICON_LEN];
+            icon_basename(icon, sizeof(icon), a->icon);
+            if (icon[0]) bw_str(&b, "icon", icon);
+            if (a->hidden) bw_int(&b, "hidden", 1);
+            bw_end(&b);                       // display
+
+            bw_open(&b, "progress");
+            bw_int(&b, "min_val", 0);
+            bw_int(&b, "max_val", 1);
+            bw_open(&b, "value");
+            bw_str(&b, "operation", "statvalue");
+            bw_str(&b, "operand1", api);
+            bw_end(&b);                       // value
+            bw_end(&b);                       // progress
+
+            bw_end(&b);                       // bit
+            i++;
+        }
+        bw_end(&b);                           // bits
+        bw_end(&b);                           // stat
+    }
+    bw_end(&b);                               // stats
+
+    bw_int(&b, "version", ACHIEV_SCHEMA_VERSION);
+    bw_str(&b, "gamename", "");
+    bw_end(&b);                               // root
+    bw_end(&b);                               // sentinel
+
+    free(order);
+    if (!b.ok || !b.p) { free(b.p); return 0; }
+    int rc = write_bytes_atomic(path, b.p, b.len);
+    free(b.p);
+    if (rc == 0)
+        SX_LOG("[achiev] app %d: wrote the client's schema file (%d achievement(s))",
+               app_id, count);
+    else
+        SX_WARN("[achiev] app %d: could not write %s", app_id, path);
+    return rc == 0;
+}
+
 static cJSON *build_achievement(const sx_achiev_t *a, int app_id,
                                 const sx_stats_snapshot_t *snap) {
     cJSON *item = cJSON_CreateObject();
@@ -1164,6 +1267,18 @@ static int sync_app(int app_id, const char *root, const char *cache_dir,
     if (count <= 0 && userdir)
         count = load_schema_querycache(userdir, app_id, list, ACHIEV_MAX);
     if (count <= 0) { free(list); return 0; }
+
+    // The client draws a game's achievements from its own schema file, and only
+    // Steam writes that one — after asking Valve about the game. A game added a
+    // moment ago has none, so the page shows no achievements even though the
+    // library cache entry below is complete. Built here from the same list, the
+    // page has them on its first show.
+    if (userdir) {
+        char sp[1500];
+        snprintf(sp, sizeof(sp),
+                 "%s/appcache/stats/UserGameStatsSchema_%d.bin", root, app_id);
+        if (access(sp, R_OK) != 0) write_schema_from_own(root, app_id, list, count);
+    }
 
     char path[1500];
     snprintf(path, sizeof(path), "%s/%d.json", cache_dir, app_id);
