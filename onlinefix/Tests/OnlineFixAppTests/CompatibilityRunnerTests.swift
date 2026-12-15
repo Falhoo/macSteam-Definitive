@@ -107,4 +107,21 @@ struct CompatibilityRunnerTests {
     }
 
 
+
+    private let newerRunner = #"""
+    #!/bin/sh
+    launch_args="$*"
+    export WINEDLLOVERRIDES="${vc_overrides}${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES;}steamclient=n;steamclient64=n;lsteamclient=b"
+    """#
+
+    @Test
+    func aNewerRunnerGetsTheOnlineFixBlockBack() {
+        let patched = CompatibilityRunner.patched(newerRunner)
+        #expect(patched?.contains("np_launch_exe=\"\"") == true)
+        #expect(patched?.contains("np_onlinefix_dir=\"\"") == true)
+        #expect(patched?.contains("onlinefix overrides:") == true)
+        let twice = CompatibilityRunner.patched(patched ?? "")
+        #expect(twice == patched)
+    }
+
 }

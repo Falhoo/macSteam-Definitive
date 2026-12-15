@@ -733,6 +733,33 @@ enum NotProtonPlugins {
         return (said, false)
     }
 
+    /// Installs macSteam's default plugins on a Mac that has never had them: the note is
+    /// seeded as if the player had pressed Install All, then the pass puts each one in.
+    /// A Mac that already has a note keeps its choices, so a plugin the player removed stays
+    /// out; what is already there is only brought up to date. The rows for every game and
+    /// the Game fixes entry go in too, and the Game fixes entry is recorded as installed so
+    /// the agent keeps NotProton games' fixes from then on. What was done.
+    static func installByDefault() -> [String] {
+        guard FileManager.default.fileExists(atPath: Engine.notproton.path) else { return [] }
+        if Installed.load() == nil {
+            var list = Installed()
+            for p in all { list.waiting[p.id] = true }
+            list.save()
+        }
+        var said = keep(everyGame: false)
+        if EveryGameRows.state() == .notInstalled || EveryGameRows.state() == .behind {
+            said += EveryGameRows.run([])
+        }
+        if GameFixesAhead.state() == .notInstalled || GameFixesAhead.state() == .behind {
+            said += GameFixesAhead.run([])
+        }
+        said += RowsByGame.pass()
+        if GameFixesAhead.state() == .inPlace || GameFixesAhead.state() == .behind {
+            AutoSettings.recordGameFixes(true)
+        }
+        return said
+    }
+
     /// One plugin taken out of NotProton: its row, its library where no other row names it, and
     /// its place in the note, so no pass puts it back. Refused while Steam or NotProton is open.
     /// A game with the row switched on keeps the variable in its launch options, which then

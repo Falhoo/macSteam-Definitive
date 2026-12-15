@@ -148,11 +148,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updaterManager.checkForUpdates()
     }
 
+    /// The pids of macSteam's own background agents (`--mgf-agent`): the LaunchAgent runs the
+    /// same binary as the window, so AppKit lists it as another regular app and the
+    /// single-instance check would quit the window while the agent is up.
+    private func agentProcessIDs() -> Set<pid_t> {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/ps")
+        p.arguments = ["-axo", "pid=,command="]
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return [] }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        var pids = Set<pid_t>()
+        for line in String(decoding: data, as: UTF8.self).split(separator: "\n") {
+            guard line.contains("--mgf-agent") else { continue }
+            if let pid = line.split(separator: " ", omittingEmptySubsequences: true).first.flatMap({ pid_t($0) }) {
+                pids.insert(pid)
+            }
+        }
+        return pids
+    }
+
     private func enforceSingleInstance() -> Bool {
         guard let me = Bundle.main.bundleIdentifier else { return false }
+        let agents = agentProcessIDs()
         let others = NSWorkspace.shared.runningApplications.filter {
             $0.bundleIdentifier == me && $0.processIdentifier != getpid() &&
-                $0.activationPolicy == .regular
+                $0.activationPolicy == .regular && !agents.contains($0.processIdentifier)
         }
         guard let existing = others.first else { return false }
         existing.activate(options: [.activateAllWindows])

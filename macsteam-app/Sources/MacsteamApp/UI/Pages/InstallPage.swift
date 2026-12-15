@@ -2,6 +2,7 @@
 // Logic ported from the old InstallViewController.
 import AppKit
 import NotProtonApp
+import MacGameFixKit
 import GlassUI
 import SwiftUI
 
@@ -267,7 +268,8 @@ final class InstallModel: ObservableObject {
     }
 
     private func installMacSteam(dylib: URL, pinFirst: Bool) {
-        runBusy(verb: "Installing macSteam, OnlineFix and CloudRedirect") { progress in
+        runBusy(verb: "Installing macSteam, OnlineFix and CloudRedirect",
+                then: { [weak self] in self?.installPluginsByDefault() }) { progress in
             switch SteamInstaller.status() {
             case .installed, .outdated, .needsOnlineFix:
                 try SteamInstaller.install(sourceDylib: dylib)
@@ -276,6 +278,17 @@ final class InstallModel: ObservableObject {
                 if pinFirst { try MacCrab.pinToSupported(progress: progress) }
                 try SteamInstaller.install(sourceDylib: dylib)
             }
+        }
+    }
+
+    /// The NotProton plugins go in by default once macSteam is installed: every plugin
+    /// MacGameFix carries, the every-game rows and the rows the catalog switches on for its
+    /// games (MacGameFixEmbed.installPluginsByDefault). Runs after the install, not in it.
+    private func installPluginsByDefault() {
+        Task { @MainActor in
+            let said = await MacGameFixEmbed.installPluginsByDefault()
+            guard !said.isEmpty else { return }
+            detail = said.joined(separator: "\n")
         }
     }
 
@@ -316,15 +329,17 @@ final class InstallModel: ObservableObject {
     }
 
     private func runBusy(verb: String = "Working",
+                         then: (@MainActor () -> Void)? = nil,
                          _ work: @escaping @Sendable (@escaping @Sendable (String) -> Void) throws -> Void) {
         setWorking("\(verb)…")
         runInBackground({ [weak self] in
             try work { message in
                 Task { @MainActor in self?.detail = message }
             }
-        }, completion: { [weak self] _ in
+        }, completion: { [weak self] succeeded in
             self?.isBusy = false
             self?.refresh()
+            if succeeded { then?() }
         })
     }
 }

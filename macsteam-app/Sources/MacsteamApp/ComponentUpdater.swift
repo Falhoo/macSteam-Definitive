@@ -10,6 +10,7 @@
 // an update is merging the release's files over them.
 import Foundation
 import Combine
+import OnlineFixApp
 
 @MainActor
 final class ComponentUpdater: ObservableObject {
@@ -268,8 +269,8 @@ final class ComponentUpdater: ObservableObject {
         switch c {
         case .notProton:
             // NotProton's payload lives inside its resource bundle; the runner
-            // (payload/run) is the one macSteam patched for OnlineFix games, so
-            // it is kept across the update.
+            // (payload/run) is patched for OnlineFix games after the update, so
+            // a newer runner is kept and only the old one is a fallback.
             let srcBundle = app.appendingPathComponent(
                 "Contents/Resources/NotProtonApp_NotProtonApp.bundle/Contents/Resources")
             let dstBundle = res.appendingPathComponent(
@@ -285,7 +286,16 @@ final class ComponentUpdater: ObservableObject {
                 throw NSError(domain: "ComponentUpdater", code: 8,
                               userInfo: [NSLocalizedDescriptionKey: "Couldn’t write NotProton into the app."])
             }
-            if let savedRun {
+            var patched = false
+            if let text = try? String(contentsOf: run, encoding: .utf8),
+               let fixed = CompatibilityRunner.patched(text) {
+                patched = true
+                if fixed != text {
+                    try? fixed.write(to: run, atomically: true, encoding: .utf8)
+                }
+                try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: run.path)
+            }
+            if !patched, let savedRun {
                 try? savedRun.write(to: run)
                 try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: run.path)
             }
