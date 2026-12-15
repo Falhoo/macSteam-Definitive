@@ -741,7 +741,21 @@ enum CatalogKind: String, CaseIterable {
 
 enum Catalog {
     static var appVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+        // macSteam hosts MacGameFix's pages inside one app whose own bundle
+        // version is macSteam's (0.8.x), while the catalogs gate on MacGameFix's
+        // version (minimumApp). A component update installed at runtime records
+        // its version in defaults; otherwise use the version build.sh stamped.
+        if let res = Bundle.main.resourceURL,
+           let stored = try? String(contentsOf: res.appendingPathComponent("macsteam-component-macGameFix.version"),
+                                    encoding: .utf8) {
+            let trimmed = stored.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
+        }
+        if let stamped = Bundle.main.object(forInfoDictionaryKey: "MacGameFixVersion") as? String,
+           !stamped.isEmpty, stamped != "unknown" {
+            return stamped
+        }
+        return Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
     }
 
     static func manifest(in dir: URL, _ kind: CatalogKind = .fixes) -> CatalogManifest? {

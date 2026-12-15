@@ -43,7 +43,9 @@ final class ComponentUpdater: ObservableObject {
             }
         }
 
-        var defaultsKey: String { "macsteam.component.\(rawValue).version" }
+        /// File written into the app's Resources when an update installs, so the
+        /// version travels with the bundle it describes.
+        var versionFile: String { "macsteam-component-\(rawValue).version" }
 
         /// The release asset that holds the component.
         func assetName(version: String) -> String {
@@ -91,11 +93,14 @@ final class ComponentUpdater: ObservableObject {
 
     // MARK: versions
 
-    /// The version installed now: a component update installed at runtime records
-    /// itself in defaults, otherwise the build's own stamped version is the answer.
+    /// The version installed now: an update installed at runtime records itself
+    /// in a file inside the app's Resources, otherwise the build's own stamped
+    /// version is the answer.
     nonisolated static func installedVersion(_ c: Component) -> String? {
-        if let stored = UserDefaults.standard.string(forKey: c.defaultsKey), !stored.isEmpty {
-            return stored
+        if let res = Bundle.main.resourceURL,
+           let stored = try? String(contentsOf: res.appendingPathComponent(c.versionFile), encoding: .utf8) {
+            let trimmed = stored.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
         }
         guard let value = (Bundle.main.infoDictionary?[c.infoKey] as? String)?
             .trimmingCharacters(in: .whitespaces), !value.isEmpty, value != "unknown" else { return nil }
@@ -115,7 +120,11 @@ final class ComponentUpdater: ObservableObject {
     func start() {
         guard !started else { return }
         started = true
-        Task { await checkAll(autoInstall: autoUpdates) }
+        AppLog.write("component updater starting (autoInstall=\(autoUpdates))", category: "components")
+        Task {
+            AppLog.write("component check running", category: "components")
+            await checkAll(autoInstall: autoUpdates)
+        }
     }
 
     func checkAll(autoInstall: Bool = false) async {
@@ -127,6 +136,7 @@ final class ComponentUpdater: ObservableObject {
                 let release = try await Self.latestRelease(c)
                 releases[c] = release
                 let installed = Self.installedVersion(c)
+                AppLog.write("component \(c.title): latest \(release.version), installed \(installed ?? "unknown")", category: "components")
                 if let installed, Self.compare(release.version, installed) <= 0 {
                     states[c] = .current(installed)
                 } else {
@@ -136,6 +146,7 @@ final class ComponentUpdater: ObservableObject {
                     }
                 }
             } catch {
+                AppLog.write("component \(c.title): check failed: \(error.localizedDescription)", category: "components")
                 if case .failed = states[c] { continue }
                 if let installed = Self.installedVersion(c) { states[c] = .current(installed) }
             }
@@ -175,10 +186,15 @@ final class ComponentUpdater: ObservableObject {
                               userInfo: [NSLocalizedDescriptionKey: "The downloaded zip couldn’t be opened."])
             }
             try Self.installExtracted(c, from: extract)
-            UserDefaults.standard.set(release.version, forKey: c.defaultsKey)
+            AppLog.write("component \(c.title): installed \(release.version)", category: "components")
+            if let res = Bundle.main.resourceURL {
+                try? release.version.write(to: res.appendingPathComponent(c.versionFile),
+                                           atomically: true, encoding: .utf8)
+            }
             states[c] = .installed(version: release.version)
             Self.reseal()
         } catch {
+            AppLog.write("component \(c.title): install failed: \(error.localizedDescription)", category: "components")
             states[c] = .failed(error.localizedDescription)
         }
     }
