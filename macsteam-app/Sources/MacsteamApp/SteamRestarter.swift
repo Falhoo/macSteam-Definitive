@@ -1,14 +1,11 @@
 // Restarts Steam from the store card.
 //
-// A game added while Steam runs is only in the library after the client has read
-// the new config, and that read happens at launch. So adding a game restarts
-// Steam once and comes back to its page.
-//
-// The achievements used to need a second restart: the client only caches a game's
-// schema once its library page has been opened, so the card was empty on the
-// first page open after the restart. The schema now comes from the community
-// (feats/achiev_schema.c) and the library cache entry is written before Steam
-// starts, so the page has the list on its first show.
+// A game added while Steam runs only gets its achievement list once the client
+// has fetched it, and a library page draws only the list its cache held when the
+// page was opened. So the card's "Restart" button loads the game's library page
+// in the running client first — that is what makes Steam fetch the achievements —
+// then quits Steam through its own `steam://exit` (as the menu does, so the client
+// writes its cache on the way out), starts it again and comes back to that page.
 
 import Foundation
 
@@ -52,14 +49,14 @@ enum SteamRestarter {
             return
         }
 
-        // Its page first, while Steam is still up: the client reads the game, asks
-        // Valve about it and writes its own achievement files, which the page
-        // needs when it comes back after the restart.
+        // Its page first, while Steam is still up: opening the page is what makes
+        // the client read the game, ask Valve about it and write its own
+        // achievement files, which the page needs when it comes back after the
+        // restart.
         _ = await show(appID: appID, name: name, phase: "before")
         try? await Task.sleep(for: .milliseconds(400))
 
-        // Then the cache entry, with those files now on disk: this prefers the
-        // client's own schema, and the community's only where it has none.
+        // Then the cache entry, with those files now on disk.
         AchievCache.syncNow(appID: appID)
         note("app \(appID): list in the cache: \(AchievCache.hasList(appID: appID) ? "yes" : "no")")
 

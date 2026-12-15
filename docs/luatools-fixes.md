@@ -27,7 +27,7 @@ The tag list is the whole taxonomy, and each tag is a different kind of work:
 | `Generic` | Steam emulator DLLs (`steam_api64.dll`, `winmm.dll` …) | the same shape as OnlineFix, minus the online part |
 | `Online Fix` | an OnlineFix build | already handled by macSteam's OnlineFix integration |
 | `voices38 (crack)` | replaces the game executable | the instructions say to run it from the game folder, not through Steam |
-| `SteamTools Achievements Fix` | SteamTools' achievement plumbing | macSteam reads the community schema instead, so this is mostly redundant |
+| `SteamTools Achievements Fix` | SteamTools' achievement plumbing | macSteam reads the schema Steam already has on disk, so this is mostly redundant |
 | `Ubisoft`, `Rockstar Games` | a vendor launcher (`Launcher.exe`, Ubisoft Connect stub) that starts the game | "run the game with **Launcher.exe** from game folder" is in the descriptions |
 
 The descriptions are the install instructions, and they are already written for
@@ -88,7 +88,7 @@ research project:
 3. **Leave the `.lua` manifest unused** unless the app must appear in the library:
    macSteam's own spoofing already does that, and importing a SteamTools manifest
    would mean a second, competing source of truth.
-4. **`SteamTools Achievements Fix`: do nothing.** macSteam's community schema and
+4. **`SteamTools Achievements Fix`: do nothing.** macSteam's schema reader and
    client stat cache already produce achievements for these games.
 5. **Pin the build for Denuvo titles** before offering their fixes at all,
    otherwise the first game update turns the fix into a crash report.

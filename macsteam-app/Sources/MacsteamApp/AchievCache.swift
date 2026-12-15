@@ -1,10 +1,9 @@
 // The achievement list writer lives in the client dylib
 // (`src/feats/achiev_cache.c`), which is inert outside Steam. The Store bridge
 // can load it in its own process and build a game's library cache entry as soon
-// as the game is added — the achievement schema it needs is fetched from the
-// community (`src/feats/achiev_schema.c`), so nothing has to wait for Steam to
-// open the game's page. The entry is on disk before the client reads the new
-// config, which is why adding a game needs one restart and not two.
+// as the game is added, so the entry is already on disk when Steam next starts —
+// which is what makes one restart enough to show its achievements instead of
+// two.
 
 import Foundation
 import Darwin
@@ -27,13 +26,6 @@ enum AchievCache {
     static func syncNow(appID: Int) -> Bool {
         guard appID > 0, appID <= Int32.max, let sync else { return false }
         return sync(Int32(appID)) != 0
-    }
-
-    /// The same, away from the main thread: a game nobody has opened yet is
-    /// fetched from the community first, which a window must not wait on.
-    @discardableResult
-    static func syncNowOffMain(appID: Int) async -> Bool {
-        await Task.detached { syncNow(appID: appID) }.value
     }
 
     /// Whether the library cache entry already carries a non-empty achievement

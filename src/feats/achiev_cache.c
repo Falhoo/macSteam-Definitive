@@ -17,7 +17,6 @@
 #include "../core/reconcile.h"
 #include "../core/stats_cache.h"
 #include "../constants.h"
-#include "achiev_schema.h"
 #include "../util/file.h"
 #include "../util/log.h"
 #include "../../vendor/cJSON.h"
@@ -33,6 +32,10 @@
 #include <zlib.h>
 
 #define ACHIEV_MAX        512
+#define ACHIEV_API_LEN    128
+#define ACHIEV_NAME_LEN   192
+#define ACHIEV_DESC_LEN   512
+#define ACHIEV_ICON_LEN   256
 #define ACHIEV_SHOWN      12    // vecHighlight / vecUnachieved hold at most this
 #define ACHIEV_BKV_DEPTH  128
 
@@ -45,6 +48,16 @@ enum {
     BKV_END     = 0x08,
     BKV_INT64   = 0x0A,
 };
+
+typedef struct {
+    uint32_t stat;
+    uint32_t bit;
+    char     api[ACHIEV_API_LEN];
+    char     name[ACHIEV_NAME_LEN];
+    char     desc[ACHIEV_DESC_LEN];
+    char     icon[ACHIEV_ICON_LEN];
+    int      hidden;
+} sx_achiev_t;
 
 typedef struct {
     const uint8_t *d;
@@ -412,18 +425,9 @@ static int load_schema_querycache(const char *userdir, int app_id,
                 cJSON *desc = cJSON_GetObjectItemCaseSensitive(entry, "description");
                 cJSON *icon = cJSON_GetObjectItemCaseSensitive(entry, "icon_unachieved");
                 cJSON *hidden = cJSON_GetObjectItemCaseSensitive(entry, "hidden");
-                cJSON *key = cJSON_GetObjectItemCaseSensitive(entry, "internal_key");
 
                 sx_achiev_t *a = &out[count];
                 memset(a, 0, sizeof(*a));
-                // internal_key is stat * 256 + bit, the same pair the binary
-                // schema names its stats and bits with, and what the local stats
-                // blob records unlocks against.
-                if (cJSON_IsNumber(key)) {
-                    uint32_t k = (uint32_t)key->valuedouble;
-                    a->stat = k >> 8;
-                    a->bit = k & 0xFF;
-                }
                 copy_str(a->api, sizeof(a->api),
                          cJSON_IsString(api) ? api->valuestring : "");
                 copy_str(a->name, sizeof(a->name),
@@ -765,109 +769,6 @@ static int write_schema_from_querycache(const char *root, const char *userdir,
     free(b.p);
     if (rc == 0)
         SX_LOG("[achiev] app %d: wrote achievement schema (%d achievement(s))",
-               app_id, count);
-    else
-        SX_WARN("[achiev] app %d: could not write %s", app_id, path);
-    return rc == 0;
-}
-
-// The same file, built from macsteam's own copy of the schema.
-//
-// Steam only writes UserGameStatsSchema_<app>.bin once it has asked Valve about
-// the game, so a game added a moment ago has none -- and its library page then
-// draws no achievements at all, however complete the library cache entry is.
-// The community page has the whole schema (names, descriptions, icons, internal
-// keys), so the file is built here instead of waiting for a page visit.
-#define ACHIEV_SCHEMA_VERSION 18
-
-static int write_schema_from_own(const char *root, int app_id,
-                                 const sx_achiev_t *list, int count) {
-    if (!root || !list || count <= 0) return 0;
-    char path[1500];
-    snprintf(path, sizeof(path),
-             "%s/appcache/stats/UserGameStatsSchema_%d.bin", root, app_id);
-
-    // In internal-key order: the client's own files are written that way, and the
-    // stats and bits that follow are grouped by stat.
-    int *order = calloc((size_t)count, sizeof(*order));
-    if (!order) return 0;
-    for (int i = 0; i < count; i++) order[i] = i;
-    for (int i = 1; i < count; i++) {
-        int v = order[i], j = i - 1;
-        uint32_t key = (list[v].stat << 8) | (list[v].bit & 0xFF);
-        while (j >= 0 && ((list[order[j]].stat << 8) | (list[order[j]].bit & 0xFF)) > key) {
-            order[j + 1] = order[j];
-            j--;
-        }
-        order[j + 1] = v;
-    }
-
-    bkvw_t b = {0};
-    b.ok = 1;
-    char rootname[16];
-    snprintf(rootname, sizeof(rootname), "%d", app_id);
-    bw_open(&b, rootname);
-    bw_open(&b, "stats");
-
-    int i = 0;
-    while (i < count) {
-        uint32_t stat = list[order[i]].stat;
-        char sname[16];
-        snprintf(sname, sizeof(sname), "%u", stat);
-        bw_open(&b, sname);
-        bw_str(&b, "type", "ACHIEVEMENTS");
-
-        bw_open(&b, "bits");
-        while (i < count && list[order[i]].stat == stat) {
-            const sx_achiev_t *a = &list[order[i]];
-            char bname[16];
-            snprintf(bname, sizeof(bname), "%u", a->bit & 0xFF);
-            bw_open(&b, bname);
-
-            const char *api = a->api[0] ? a->api : "";
-            bw_str(&b, "name", api);
-
-            bw_open(&b, "display");
-            bw_open(&b, "name");
-            bw_str(&b, "english", a->name[0] ? a->name : api);
-            bw_end(&b);
-            bw_open(&b, "desc");
-            bw_str(&b, "english", a->desc);
-            bw_end(&b);
-            char icon[ACHIEV_ICON_LEN];
-            icon_basename(icon, sizeof(icon), a->icon);
-            if (icon[0]) bw_str(&b, "icon", icon);
-            if (a->hidden) bw_int(&b, "hidden", 1);
-            bw_end(&b);                       // display
-
-            bw_open(&b, "progress");
-            bw_int(&b, "min_val", 0);
-            bw_int(&b, "max_val", 1);
-            bw_open(&b, "value");
-            bw_str(&b, "operation", "statvalue");
-            bw_str(&b, "operand1", api);
-            bw_end(&b);                       // value
-            bw_end(&b);                       // progress
-
-            bw_end(&b);                       // bit
-            i++;
-        }
-        bw_end(&b);                           // bits
-        bw_end(&b);                           // stat
-    }
-    bw_end(&b);                               // stats
-
-    bw_int(&b, "version", ACHIEV_SCHEMA_VERSION);
-    bw_str(&b, "gamename", "");
-    bw_end(&b);                               // root
-    bw_end(&b);                               // sentinel
-
-    free(order);
-    if (!b.ok || !b.p) { free(b.p); return 0; }
-    int rc = write_bytes_atomic(path, b.p, b.len);
-    free(b.p);
-    if (rc == 0)
-        SX_LOG("[achiev] app %d: wrote the client's schema file (%d achievement(s))",
                app_id, count);
     else
         SX_WARN("[achiev] app %d: could not write %s", app_id, path);
@@ -1229,7 +1130,7 @@ static void retry_done(int app_id) {
 // Returns 1 when the file was rewritten, 2 when it already held the list, and 0
 // when there was no schema to build one from.
 static int sync_app(int app_id, const char *root, const char *cache_dir,
-                    const char *userdir, int allow_fetch) {
+                    const char *userdir) {
     sx_achiev_t *list = calloc(ACHIEV_MAX, sizeof(*list));
     if (!list) return 0;
 
@@ -1259,26 +1160,9 @@ static int sync_app(int app_id, const char *root, const char *cache_dir,
     snprintf(schema, sizeof(schema),
              "%s/appcache/stats/UserGameStatsSchema_%d.bin", root, app_id);
     int count = access(schema, R_OK) == 0 ? load_schema(schema, list, ACHIEV_MAX) : 0;
-    // macsteam's own copy next: it exists for every game, whether or not Steam
-    // has ever shown its page, and it carries the internal keys the binary file
-    // has.
-    if (count <= 0)
-        count = sx_achiev_schema_get(app_id, allow_fetch, list, ACHIEV_MAX);
     if (count <= 0 && userdir)
         count = load_schema_querycache(userdir, app_id, list, ACHIEV_MAX);
     if (count <= 0) { free(list); return 0; }
-
-    // The client draws a game's achievements from its own schema file, and only
-    // Steam writes that one — after asking Valve about the game. A game added a
-    // moment ago has none, so the page shows no achievements even though the
-    // library cache entry below is complete. Built here from the same list, the
-    // page has them on its first show.
-    if (userdir) {
-        char sp[1500];
-        snprintf(sp, sizeof(sp),
-                 "%s/appcache/stats/UserGameStatsSchema_%d.bin", root, app_id);
-        if (access(sp, R_OK) != 0) write_schema_from_own(root, app_id, list, count);
-    }
 
     char path[1500];
     snprintf(path, sizeof(path), "%s/%d.json", cache_dir, app_id);
@@ -1360,7 +1244,7 @@ int sx_achiev_cache_sync_app(int app_id) {
         SX_DBG("[achiev] app %d: no userdata library cache yet", app_id);
         return 0;
     }
-    int rc = sync_app(app_id, root, cache_dir, userdir, 1);
+    int rc = sync_app(app_id, root, cache_dir, userdir);
     if (rc == 1)
         SX_LOG("[achiev] app %d: achievement list written to the library cache", app_id);
     return rc;
@@ -1377,7 +1261,7 @@ void sx_achiev_cache_sync(sx_config_t *cfg) {
     }
     int filled = 0;
     for (int i = 0; i < cfg->app_count; i++)
-        if (sync_app(cfg->app_ids[i], root, cache_dir, userdir, 0) == 1) filled++;
+        if (sync_app(cfg->app_ids[i], root, cache_dir, userdir) == 1) filled++;
     if (filled)
         SX_LOG("[achiev] %d app(s): achievement lists written to the library cache", filled);
 }
@@ -1459,10 +1343,7 @@ void sx_achiev_cache_watch(sx_config_t *cfg) {
             for (int k = 0; k < done_count; k++)
                 if (done[k] == app) { known = 1; break; }
             if (known) continue;
-            // No network here: a game added in the macSteam app has already had
-            // its entry built, and the ~800 depot-carrying ids in the config (DLC
-            // included) must not each cost a page read on every launch.
-            if (sync_app(app, root, cache_dir, userdir, 0) != 0 && done_count < WATCH_MAX)
+            if (sync_app(app, root, cache_dir, userdir) != 0 && done_count < WATCH_MAX)
                 done[done_count++] = app;
         }
 
@@ -1473,7 +1354,7 @@ void sx_achiev_cache_watch(sx_config_t *cfg) {
         int retry_count = take_retries(retries, ACHIEV_RETRY_MAX);
         int wrote_retry = 0;
         for (int i = 0; i < retry_count; i++) {
-            int rc = sync_app(retries[i], root, cache_dir, userdir, 1);
+            int rc = sync_app(retries[i], root, cache_dir, userdir);
             if (rc == 0) continue;             // still no schema: keep trying
             retry_done(retries[i]);
             SX_LOG("[achiev] retry: app %d synced (rc=%d)", retries[i], rc);

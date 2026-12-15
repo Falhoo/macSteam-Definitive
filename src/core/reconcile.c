@@ -17,7 +17,6 @@
 #include <unistd.h>
 #include "../config/config.h"
 #include "../feats/achiev_cache.h"
-#include "../feats/achiev_schema.h"
 
 static int sx_reconcile_after_inject(void);
 static int sx_reconcile_run_pending_if_ready(void);
@@ -81,10 +80,8 @@ static void *achiev_kick_worker(void *arg) {
         SX_LOG("[achiev] live add: app %d synced (rc=%d)", kick->app_ids[i], rc);
         // A game added just now has no schema on disk yet: the library fetches
         // it when it shows the new tile. Retry shortly instead of leaving the
-        // card empty until the next launch. A game whose schema is already here
-        // and lists nothing (most DLC) has nothing to wait for.
-        if (rc == 0 && !sx_achiev_schema_have_copy(kick->app_ids[i]))
-            sx_achiev_cache_sync_later(kick->app_ids[i]);
+        // card empty until the next launch.
+        if (rc == 0) sx_achiev_cache_sync_later(kick->app_ids[i]);
     }
     free(kick->app_ids);
     free(kick);
