@@ -426,8 +426,8 @@ struct AppsPropertiesView: View {
             switch row.kind {
             case .toggle:
                 Toggle(row.label, isOn: Binding(
-                    get: { value == "1" || value.lowercased() == "true" },
-                    set: { model.setCompatibility(row, to: $0 ? "1" : "0") }))
+                    get: { value == row.onValue },
+                    set: { model.setCompatibility(row, to: $0 ? row.onValue : nil) }))
                     .labelsHidden()
             case .choice(let choices):
                 Picker(row.label, selection: Binding(

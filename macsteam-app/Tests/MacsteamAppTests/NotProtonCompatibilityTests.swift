@@ -25,7 +25,7 @@ final class NotProtonCompatibilityTests: XCTestCase {
 
     func testRowsComeFromTheDeclarations() {
         let rows = NotProtonCompatibility.parse(declaration)
-        XCTAssertEqual(rows.map(\.variable), ["D3DM_MAX_FPS", "WINEMSYNC"])
+        XCTAssertEqual(rows.map(\.variable), ["D3DM_MAX_FPS", "WINEMSYNC", "NOTPROTON_MGF_CONTROLS"])
         XCTAssertEqual(rows[0].label, "Frame rate cap")
         XCTAssertEqual(rows[0].group, "MacGameFix / Performance")
         XCTAssertEqual(rows[0].defaultValue, "0")
@@ -34,8 +34,10 @@ final class NotProtonCompatibilityTests: XCTestCase {
                                 .init(value: "45", label: "30 fps")]))
         // A row with no choices is a switch, not a menu.
         XCTAssertEqual(rows[1].kind, .toggle)
-        // The plugin row (no NOTPROTON_ENV_ prefix) is not an option.
-        XCTAssertFalse(rows.contains { $0.label == "A plugin row, not an option" })
+        // A plugin row without the NOTPROTON_ENV_ prefix is a switch of its own: it is
+        // written under its full id in the launch options.
+        XCTAssertEqual(rows[2].kind, .toggle)
+        XCTAssertEqual(rows[2].group, "NotProton")
     }
 
     func testGroupingKeepsFileOrder() {
@@ -61,6 +63,34 @@ final class NotProtonCompatibilityTests: XCTestCase {
         // `%command%` is never lost, even from an empty line.
         XCTAssertEqual(NotProtonCompatibility.applying("1", to: "WINEMSYNC", in: ""),
                        "WINEMSYNC=1 %command%")
+    }
+
+    func testFeatureSwitchUsesItsOwnIdAndOnValue() {
+        let rows = NotProtonCompatibility.parse("""
+            [NOTPROTON_MGF_DXR_OFF]
+            label = Ray tracing off (MacGameFix)
+            on = yes
+            env = D3DM_SUPPORT_DXR=0
+            """)
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows[0].variable, "NOTPROTON_MGF_DXR_OFF")
+        XCTAssertEqual(rows[0].kind, .toggle)
+        XCTAssertEqual(rows[0].onValue, "yes")
+        XCTAssertEqual(rows[0].defaultValue, "0")
+
+        // `env =` rows do not make a choice row.
+        let options = NotProtonCompatibility.applying(rows[0].onValue, to: rows[0].variable, in: "%command%")
+        XCTAssertEqual(options, "NOTPROTON_MGF_DXR_OFF=yes %command%")
+    }
+
+    func testDescriptionsAndNeededForRowsParse() {
+        let rows = NotProtonCompatibility.parse("""
+            [NOTPROTON_MGF_PROFILE]
+            label = Profile
+            needed_for = 105600 Terraria
+            improves = 3241660 R.E.P.O.
+            """)
+        XCTAssertEqual(rows[0].apps, [105600, 3241660])
     }
 
     func testValueFallsBackToTheDefault() {

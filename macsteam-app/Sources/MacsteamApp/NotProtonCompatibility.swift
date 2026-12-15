@@ -27,6 +27,7 @@ enum NotProtonCompatibility {
         }
 
         let id: String
+        /// The key this row is written under in the game's launch options.
         let variable: String
         let label: String
         let group: String
@@ -35,6 +36,8 @@ enum NotProtonCompatibility {
         let defaultValue: String
         /// Which games the row is for. Empty is every game.
         let apps: [Int]
+        /// The value a switch row takes when it is turned on (`on`, default `1`).
+        var onValue: String = "1"
 
         static func == (a: Row, b: Row) -> Bool { a.id == b.id && a.variable == b.variable }
     }
@@ -82,33 +85,45 @@ enum NotProtonCompatibility {
 
         func flush() {
             defer { current = nil; fields = [] }
-            guard let id = current, id.hasPrefix("NOTPROTON_ENV_") else { return }
-            let variable = String(id.dropFirst("NOTPROTON_ENV_".count))
+            // Both kinds of plugin row are options: a NOTPROTON_ENV_ row is written as
+            // its bare variable name (NotProton strips the prefix), and any other
+            // NOTPROTON_ row (a feature switch, e.g. NOTPROTON_MGF_DXR_OFF) is written
+            // under its own id.
+            guard let id = current, id.hasPrefix("NOTPROTON_"), id != "NOTPROTON_ENV_" else { return }
+            let isEnv = id.hasPrefix("NOTPROTON_ENV_")
+            let variable = isEnv ? String(id.dropFirst("NOTPROTON_ENV_".count)) : id
             guard !variable.isEmpty else { return }
             var label = variable
             var group = "NotProton"
             var detail: String?
             var choices: [Row.Choice] = []
-            var def = "0"
+            var def: String?
             var apps: [Int] = []
+            var on = "1"
             for (key, value) in fields {
                 switch key {
                 case "label": label = value
                 case "group": group = value
                 case "description": detail = value
                 case "default": def = value
+                case "on": on = value
                 case "choice":
                     let parts = value.split(separator: "=", maxSplits: 1).map {
                         $0.trimmingCharacters(in: .whitespaces)
                     }
                     if parts.count == 2 { choices.append(Row.Choice(value: parts[0], label: parts[1])) }
-                case "apps": if let n = Int(value) { apps.append(n) }
+                case "apps", "needed_for", "improves":
+                    let first = value.split(separator: " ").first.map(String.init) ?? ""
+                    if let n = Int(first) { apps.append(n) }
                 default: break
                 }
             }
-            let kind: Row.Kind = choices.count > 1 ? .choice(choices) : .toggle
+            let kind: Row.Kind = choices.isEmpty ? .toggle : .choice(choices)
+            // A choice starts on its default value; a switch starts off.
+            let defaultValue = def ?? (choices.isEmpty ? "0" : choices[0].value)
             rows.append(Row(id: id, variable: variable, label: label, group: group,
-                            detail: detail, kind: kind, defaultValue: def, apps: apps))
+                            detail: detail, kind: kind, defaultValue: defaultValue,
+                            apps: apps, onValue: on))
         }
 
         for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
