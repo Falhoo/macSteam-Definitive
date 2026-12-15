@@ -270,7 +270,7 @@ MGF_VERSION="$(sed -n 's/^VERSION="\(.*\)"/\1/p' "$ROOT/macgamefix/app/build-app
 # (the app is ad-hoc signed, so this key is what proves an update is ours).
 # Until the key is pasted after ":-" below, builds leave updates off, as before.
 # Set MACSTEAM_FEED_URL="" to build a copy that never updates.
-SPARKLE_FEED_URL="${MACSTEAM_FEED_URL-https://raw.githubusercontent.com/Falhoo/macsteam/main/appcast.xml}"
+SPARKLE_FEED_URL="${MACSTEAM_FEED_URL-https://raw.githubusercontent.com/Falhoo/macSteam-Definitive/main/appcast.xml}"
 SPARKLE_PUBLIC_KEY="${MACSTEAM_SPARKLE_PUBLIC_KEY:-6RrQmVDggbP9mn2I5o7yJDyBtgr6/4PsrOI84sFg+XE=}"
 SPARKLE_PLIST=""
 if [ -n "$SPARKLE_FEED_URL" ] && [ -n "$SPARKLE_PUBLIC_KEY" ]; then

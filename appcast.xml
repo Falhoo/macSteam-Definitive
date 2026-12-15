@@ -5,6 +5,25 @@
     <description>Combined macSteam + NotProton releases. Add each one with scripts/appcast-add.sh.</description>
     <language>en</language>
     <item>
+      <title>Version 0.8.39</title>
+      <pubDate>Tue, 15 Dec 2026 14:31:11 GMT</pubDate>
+      <sparkle:version>0.8.39</sparkle:version>
+      <sparkle:shortVersionString>0.8.39</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<div style="white-space: pre-wrap">components: NotProton 1.3.1, MacGameFix 2.1.0
+macSteam 0.8.39 — first release from **[Falhoo/macSteam-Definitive](https://github.com/Falhoo/macSteam-Definitive)**, a fork of [crghofficial/macsteam](https://github.com/crghofficial/macsteam). Automatic updates now check this repo&#x27;s `appcast.xml`.
+
+- Bundles the real **NotProton 1.3.1** components (the earlier build shipped a stale payload). Fixes &quot;Game fixes unavailable because of NotProton version&quot;; the NotProton runner now reads the `processes` field.
+- OnlineFix runner patch re-applied to the 1.3.1 runner (whole-path exe parse + `WINEDLLOVERRIDES` block) and re-applied automatically after every NotProton component update.
+- **NotProton plugins are installed by default** after installing macSteam (all 7 plugins, Engine fixes, Game fixes rows, per-game rows).
+- Fixed the window being killed on launch while MacGameFix&#x27;s background agent was running.
+- Component updaters (NotProton 1.3.1, MacGameFix 2.1.0) keep following their own GitHub releases.</div>]]></description>
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.39/macSteam-0.8.39.dmg"
+                 type="application/octet-stream"
+                 sparkle:edSignature="j1znb8pQ1OHOaCshEluo//XwxccEBKmQEElJ99O3aiB+Y8VG4hUt0J1X+MIgVaq5UK/ersU2D56b2wZ6v094CA=="
+                 length="109333218" />
+    </item>
+    <item>
       <title>Version 0.8.37</title>
       <pubDate>Mon, 14 Dec 2026 20:56:06 GMT</pubDate>
       <sparkle:version>0.8.37</sparkle:version>
@@ -20,7 +39,7 @@ Before this one, an OnlineFix game&#x27;s DLL preferences were written into its 
 - A game&#x27;s properties have a Compatibility tab: NotProton&#x27;s own option rows for that game, switches and menus, written where NotProton reads them.
 - Settings says which NotProton and MacGameFix this build pins, and offers the update when a newer pair is out; both are tied to macSteam&#x27;s own version.
 - Achievements are written for imported games too, not only for ones added from the Store.</div>]]></description>
-      <enclosure url="https://github.com/Falhoo/macsteam/releases/download/v0.8.37/macSteam-0.8.37.dmg"
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.37/macSteam-0.8.37.dmg"
                  type="application/octet-stream"
                  sparkle:edSignature="Nb55MlgXILq7NpiIqNiEoSPb2ObbL2lXnZbG+h8CjFtcx1FPbWTRQ7XMm41aVbetujQXN1tse5GgcgNiFAGmCg=="
                  length="109071889" />
@@ -34,7 +53,7 @@ Before this one, an OnlineFix game&#x27;s DLL preferences were written into its 
       <description><![CDATA[<div style="white-space: pre-wrap">**Restart is about a second now.** The store card asks for the game&#x27;s page and stops waiting as soon as the window has moved, instead of always sitting through two- and four-second pauses before anything happens. Steam&#x27;s own quit and start are unchanged, so the window still comes back on the game with its achievements showing.
 
 **MacGameFix can remove a fix again.** Taking one out writes the same NotProton launch options as putting it in, but the app only offered to quit Steam when installing: removing a fix that lives in a launch-option row failed with &quot;Quit Steam first&quot; and the fix stayed installed. Removal now asks the same question (&quot;Restart Steam and Remove&quot;) and the row goes.</div>]]></description>
-      <enclosure url="https://github.com/Falhoo/macsteam/releases/download/v0.8.36/macSteam-0.8.36.dmg"
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.36/macSteam-0.8.36.dmg"
                  type="application/octet-stream"
                  sparkle:edSignature="rEABZ7zNbojN912SFFtMRrmWO08j5/Ngwa5uUcZC1pNfJI7Zk8MofaQweTfP01BjRX+9VqZaP/6MvRBt4WTyCQ=="
                  length="109003705" />
@@ -52,7 +71,7 @@ Before this one, an OnlineFix game&#x27;s DLL preferences were written into its 
 **MacGameFix installs recover from Steam&#x27;s &quot;Verify integrity of game files&quot;.** That check puts the game&#x27;s own DLL back and leaves the fix&#x27;s backup beside it, and every install script then refused to run (&quot;already exists and is not this fix&quot;). The scripts now clear the stale backup themselves, and `--restore` no longer asks you to delete it by hand.
 
 **The Install page stops claiming an update is available** when the copy in Steam.app is already the bundled one and only its version marker is old.</div>]]></description>
-      <enclosure url="https://github.com/Falhoo/macsteam/releases/download/v0.8.35/macSteam-0.8.35.dmg"
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.35/macSteam-0.8.35.dmg"
                  type="application/octet-stream"
                  sparkle:edSignature="Xa6DvNarSq/4/LVdayJY5mprOfR4v29ATeSPqXTJ+MZd5Z8EI4/hsx5KJhuy3+Rw81egfCTWUkMbv4HCHRKmCg=="
                  length="109002210" />
@@ -72,7 +91,7 @@ Now the app asks Steam&#x27;s own UI for the page, as soon as its window is on s
 Underneath, the app&#x27;s connection to Steam&#x27;s DevTools had been sending the wrong frame type and quietly never getting an answer — so going through Steam&#x27;s own UI always failed and every such change fell back to quitting the client. That is fixed, which also makes launch options and compatibility-tool changes go through Steam directly again.
 
 The card no longer says a second restart may be needed: one is now enough.</div>]]></description>
-      <enclosure url="https://github.com/Falhoo/macsteam/releases/download/v0.8.34/macSteam-0.8.34.dmg"
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.34/macSteam-0.8.34.dmg"
                  type="application/octet-stream"
                  sparkle:edSignature="stXHb9WKDjoTGa7OoHZP8hT+ST9lMJ2ZIJyoI0QGA55jt3JqVlmotU4Lf9ACn6bX3HfBSHhR/Jbjw/hn63h0Cw=="
                  length="109001464" />
@@ -90,7 +109,7 @@ The card no longer says a second restart may be needed: one is now enough.</div>
 **A game added with macSteam shows its achievements straight away.** The app&#x27;s own Store page (LuaTools and Hubcap) now writes the game&#x27;s achievement list into Steam&#x27;s library cache the moment the game is added, in the same way the Store card on Steam&#x27;s store page already did. The game&#x27;s page has its achievements on the first open, with no page-visit-then-restart dance.
 
 Also quieter: a game that genuinely has no achievements (most DLC) is no longer retried in the background for a minute after being added.</div>]]></description>
-      <enclosure url="https://github.com/Falhoo/macsteam/releases/download/v0.8.33/macSteam-0.8.33.dmg"
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.33/macSteam-0.8.33.dmg"
                  type="application/octet-stream"
                  sparkle:edSignature="7+GGGlszjfC8jdEibsfMNLED9+38/EU7XU5IjZfbHq6GkIA8Hnb/VnoVIfI+ADvt/VbN9cxOOHaQardroSmQDQ=="
                  length="109008965" />
@@ -111,7 +130,7 @@ The community&#x27;s achievement page for an app is public and carries the whole
 - One restart to add a game, and only for the library: the page load, the three second wait and the second restart are gone.
 - The &quot;View My Achievements&quot; page patch works on this client build again (its minified names had moved, so that page was failing to load).
 - A game with no achievements is remembered as such, so it is not re-read on every launch.</div>]]></description>
-      <enclosure url="https://github.com/Falhoo/macsteam/releases/download/v0.8.32/macSteam-0.8.32.dmg"
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.32/macSteam-0.8.32.dmg"
                  type="application/octet-stream"
                  sparkle:edSignature="W5ub77hv3N/qfDA1FqlRWjQewFRqpPhh1X0WTYLgFR6GWFWipkP6Ctny7TsMouxv1SyLtLnm21aLrhEY8hg/DQ=="
                  length="109001060" />
@@ -144,7 +163,7 @@ Every release is signed into `appcast.xml`, and the badge only ever installs a b
 signature matches the key in the app, so the feed cannot be swapped for something else.
 
 NotProton stays pinned at 1.3.1, as a matched pair with this build.</div>]]></description>
-      <enclosure url="https://github.com/Falhoo/macsteam/releases/download/v0.8.31/macSteam-0.8.31.dmg"
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.31/macSteam-0.8.31.dmg"
                  type="application/octet-stream"
                  sparkle:edSignature="/dqS4907uJ/rlI2Vn9cOV3pyrbtJL/HgIXRSlWU1/DuiKCWMom22zmYzA8iAt6QFjuPJRCQgU+ZxLjNPGIe1CA=="
                  length="108999144" />
@@ -162,7 +181,7 @@ NotProton stays pinned at 1.3.1, as a matched pair with this build.</div>]]></de
 carries, so the app, its window, the Dock and the disk image all show it.
 
 Nothing else changed. NotProton stays pinned at 1.3.1, as a matched pair with this build.</div>]]></description>
-      <enclosure url="https://github.com/Falhoo/macsteam/releases/download/v0.8.30/macSteam-0.8.30.dmg"
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.30/macSteam-0.8.30.dmg"
                  type="application/octet-stream"
                  sparkle:edSignature="RpdWvpOytzIRD1TgcJhSB4B9IlpyUGaZCaNo09LYJwYWf/eh4FXETf/I3bCKYHarcJfeF+uvaT++xjUdTjKTBQ=="
                  length="108946258" />
@@ -196,7 +215,7 @@ CrossOver first, because NotProton will not install without it:
   activates it.
 
 NotProton stays pinned at 1.3.1, as a matched pair with this build.</div>]]></description>
-      <enclosure url="https://github.com/Falhoo/macsteam/releases/download/v0.8.29/macSteam-0.8.29.dmg"
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.29/macSteam-0.8.29.dmg"
                  type="application/octet-stream"
                  sparkle:edSignature="86LlLAJf+fkeUQj4aNzKvY3MzlV2cvRMxiE21dIOVocXxDicSDZHdt0OhAl1ue/qwYrKknr5WMO/TP93Ehf4AA=="
                  length="108877418" />
@@ -229,7 +248,7 @@ MacGameFix fix; the Store&#x27;s plugin way leaves the game&#x27;s files alone e
 the exception, since they patch the same files: pick one.
 
 NotProton stays pinned at 1.3.1, as a matched pair with this build.</div>]]></description>
-      <enclosure url="https://github.com/Falhoo/macsteam/releases/download/v0.8.28/macSteam-0.8.28.dmg"
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.28/macSteam-0.8.28.dmg"
                  type="application/octet-stream"
                  sparkle:edSignature="rGFDBEgDRICaac+t8XpPbMBCYUKv6eC9OW8b84qVjAJBR+NPiCdUUlyvJ0yGK+d07M84A0qEqIcY9oTEXyE7BQ=="
                  length="108874843" />
@@ -267,7 +286,7 @@ that we do not condone piracy, and that buying it at
 [codeweavers.com/store](https://www.codeweavers.com/store) is what keeps CrossOver coming.
 
 NotProton stays pinned at 1.3.1, as a matched pair with this build.</div>]]></description>
-      <enclosure url="https://github.com/Falhoo/macsteam/releases/download/v0.8.27/macSteam-0.8.27.dmg"
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.27/macSteam-0.8.27.dmg"
                  type="application/octet-stream"
                  sparkle:edSignature="f6CgksTs8V6YotHiNQRkYXCF3MOk2uBauzQ3BSTIbrEQD0PZaNgMFPtoLsRptUJF1haX3cyE2Ye7Uvu6ddF0CQ=="
                  length="108873603" />
@@ -310,7 +329,7 @@ https://www.codeweavers.com/store. The screen links straight there.
   tooltip, for the titles MacGameFix supports.
 - Family-shared games keep working as in 0.8.25: a game the account merely borrows is never added
   as owned.</div>]]></description>
-      <enclosure url="https://github.com/Falhoo/macsteam/releases/download/v0.8.26/macSteam-0.8.26.dmg"
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.26/macSteam-0.8.26.dmg"
                  type="application/octet-stream"
                  sparkle:edSignature="a/km1Q56m2X3ENdI5eEwO0QWhms1b1wwW9lWroMoxLoC4jd1DEV1ZVHRuv5clQa3oEF1bbgBa+jww2zTxBQgCA=="
                  length="108859108" />
@@ -330,7 +349,7 @@ Steam leaves an empty `Game.app/Contents/MacOS` behind when it installs the Wind
 - With both on disk the card says the Windows version, since that is what starts, and mentions the leftover Mac build beside it.
 
 Nothing here is keyed to particular games. Also in this build: patching a Mac bundle keeps its hardened runtime and entitlements, which dyld needs for the libraries Steam injects; and an unlicensed Mac game starts as 480 so the session and the ticket agree.</div>]]></description>
-      <enclosure url="https://github.com/Falhoo/macsteam/releases/download/v0.8.12/macSteam-0.8.12.dmg"
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.12/macSteam-0.8.12.dmg"
                  type="application/octet-stream"
                  sparkle:edSignature="p/b8XRKh9H9IhMmIMB8ujAHhhIsM7uiKN7kf/N+zdtFX1NZ9RqopU9BzaiTm4o8nov0zqh5aZfRAUhsEKshGCw=="
                  length="89774225" />
@@ -350,7 +369,7 @@ Nothing here is keyed to particular games. Also in this build: patching a Mac bu
 Copies installed before this release cannot update themselves: install this one by hand, and later ones arrive on their own.
 
 Also in this build: the OnlineFix scanner reads more places for a Photon app id (Unity text assets, YAML, small binary settings), checks both encodings an id is stored in, and no longer loses a patch to a repair after a Steam verify.</div>]]></description>
-      <enclosure url="https://github.com/Falhoo/macsteam/releases/download/v0.8.11/macSteam-0.8.11.dmg"
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.11/macSteam-0.8.11.dmg"
                  type="application/octet-stream"
                  sparkle:edSignature="LGXr1i4WyKkOor+a2d6w59qQEdotTuYt60FPV8tmqqzIkShteB52u+hshLjaVJeBg17goHzj5ll+wxlcD9u1Bg=="
                  length="89787603" />
