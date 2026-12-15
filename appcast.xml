@@ -5,6 +5,22 @@
     <description>Combined macSteam + NotProton releases. Add each one with scripts/appcast-add.sh.</description>
     <language>en</language>
     <item>
+      <title>Version 0.8.40</title>
+      <pubDate>Tue, 15 Dec 2026 15:03:49 GMT</pubDate>
+      <sparkle:version>0.8.40</sparkle:version>
+      <sparkle:shortVersionString>0.8.40</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<div style="white-space: pre-wrap">components: NotProton 1.3.1, MacGameFix 2.1.0
+macSteam 0.8.40
+
+- Steam&#x27;s window no longer sticks on the loading screen when Google Drive rate-limits CloudRedirect (HTTP 403): a rate-limit reply now starts a short cooldown and the next cloud calls fail fast to the local saves instead of retrying five times each and running past Steam&#x27;s 12-second cloud deadline.
+- Built from the same tree as 0.8.39 (NotProton 1.3.1, OnlineFix runner repair, plugins by default).</div>]]></description>
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.40/macSteam-0.8.40.dmg"
+                 type="application/octet-stream"
+                 sparkle:edSignature="AihFZjNGmLQT/G7UNuc4mDMGXsFJRX4xq7RFxnKWEYWV96UqZtN3xIWpWSdz1QipkFrtjfWQ7X03FH9i9xc5Dg=="
+                 length="109333583" />
+    </item>
+    <item>
       <title>Version 0.8.39</title>
       <pubDate>Tue, 15 Dec 2026 14:31:11 GMT</pubDate>
       <sparkle:version>0.8.39</sparkle:version>
