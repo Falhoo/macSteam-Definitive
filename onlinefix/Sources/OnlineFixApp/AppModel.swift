@@ -230,6 +230,32 @@ final class AppModel: ObservableObject {
         return MacBundlePatch.state(in: Store.gameFolder(for: appID, name: name))
     }
 
+    /// The Terraria server launcher's environment fix state for a game.
+    func terrariaServerState(appID: Int) -> TerrariaServerPatch.State {
+        let name = games.first { $0.id == appID }?.name ?? ""
+        guard let folder = Store.gameFolder(for: appID, name: name) else { return .missing }
+        return TerrariaServerPatch.state(in: folder)
+    }
+
+    /// Writes or removes the unset at the top of Terraria's server launcher.
+    func setTerrariaServerEnvironment(_ on: Bool, game: ManagedGame) {
+        guard let index = games.firstIndex(where: { $0.id == game.id }) else { return }
+        guard let folder = Store.gameFolder(for: game.id, name: game.name) else {
+            fixMessage = "The game folder for Terraria was not found."
+            return
+        }
+        do {
+            try TerrariaServerPatch.setEnabled(on, in: folder)
+            games[index].patches.terrariaServerEnvironment = on
+            persist()
+            fixMessage = on
+                ? "Wrote the environment fix into Terraria's server launcher."
+                : "Put Terraria's original server launcher back."
+        } catch {
+            fixMessage = error.localizedDescription
+        }
+    }
+
     func macAppStatus(_ appID: Int) -> MacAppFix.Status? {
         let name = games.first { $0.id == appID }?.name ?? ""
         return MacAppFix.status(gameFolder: Store.gameFolder(for: appID, name: name))
@@ -814,6 +840,12 @@ final class AppModel: ObservableObject {
         // for the one everyone plays on, and the patch for it is made from the game's
         // own files here rather than kept per game.
         scanPhotonIDs(appID: game.id, name: game.name, force: true)
+        // A game update puts the original launcher back, so re-apply the Terraria
+        // server fix with the fix install when the switch is on.
+        if game.patches.terrariaServerEnvironment,
+           let folder = Store.gameFolder(for: game.id, name: game.name) {
+            try? TerrariaServerPatch.setEnabled(true, in: folder)
+        }
         persist()
     }
 

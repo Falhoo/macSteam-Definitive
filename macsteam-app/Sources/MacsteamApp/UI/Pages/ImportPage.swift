@@ -457,6 +457,12 @@ struct ImportPage: View {
                         Text("or choose them from disk")
                             .font(.callout)
                             .foregroundStyle(.secondary)
+                        Text("This is for when you have a zip of the lua files for your game. "
+                            + "If not, just use the Steam store page for any game and add it there.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: 460)
                     }
                     Button("Choose Files…") { model.pickZip() }
                         .buttonStyle(.glass)
