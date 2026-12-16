@@ -16,7 +16,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DMG="${1:?DMG path}"
 VERSION="${2:?version, e.g. 0.8.10}"
-URL="${3:-https://github.com/Falhoo/macSteam-Definitive/releases/download/v$VERSION/$(basename "$DMG")}"
+URL="${3:-https://github.com/Falhoo/macsteam/releases/download/v$VERSION/$(basename "$DMG")}"
 NOTES_FILE="${4:-}"
 APPCAST="${APPCAST:-$ROOT/appcast.xml}"
 

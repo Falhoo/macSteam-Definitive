@@ -16,20 +16,6 @@ using HttpUtil::HttpResp;
 // HTTP 429/403 hit counter for batch throughput telemetry.
 std::atomic<uint64_t> g_rateLimitHits{0};
 
-// A provider that answers "rate limited" stays busy for a while: every request in
-// that window is answered with the same 403 at once. Retrying each request five
-// times with backoff through that window made Steam's cloud fetches run past their
-// deadline (the client's window stayed on its loading screen for two minutes), so
-// the window is remembered here and those calls fail fast until it passes.
-static std::atomic<int64_t> g_rateLimitedUntilMs{0};
-static constexpr int64_t kRateLimitCooldownMs = 10000;
-
-static int64_t RateLimitNowMs() {
-    using namespace std::chrono;
-    return (int64_t)duration_cast<milliseconds>(
-        steady_clock::now().time_since_epoch()).count();
-}
-
 // In-flight upload byte cap (see header). Default 24 MB; overridden from
 // config.json "upload_inflight_mb" at DLL init.
 std::atomic<uint64_t> g_uploadInFlightCapBytes{24ull << 20};
@@ -246,8 +232,7 @@ HttpResp CloudProviderBase::ApiRequest(const char* method, const std::string& pa
                                         const std::string& body,
                                         const std::string& contentType) {
     // Exponential backoff with jitter: base 1s, factor 2x, up to 5 attempts.
-    // Retries on timeout (HTTP 0); a rate-limit reply (429 / 403+rateLimitExceeded) opens
-    // the cooldown above instead of retrying inside the caller.
+    // Retries on rate-limit (429 / 403+rateLimitExceeded) AND timeout (HTTP 0).
     static constexpr int kMaxAttempts = 5;
     static thread_local std::mt19937 rng{std::random_device{}()};
 
@@ -260,15 +245,6 @@ HttpResp CloudProviderBase::ApiRequest(const char* method, const std::string& pa
             LOG("%s Backoff %s %s: attempt %d, waiting %dms",
                 LogTag(), method, path.c_str(), attempt + 1, delayMs);
             std::this_thread::sleep_for(std::chrono::milliseconds(delayMs));
-        }
-        // Inside the provider's rate-limit window every request would come back 403:
-        // answer with the shape a rejected call gets so callers fall back to local now.
-        if (RateLimitNowMs() < g_rateLimitedUntilMs.load(std::memory_order_relaxed)) {
-            HttpResp busy;
-            busy.status = 403;
-            busy.body = R"({"error":{"errors":[{"reason":"rateLimitExceeded"}]}})";
-            g_rateLimitHits.fetch_add(1, std::memory_order_relaxed);
-            return busy;
         }
         auto token = GetAccessToken();
         if (token.empty()) {
@@ -288,17 +264,11 @@ HttpResp CloudProviderBase::ApiRequest(const char* method, const std::string& pa
         bool rateLimited = IsRateLimited(lastResp.status, lastResp.body);
         bool timedOut = (lastResp.status == 0);
         if (!rateLimited && !timedOut) return lastResp;
-        if (rateLimited) {
+        if (rateLimited)
             g_rateLimitHits.fetch_add(1, std::memory_order_relaxed);
-            g_rateLimitedUntilMs.store(RateLimitNowMs() + kRateLimitCooldownMs,
-                                       std::memory_order_relaxed);
-            LOG("%s Rate limited (%s attempt %d, HTTP %d), cooling down %lldms",
-                LogTag(), method, attempt + 1, lastResp.status,
-                (long long)kRateLimitCooldownMs);
-            return lastResp;
-        }
-        LOG("%s Timeout (%s attempt %d, HTTP %d), retrying",
-            LogTag(), method, attempt + 1, lastResp.status);
+        LOG("%s %s (%s attempt %d, HTTP %d), retrying",
+            LogTag(), rateLimited ? "Rate limited" : "Timeout",
+            method, attempt + 1, lastResp.status);
     }
     LOG("%s Retries exhausted for %s %s (HTTP %d)", LogTag(), method, path.c_str(), lastResp.status);
     return lastResp;

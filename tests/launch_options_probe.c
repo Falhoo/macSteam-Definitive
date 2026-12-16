@@ -27,6 +27,18 @@ static void check_quote(const char *in, const char *want, const char *what) {
     }
 }
 
+static void check_env(const char *in, const char *want, const char *what) {
+    char out[1024];
+    int got = sx_launch_options_env_form(out, in);
+    const char *shown = got ? out : "(shell)";
+    if (strcmp(shown, want) != 0) {
+        printf("FAIL %s\n  expected: %s\n  got:      %s\n", what, want, shown);
+        failures++;
+    } else {
+        printf("  ok    %s\n        %s\n", what, shown);
+    }
+}
+
 int main(void) {
     const char *game = "'/x/compatibilitytools.d/notproton-26.3/.'/run waitforexitandrun '/g/a.exe'";
     char line[512];
@@ -38,6 +50,19 @@ int main(void) {
     check(line, 1, "one assignment");
     check("DXVK_HUD=0", 1, "assignment only");
     check("  A=1", 1, "leading spaces");
+
+    printf("== a plain assignment line goes to env, quotes and all ==\n");
+    check_env("WINEDLLOVERRIDES=onlinefix64.dll=n;steam_api64.dll=n '/x/run' waitforexitandrun '/g/a.exe'",
+              "/usr/bin/env WINEDLLOVERRIDES=onlinefix64.dll=n;steam_api64.dll=n '/x/run' waitforexitandrun '/g/a.exe'",
+              "the OnlineFix line");
+    check_env("WINEMSYNC=1 CX_GRAPHICS_BACKEND=d3dmetal /x/run waitforexitandrun /g/a.exe",
+              "/usr/bin/env WINEMSYNC=1 CX_GRAPHICS_BACKEND=d3dmetal /x/run waitforexitandrun /g/a.exe",
+              "two assignments");
+    check_env("WINEDLLOVERRIDES='a=n;b=n' %command%", "(shell)", "a quoted value needs the shell");
+    check_env("WINEDLLOVERRIDES=\"a=n;b=n\" %command%", "(shell)", "a double-quoted value needs the shell");
+    check_env("A=1 sh -c 'x && y'", "/usr/bin/env A=1 sh -c 'x && y'", "sh -c keeps its quoted script");
+    check_env("/x/run %command%", "/usr/bin/env /x/run %command%", "a command on its own");
+    check_env("WINEDLLOVERRIDES=a=n", "(shell)", "assignment but no command");
 
     printf("== a semicolon list is quoted so the shell keeps it one word ==\n");
     check_quote("WINEDLLOVERRIDES=onlinefix64.dll=n;steam_api64.dll=n;steamoverlay64.dll=n '/x/run' waitforexitandrun '/g/a.exe'",

@@ -217,6 +217,7 @@ struct GlassShell: View {
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     UpdateBadge()
+                        .padding(.trailing, 2)
                 }
             }
         }

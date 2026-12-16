@@ -55,13 +55,24 @@ static int parse_shell_hook(const char *cmd, void *argv, int max, const char **r
     if (max != -1 || rest || !sx_launch_options_need_shell(cmd))
         return parse_shell_original(cmd, argv, max, rest);
 
-    size_t cap = 4 * strlen(cmd) + 16;
+    size_t cap = 4 * strlen(cmd) + 32;
     char  *prepared = malloc(cap);
     if (!prepared) return parse_shell_original(cmd, argv, max, rest);
+
+    // Plain assignments and a command: nothing a shell has to read, so the line goes
+    // to `env` as it stands. That keeps Steam's own splitter in charge and survives
+    // values with semicolons in them, which a shell would break apart.
+    if (sx_launch_options_env_form(prepared, cmd)) {
+        SX_LOG("[launch] options handed to env: %s", prepared);
+        int rc = parse_shell_original(prepared, argv, max, rest);
+        free(prepared);
+        return rc;
+    }
+
+    // Something else (quotes, $, a pipeline): a shell it is, with the semicolon
+    // lists made into one word first.
     sx_launch_options_quote_assignments(prepared, cmd);
 
-    // append_quoted turns one ' into four characters, so the room has to allow for
-    // that: the tool path itself arrives quoted.
     size_t cap2 = 4 * strlen(prepared) + 32;
     char  *wrapped = malloc(cap2);
     if (!wrapped) {

@@ -330,14 +330,38 @@ final class SystemStatus {
     func installCrossOver() async {
         guard isIdle else { return }
 
+        // Nothing is downloaded until this says what it is and what it costs:
+        // macSteam activates CrossOver without a CodeWeavers licence, and a
+        // licence bought at their store is what keeps CrossOver coming. The
+        // button that says so is not a formality, so it comes before the
+        // download in both cases: a fresh install and a replacement.
         let target = CrossOverInstaller.target
-        if FileManager.default.fileExists(atPath: target.path(percentEncoded: false)) {
-            let alert = NSAlert()
-            alert.messageText = String(localized: "CrossOver is already in /Applications.")
-            alert.informativeText = String(localized: "Install CrossOver \(CrossOverInstaller.defaultVersion) over it? The copy in /Applications is replaced.")
-            alert.addButton(withTitle: String(localized: "Install"))
-            alert.addButton(withTitle: String(localized: "Cancel"))
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let present = FileManager.default.fileExists(atPath: target.path(percentEncoded: false))
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = present
+            ? String(localized: "Install CrossOver \(CrossOverInstaller.defaultVersion) again?")
+            : String(localized: "Install CrossOver?")
+        alert.informativeText = [
+            present
+                ? String(localized: "The copy in /Applications is replaced. The download is close to a gigabyte, from CodeWeavers.")
+                : String(localized: "The download is close to a gigabyte, from CodeWeavers, and macOS asks for your administrator password."),
+            String(localized: "macSteam activates CrossOver without a licence so that games Steam no longer runs work out of the box. We do not condone piracy: if you can, buy CrossOver from CodeWeavers. It is the one company shipping this, and buying it is what keeps CrossOver coming."),
+            String(localized: "Buy it at https://www.codeweavers.com/store"),
+        ].joined(separator: "\n\n")
+        alert.addButton(withTitle: present
+            ? String(localized: "Install Again…")
+            : String(localized: "Download CrossOver…"))
+        alert.addButton(withTitle: String(localized: "Buy CrossOver…"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            break
+        case .alertSecondButtonReturn:
+            NSWorkspace.shared.open(URL(string: "https://www.codeweavers.com/store")!)
+            return
+        default:
+            return
         }
 
         await perform(from: String(localized: "Installing CrossOver…")) { progress in

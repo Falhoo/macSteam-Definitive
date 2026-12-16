@@ -14,3 +14,6 @@ int sx_launch_options_need_shell(const char *cmd);
 // value holds a semicolon, so the shell keeps it as one word. `out` must hold
 // 2 extra bytes per assignment plus the line itself. Returns the length written.
 size_t sx_launch_options_quote_assignments(char *out, const char *src);
+
+// The line as `/usr/bin/env NAME=value … <command>`, or 0 when a shell is needed.
+int sx_launch_options_env_form(char *out, const char *cmd);

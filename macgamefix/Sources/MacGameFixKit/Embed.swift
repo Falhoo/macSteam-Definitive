@@ -80,24 +80,6 @@ public enum MacGameFixEmbed {
         model.refreshPlugins()
     }
 
-    /// Installs macSteam's default NotProton plugins right after macSteam itself is
-    /// installed: every plugin MacGameFix carries, the rows for every game and the Game
-    /// fixes entry, and the rows the catalog switches on for its games. A Mac that already
-    /// has the plugins note keeps its choices. What was done, in the window's Log too.
-    @MainActor
-    @discardableResult
-    public static func installPluginsByDefault() async -> [String] {
-        prepare()
-        let said = await Task.detached(priority: .utility) {
-            NotProtonPlugins.installByDefault()
-        }.value
-        if !said.isEmpty {
-            WindowLog.shared.note("NotProton plugins — installed by default", said.joined(separator: "\n"))
-        }
-        model.refreshPlugins()
-        return said
-    }
-
     /// What macSteam runs for --mgf-agent: MacGameFix's background work, no window.
     @MainActor
     public static func runAgent() -> Never {

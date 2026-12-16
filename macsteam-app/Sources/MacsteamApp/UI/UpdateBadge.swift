@@ -27,10 +27,7 @@ struct UpdateBadge: View {
     /// corner most of the time and a small pill when something is waiting.
     private var label: some View {
         HStack(spacing: 6) {
-            // Fixed box so the glyph stays centered in the badge for every state:
-            // a smaller symbol otherwise sits 1–2 pt left of the background's centre.
             glyph
-                .frame(width: 16, height: 16)
             if let version = updater.state.version {
                 Text(version)
                     .font(.caption.weight(.semibold))

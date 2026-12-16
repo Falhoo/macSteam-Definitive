@@ -118,6 +118,7 @@ final class AppsPropertiesModel: ObservableObject {
     // Compatibility tab: NotProton's per-game option rows.
     @Published private(set) var compatibilityRows: [NotProtonCompatibility.Row] = []
     @Published private(set) var compatibilityMessage = ""
+    private var compatibilitySave: Task<Void, Never>?
 
     init(appID: Int, gameName: String) {
         self.appID = appID
@@ -141,11 +142,16 @@ final class AppsPropertiesModel: ObservableObject {
     }
 
     func setCompatibility(_ row: NotProtonCompatibility.Row, to value: String?) {
-        guard NotProtonCompatibility.set(value, for: row, appID: appID) else {
-            compatibilityMessage = "Steam has no settings for this game yet: launch it once."
-            return
+        let previous = compatibilitySave
+        compatibilitySave = Task {
+            await previous?.value
+            guard await NotProtonCompatibility.set(value, for: row, appID: appID) else {
+                compatibilityMessage = "Could not save this setting. Close Steam and try again."
+                return
+            }
+            compatibilityMessage = ""
+            objectWillChange.send()
         }
-        compatibilityMessage = ""
     }
 
     // MARK: OnlineFix
@@ -426,8 +432,8 @@ struct AppsPropertiesView: View {
             switch row.kind {
             case .toggle:
                 Toggle(row.label, isOn: Binding(
-                    get: { value == row.onValue },
-                    set: { model.setCompatibility(row, to: $0 ? row.onValue : nil) }))
+                    get: { value == "1" || value.lowercased() == "true" },
+                    set: { model.setCompatibility(row, to: $0 ? "1" : "0") }))
                     .labelsHidden()
             case .choice(let choices):
                 Picker(row.label, selection: Binding(

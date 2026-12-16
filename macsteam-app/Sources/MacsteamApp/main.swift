@@ -302,11 +302,6 @@ if CommandLine.arguments.contains("--install") {
         do {
             try SteamInstaller.install(sourceDylib: dylib)
             print("Installed macSteam into /Applications/Steam.app")
-            // The NotProton plugins are installed by default with macSteam, as the Install
-            // page does after its install: every plugin MacGameFix carries and its rows.
-            for line in await MacGameFixEmbed.installPluginsByDefault() {
-                print("Plugins: \(line)")
-            }
             exit(EXIT_SUCCESS)
         } catch {
             FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
@@ -320,10 +315,6 @@ if CommandLine.arguments.contains("--install") {
 // fixes up to date without a window. Inside macSteam the same code runs from here,
 // for --mgf-agent. It never returns.
 if CommandLine.arguments.contains("--mgf-agent") {
-    // The agent runs windowless from the LaunchAgent: without this AppKit registers it as a
-    // regular app, and the window's single-instance check quits the next launch of macSteam
-    // while the agent is up.
-    NSApplication.shared.setActivationPolicy(.prohibited)
     Task { @MainActor in MacGameFixEmbed.runAgent() }
     dispatchMain()
 }

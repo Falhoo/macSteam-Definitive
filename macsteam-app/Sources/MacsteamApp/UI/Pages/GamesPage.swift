@@ -77,7 +77,7 @@ struct GamesPage: View {
             )
             Spacer(minLength: 24)
             Picker("Section", selection: $model.tab) {
-                ForEach([GamesTab.library, .onlineFix, .add]) { tab in
+                ForEach(GamesTab.allCases) { tab in
                     Text(tab.title).tag(tab)
                 }
             }

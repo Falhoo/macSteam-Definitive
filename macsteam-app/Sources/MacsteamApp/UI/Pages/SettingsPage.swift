@@ -20,11 +20,10 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var accountText = "Not signed in"
     @Published private(set) var isSignedIn = false
     @Published private(set) var isAuthBusy = false
-    /// NotProton and MacGameFix update independently from their own GitHub
-    /// releases (ComponentUpdater.swift).
-    @Published private(set) var componentStates: [ComponentUpdater.Component: ComponentUpdater.State] = [:]
-    @Published private(set) var componentsChecking = false
-    @Published private(set) var componentAutoUpdates = ComponentUpdater.shared.autoUpdates
+    /// What this build carries and what the newest release does, for the two
+    /// components macSteam ships (Components.swift).
+    @Published private(set) var notProtonComponent = Components.State.unknown
+    @Published private(set) var macGameFixComponent = Components.State.unknown
 
     private var subscriptions: Set<AnyCancellable> = []
 
@@ -42,14 +41,6 @@ final class SettingsModel: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] state in self?.updateState = state }
             .store(in: &subscriptions)
-        ComponentUpdater.shared.$states
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] states in self?.componentStates = states }
-            .store(in: &subscriptions)
-        ComponentUpdater.shared.$isChecking
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] checking in self?.componentsChecking = checking }
-            .store(in: &subscriptions)
         reload()
     }
 
@@ -64,38 +55,22 @@ final class SettingsModel: ObservableObject {
         refreshLuaToolsAuth()
     }
 
-    /// NotProton and MacGameFix follow their own GitHub releases.
+    /// NotProton and MacGameFix are pinned to this build: a newer one is a newer
+    /// macSteam, so the answer is also what the update button offers.
     func refreshComponents() async {
-        await ComponentUpdater.shared.checkAll(autoInstall: false)
+        let release = await Components.newestRelease()
+        notProtonComponent = Components.notProton(release: release)
+        macGameFixComponent = Components.macGameFix(release: release)
     }
 
-    func componentState(_ c: ComponentUpdater.Component) -> ComponentUpdater.State {
-        componentStates[c] ?? ComponentUpdater.shared.state(for: c)
-    }
-
-    func updateComponent(_ c: ComponentUpdater.Component) {
-        ComponentUpdater.shared.update(c)
-    }
-
-    func setComponentAutoUpdates(_ on: Bool) {
-        ComponentUpdater.shared.autoUpdates = on
-        componentAutoUpdates = on
-    }
-
-    func componentDetail(_ c: ComponentUpdater.Component) -> String {
-        let state = componentState(c)
+    func componentDetail(_ state: Components.State, name: String) -> String {
         switch state {
+        case .unknown:
+            "This build does not record which \(name) it carries."
         case .current(let version):
-            return "\(c.title) \(version) — up to date."
-        case .available(let version, let current):
-            return "\(c.title) \(version) is available"
-                + (current.map { " (installed \($0))" } ?? "") + "."
-        case .working(let version):
-            return "Downloading and installing \(c.title) \(version)…"
-        case .installed(let version):
-            return "\(c.title) \(version) is installed. Restart macSteam to load it."
-        case .failed(let why):
-            return "Couldn’t update \(c.title): \(why)"
+            "\(name) \(version), the one this build pins."
+        case .newer(let carried, let release, let app):
+            "\(name) \(release) ships with macSteam \(app). This build carries \(carried)."
         }
     }
 
@@ -286,44 +261,19 @@ struct SettingsPage: View {
                 }
             }
 
-            GlassSection(title: "Components") {
-                ForEach(Array(ComponentUpdater.Component.allCases.enumerated()), id: \.element) { index, component in
-                    if index > 0 { RowDivider() }
-                    GlassRow(title: component.title, subtitle: model.componentDetail(component)) {
-                        switch model.componentState(component) {
-                        case .available(let version, _):
-                            Button("Update \(component.title) to \(version)") {
-                                model.updateComponent(component)
-                            }
+            GlassSection(title: "What macSteam ships") {
+                GlassRow(title: "NotProton", subtitle: model.componentDetail(model.notProtonComponent, name: "NotProton")) {
+                    if model.notProtonComponent.isNewer {
+                        Button("Update macSteam") { model.checkForUpdates() }
                             .buttonStyle(.glass)
-                        case .working:
-                            ProgressView()
-                                .controlSize(.small)
-                        case .installed:
-                            Text("Restart macSteam")
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
-                        default:
-                            EmptyView()
-                        }
                     }
                 }
                 RowDivider()
-                GlassRow(title: "Install component updates automatically",
-                         subtitle: "NotProton and MacGameFix are updated from their own GitHub "
-                            + "releases when a newer one turns up. macSteam updates separately.") {
-                    Toggle("Install component updates automatically",
-                           isOn: Binding(get: { model.componentAutoUpdates },
-                                         set: { model.setComponentAutoUpdates($0) }))
-                        .labelsHidden()
-                }
-                RowDivider()
-                GlassRow(title: "Component updates") {
-                    Button(model.componentsChecking ? "Checking…" : "Check Now") {
-                        Task { await model.refreshComponents() }
+                GlassRow(title: "MacGameFix", subtitle: model.componentDetail(model.macGameFixComponent, name: "MacGameFix")) {
+                    if model.macGameFixComponent.isNewer {
+                        Button("Update macSteam") { model.checkForUpdates() }
+                            .buttonStyle(.glass)
                     }
-                    .buttonStyle(.glass)
-                    .disabled(model.componentsChecking)
                 }
             }
 

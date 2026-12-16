@@ -741,10 +741,6 @@ struct PatchSheetView: View {
                     RowDivider()
                     macPatchRow(game, binding)
                 }
-                if game.id == 105600 {
-                    RowDivider()
-                    terrariaServerRow(game)
-                }
                 if showsPhotonRow(game) {
                     RowDivider()
                     photonRow(game)
@@ -857,46 +853,6 @@ struct PatchSheetView: View {
                 .toggleStyle(.switch)
                 .controlSize(.small)
                 .disabled(!state.canPatch)
-            }
-            if let message = state.message {
-                note(message, warning: true)
-                    .transition(.blurReplace)
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 15)
-        .animation(.smooth(duration: 0.25), value: state.isPatched)
-    }
-
-    /// Terraria's dedicated server launcher is a shell script that starts the
-    /// server as a child of the client, so it inherits macSteam's injected
-    /// libraries and does not survive them. Clearing the two variables at the top
-    /// of the script lets the server start clean.
-    private func terrariaServerRow(_ game: ManagedGame) -> some View {
-        let state = model.terrariaServerState(appID: game.id)
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Server environment fix")
-                        .font(.body.weight(.medium))
-                    Text("Terraria's dedicated server launcher is a shell script, and the "
-                         + "server inherits macSteam's injected libraries when it starts. "
-                         + "This writes an unset into the launcher so the server starts "
-                         + "clean; the untouched script is kept beside it.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .lineSpacing(1.5)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 16)
-                Toggle("Server environment fix", isOn: Binding(
-                    get: { state.isPatched },
-                    set: { model.setTerrariaServerEnvironment($0, game: game) }
-                ))
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .disabled(!state.canPatch && !state.isPatched)
             }
             if let message = state.message {
                 note(message, warning: true)

@@ -159,6 +159,13 @@ gfr_row_tools() {
 gfr_rosetta() {
   local tool pattern any=0
   tool="$(GFR_APP="$GFR_APPID" gfr_tool)"
+  # The stable runner's record says CrossOver 26.3, without the word Rosetta.
+  # Use it only when Steam has no mapping; a mapped FEX tool still takes precedence.
+  if [ -z "$tool" ]; then
+    case "$(/usr/bin/sed -n 2p "$(dirname "$GFR_PFX")/notproton-build" 2>/dev/null)" in
+      "CrossOver 26"|"CrossOver 26."*) tool=notproton-26 ;;
+    esac
+  fi
   if [ -n "$tool" ]; then
     while IFS= read -r pattern; do
       [ -n "$pattern" ] || continue
@@ -183,7 +190,9 @@ gfr_say_tool() {
 # What the game runs under, for what an install says.
 gfr_tool_said() {
   local tool; tool="$(GFR_APP="$GFR_APPID" gfr_tool)"
-  if [ -n "$tool" ]; then printf 'under the tool %s' "$tool"; else printf 'on a NotProton FEX tool'; fi
+  if [ -n "$tool" ]; then printf 'under the tool %s' "$tool"
+  elif /usr/bin/sed -n 2p "$(dirname "$GFR_PFX")/notproton-build" 2>/dev/null | /usr/bin/grep -qi FEX; then printf 'on a NotProton FEX tool'
+  else printf 'under an unidentified compatibility tool'; fi
 }
 
 # A game that was never started has no prefix, and NotProton has written nothing beside where
@@ -466,7 +475,9 @@ gfr_main() {
   esac
   # An install. With no way named it keeps the way in place: the agent installs again after a
   # new catalog, and must not move a fix from NotProton's plugins folder into the game's.
-  if [ -z "$way" ]; then if gfr_present; then way=plugin; else way=folder; fi; fi
+  if [ -z "$way" ]; then
+    if gfr_present && gfr_can; then way=plugin; else way=folder; fi
+  fi
   if [ "$way" = folder ]; then
     # Beside the game: the row's way goes first, or the fix would load twice.
     gfr_restore || exit 1

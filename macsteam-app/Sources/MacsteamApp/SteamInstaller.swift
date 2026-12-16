@@ -153,14 +153,8 @@ enum SteamInstaller {
         copies.append("for f in /Applications/Steam.app/Contents/MacOS/*.dylib; do /usr/bin/codesign -f -s - \"$f\"; done")
 
         let plist = Paths.steamAppInfoPlist.path
-        // The list is decided from the files about to be copied, not the ones already
-        // in the bundle: on a first install nothing is there yet, and on a reinstall
-        // the destination may hold an older build.
-        let insert = (insertList(sources: [(Paths.steamAppInjectedDylib, sourceDylib),
-                                           (Paths.steamAppCloudRedirectDylib, cloudSource),
-                                           (Paths.steamAppOnlineFixDylib, onlinefixSource),
-                                           (Paths.steamApp.appendingPathComponent("Contents/MacOS/notproton.dylib"),
-                                            notproton)])).joined(separator: ":")
+        let insert = (copyOrder(cloud: cloudSource != nil, onlinefix: onlinefixSource != nil,
+                                notproton: notproton != nil)).joined(separator: ":")
         var plistLines: [String] = []
         for (key, value) in [("DYLD_INSERT_LIBRARIES", insert),
                               ("ONLINEFIX_SIG", Paths.onlineFixRuntimeDir.path),
@@ -197,41 +191,14 @@ enum SteamInstaller {
         registerBundle()
     }
 
-    /// The injection list built from where each dylib is coming *from*, in load
-    /// order: macSteam first, CloudRedirect's runtime next, then NotProton's.
-    ///
-    /// The destination path is what goes into `LSEnvironment`, but the architecture
-    /// is read from the source, because on a first install the destination does not
-    /// exist yet. An entry whose source is missing is left out.
-    /// Test seam for `insertList`: the launcher's architecture is passed in so the
-    /// rule can be exercised without a Steam installed.
-    static func insertListForTesting(sources: [(destination: URL, source: URL?)],
-                                     launcherIntelOnly: Bool) -> [String] {
-        insertList(sources: sources, launcherIntelOnly: launcherIntelOnly)
-    }
-
-    private static func insertList(sources: [(destination: URL, source: URL?)]) -> [String] {
-        insertList(sources: sources, launcherIntelOnly: steamLauncherIsIntelOnly())
-    }
-
-    private static func insertList(sources: [(destination: URL, source: URL?)],
-                                   launcherIntelOnly: Bool) -> [String] {
-        var paths: [String] = []
-        var skipped: [String] = []
-        for (destination, source) in sources {
-            guard let source, FileManager.default.fileExists(atPath: source.path) else { continue }
-            let archs = architectures(of: source.path)
-            if launcherIntelOnly && !archs.contains("x86_64") {
-                skipped.append(source.lastPathComponent)
-                continue
-            }
-            paths.append(destination.path)
-        }
-        if !skipped.isEmpty {
-            AppLog.write("left out of Steam's injection list (arm64-only, Steam runs Intel): "
-                         + skipped.joined(separator: ", "), category: "install")
-        }
-        return paths
+    private static func copyOrder(cloud: Bool, onlinefix: Bool, notproton: Bool) -> [String] {
+        // The insertion list in the order the dylibs have to load: macSteam first,
+        // CloudRedirect's runtime next, NotProton's dylib last.
+        var order = ["/Applications/Steam.app/Contents/MacOS/macsteam.dylib"]
+        if cloud { order.append("/Applications/Steam.app/Contents/MacOS/cloud_redirect.dylib") }
+        if onlinefix { order.append("/Applications/Steam.app/Contents/MacOS/onlinefix.dylib") }
+        if notproton { order.append("/Applications/Steam.app/Contents/MacOS/notproton.dylib") }
+        return order
     }
 
     static func bundledDylibVersion() -> String? {
@@ -296,7 +263,10 @@ enum SteamInstaller {
         restoreNotProtonDylib()
 
         do {
-            try replaceInPlace(from: sourceDylib, to: Paths.steamAppInjectedDylib)
+            if fm.fileExists(atPath: Paths.steamAppInjectedDylib.path) {
+                try fm.removeItem(at: Paths.steamAppInjectedDylib)
+            }
+            try fm.copyItem(at: sourceDylib, to: Paths.steamAppInjectedDylib)
 
             // Write the deployed version so update checks can compare against it.
             if let version = bundledDylibVersion() {
@@ -367,49 +337,6 @@ enum SteamInstaller {
         lsEnvironmentInsert()?.split(separator: ":").map(String.init) ?? []
     }
 
-    /// The CPU architectures a Mach-O file at `path` carries, or none when it is
-    /// missing or not a Mach-O.
-    static func architectures(of path: String) -> Set<String> {
-        let out = Subprocess.run("/usr/bin/lipo", ["-archs", path])
-        guard out.code == 0 else { return [] }
-        return Set(out.stdout.split(whereSeparator: { $0 == " " || $0 == "\n" }).map(String.init))
-    }
-
-    /// Whether Steam's own launcher runs as x86_64 only.
-    ///
-    /// Steam ships this bundle as an x86_64 process on Apple Silicon (it runs under
-    /// Rosetta), and it only becomes universal once its own self-update has replaced
-    /// the launcher. An arm64-only dylib in `LSEnvironment` cannot be loaded into an
-    /// x86_64 process: dyld aborts the launch before Steam draws anything, which is
-    /// exactly how a working Steam ends up not starting at all. The check therefore
-    /// follows the launcher's own slice rather than assuming either one.
-    static func steamLauncherIsIntelOnly() -> Bool {
-        let archs = architectures(of: Paths.steamAppExecutable.path)
-        guard !archs.isEmpty else { return true }   // unreadable: the safe answer
-        return !archs.contains("arm64")
-    }
-
-    /// The dylibs that may go in the injection list, and the reason for anything
-    /// left out, so a refused library is reported instead of silently killing Steam.
-    /// `launcherIntelOnly` is passed in so this can be exercised without a Steam
-    /// installed; the callers use `steamLauncherIsIntelOnly()`.
-    static func injectableDylibs(_ candidates: [URL],
-                                 launcherIntelOnly: Bool = steamLauncherIsIntelOnly())
-        -> (paths: [String], skipped: [String]) {
-        var paths: [String] = []
-        var skipped: [String] = []
-        for url in candidates {
-            guard FileManager.default.fileExists(atPath: url.path) else { continue }
-            let archs = architectures(of: url.path)
-            if launcherIntelOnly && !archs.contains("x86_64") {
-                skipped.append(url.lastPathComponent)
-                continue
-            }
-            paths.append(url.path)
-        }
-        return (paths, skipped)
-    }
-
     private static func mergedInsertList() -> String {
         // macSteam's dylib first, then CloudRedirect's runtime, then anything else
         // already in the list (NotProton's dylib, for the combined app).
@@ -419,24 +346,16 @@ enum SteamInstaller {
         // NotProton's dylib is named outright as well: after a Steam update it came
         // back to the bundle but was not in the list any more, and "keep what the list
         // already has" cannot reintroduce it.
-        //
-        // Every entry is arch-checked against the launcher. CloudRedirect's macOS
-        // transport is arm64-only by design, so on an Intel-launcher Steam it is left
-        // out (Cloud Saves then reports why) instead of aborting Steam's launch.
         let notproton = Paths.steamApp.appendingPathComponent("Contents/MacOS/notproton.dylib")
-        let candidates = [Paths.steamAppInjectedDylib,
-                          Paths.steamAppCloudRedirectDylib,
-                          notproton]
-        let (ours, skipped) = injectableDylibs(candidates)
-        if !skipped.isEmpty {
-            AppLog.write("left out of Steam's injection list (arm64-only, Steam runs Intel): "
-                         + skipped.joined(separator: ", "), category: "install")
-        }
+        let ours = [Paths.steamAppInjectedDylib,
+                    Paths.steamAppCloudRedirectDylib,
+                    notproton]
+            .map(\.path)
+            .filter { FileManager.default.fileExists(atPath: $0) }
         let existing = insertedLibraries().filter {
             !ours.contains($0)
-                && !candidates.map(\.path).contains($0)
                 && $0 != Paths.steamAppOnlineFixDylib.path
-                && injectableDylibs([URL(fileURLWithPath: $0)]).paths.contains($0)
+                && FileManager.default.fileExists(atPath: $0)
         }
         return (ours + existing).joined(separator: ":")
     }
@@ -556,83 +475,21 @@ enum SteamInstaller {
         }
     }
 
-    /// Copies `source` over `target` in place, the way `cp -f` does.
-    ///
-    /// `FileManager.copyItem` refuses a destination that already exists, and
-    /// `removeItem` followed by `copyItem` is refused outright for anything inside
-    /// Steam.app: macOS treats removing a file from a signed bundle as invalidating
-    /// it, while overwriting the file's own bytes is allowed (as the user). So the
-    /// copy truncates the destination and writes into it, and leaves the signing step
-    /// that follows to reseal the bundle.
-    static func replaceInPlace(from source: URL, to target: URL) throws {
-        let data = try Data(contentsOf: source)
-        let fd = open(target.path, O_WRONLY | O_TRUNC | O_CREAT, 0o755)
-        guard fd >= 0 else {
-            let code = errno
-            if code == EACCES || code == EPERM { throw PermissionDenied() }
-            throw StepFailure(step: "Copy \(target.lastPathComponent)",
-                              detail: String(cString: strerror(code)))
-        }
-        defer { close(fd) }
-        var written = 0
-        try data.withUnsafeBytes { raw in
-            guard let base = raw.baseAddress else { return }
-            while written < raw.count {
-                let n = write(fd, base + written, raw.count - written)
-                if n < 0 {
-                    if errno == EINTR { continue }
-                    let code = errno
-                    if code == EACCES || code == EPERM { throw PermissionDenied() }
-                    throw StepFailure(step: "Copy \(target.lastPathComponent)",
-                                      detail: String(cString: strerror(code)))
-                }
-                written += n
-            }
-        }
-        _ = fsync(fd)
-    }
-
     // MARK: - Preflight
 
-    /// Whether this process may replace a file that is already inside Steam.app.
-    ///
-    /// Creating a *new* file there proves nothing: App Management lets that through
-    /// and only refuses a change to a file the bundle's signature covers, which is
-    /// every dylib the installer has to replace. It has to be an in-place overwrite
-    /// as well: an atomic write renames a new file over the old one, and macOS
-    /// refuses that for a sealed bundle even as root, while `cp` (truncate and write)
-    /// succeeds as the user. So the probe opens Steam's own launcher and rewrites its
-    /// first byte with the value that is already there, which is exactly the
-    /// operation the install then performs.
     static func ensureModifiable() throws {
-        let probe = Paths.steamAppExecutable
-        let fd = open(probe.path, O_RDWR)
-        guard fd >= 0 else {
-            let code = errno
-            if code == EACCES || code == EPERM {
-                throw PermissionDenied()
-            }
-            throw StepFailure(step: "Check Steam.app access",
-                              detail: String(cString: strerror(code)))
-        }
-        defer { close(fd) }
-
-        var byte: UInt8 = 0
-        guard pread(fd, &byte, 1, 0) == 1 else {
-            throw StepFailure(step: "Check Steam.app access",
-                              detail: "Could not read \(probe.lastPathComponent).")
-        }
-        if pwrite(fd, &byte, 1, 0) != 1 {
-            let code = errno
-            if code == EACCES || code == EPERM {
-                throw PermissionDenied()
-            }
-            throw StepFailure(step: "Check Steam.app access",
-                              detail: String(cString: strerror(code)))
-        }
-        if fsync(fd) != 0 {
-            throw StepFailure(step: "Check Steam.app access",
-                              detail: String(cString: strerror(errno)))
+        let probe = Paths.steamApp
+            .appendingPathComponent("Contents/MacOS/.macsteam-write-probe")
+        let fm = FileManager.default
+        do {
+            try Data().write(to: probe, options: .atomic)
+            try? fm.removeItem(at: probe)
+        } catch let e as NSError
+            where e.domain == NSCocoaErrorDomain
+               && (e.code == NSFileWriteNoPermissionError || e.code == NSFileWriteVolumeReadOnlyError) {
+            throw PermissionDenied()
+        } catch {
+            throw StepFailure(step: "Check Steam.app access", detail: error.localizedDescription)
         }
     }
 }

@@ -15,6 +15,10 @@
     "digest": "af3b28cb4ad75e1f723a71156a8790bca8cda03ea2418dd8968196e503caba00",
     "version": "1.0.0"
   },
+  "NOTPROTON_MGF_UTAWARERUMONO@any": {
+    "digest": "ee721214824b71bbf90dddcbbe7e471b6e01696c80414010f9a78cfde35390bc",
+    "version": "1.0.0"
+  },
   "NOTPROTON_OPUS_VP9@any": {
     "digest": "ba430704e4a73be940e6cb28580e58858bbd3d36dc4e0bb38c43e29c4137bc05",
     "version": "1.1.0"
