@@ -1,169 +1,230 @@
-# macsteam 
+# macSteam Definitive
 
-"Steam unlock client" for macOS. ARM macOS, specifically. **This does not support Intel Macs!**
+<p align="center">
+  <img src="docs/images/hero.svg" alt="macSteam Definitive — the unified Steam companion for Apple silicon" width="100%">
+</p>
 
-## Huh?
+<p align="center">
+  <a href="https://github.com/Falhoo/macSteam-Definitive/releases/latest"><img src="docs/images/buttons/download.svg" alt="Download DMG"></a>
+  <a href="#quick-start"><img src="docs/images/buttons/install.svg" alt="Quick Start"></a>
+  <a href="https://github.com/Falhoo/macSteam-Definitive/releases"><img src="docs/images/buttons/releases.svg" alt="Releases"></a>
+  <a href="https://github.com/Falhoo/macSteam-Definitive/issues/new"><img src="docs/images/buttons/issues.svg" alt="Report an Issue"></a>
+</p>
 
+<p align="center">
+  <img alt="Release" src="https://img.shields.io/github/v/release/Falhoo/macSteam-Definitive?style=for-the-badge&amp;label=release&amp;labelColor=0F172A&amp;color=2563EB">
+  <img alt="macOS 26+" src="https://img.shields.io/badge/macOS-26%2B-0EA5E9?style=for-the-badge&amp;labelColor=0F172A">
+  <img alt="Apple silicon" src="https://img.shields.io/badge/Apple%20silicon-ARM64-10B981?style=for-the-badge&amp;labelColor=0F172A">
+  <img alt="SwiftUI" src="https://img.shields.io/badge/SwiftUI-6-7C3AED?style=for-the-badge&amp;labelColor=0F172A">
+  <img alt="License" src="https://img.shields.io/badge/License-AGPL--3.0-3B82F6?style=for-the-badge&amp;labelColor=0F172A">
+  <img alt="Stars" src="https://img.shields.io/github/stars/Falhoo/macSteam-Definitive?style=for-the-badge&amp;labelColor=0F172A&amp;color=F59E0B">
+</p>
 
-## How?
+<p align="center">
+  <strong>One polished macOS companion for Steam — unlock, play, fix, route and sync without leaving the app.</strong><br>
+  macSteam · OnlineFix · NotProton · MacGameFix · CloudRedirect · LuaTools &amp; Hubcap<br>
+  <sub>The Definitive fork of macSteam, with credit to <a href="https://github.com/crghofficial/macsteam">Selectively11</a>, <a href="https://github.com/NotProtonNot/NotProton">NotProtonNot</a>, <a href="https://github.com/MathiasKowoll/MacGameFix">MathiasKowoll</a> and <a href="https://github.com/ElfariaKensington">ElfariaKensington</a>.</sub>
+</p>
 
-1. The config app deploys a dylib 'into' the Steam app bundle. 
-2. A dylib (`macsteam.dylib`) is injected into Steam on launch, which does the unlock work.
+> [!IMPORTANT]
+> Requires **Apple silicon** and **macOS 26 or later**. Intel Macs are not supported. A Steam installation at `/Applications/Steam.app` is required for everything macSteam installs into Steam. A valid original game licence is still required for the games you play.
 
-Pretty boring. 
+> [!WARNING]
+> Release builds are **ad hoc signed and not Apple-notarized**. On first launch macOS may ask you to approve the app in **System Settings → Privacy & Security**. Only approve a download you trust. OnlineFix, CloudRedirect and the CrossOver activation are experimental and not condoned as a replacement for buying the games and CrossOver you use.
 
-On Steam startup, macsteam also hides the “From the library of…” row (including
-the lender avatar/status) and the legacy library-sharing retirement notice.
-The patch preserves the JavaScript file's byte length to avoid triggering Steam's
-startup size repair, and reapplies when macsteam loads after an update. It only
-changes the UI; sharing permissions are unaffected. The rows are found by their
-stable CSS-module names, so Steam's per-build identifier renaming doesn't matter;
-if a bundle no longer contains them, it is left unchanged.
+---
 
-## macSteam Config
+## Contents
 
-The companion app can handle all the basics. It can deploy the macSteam dylib, it can import games, you can use it to remove games from your unlock list, you can toggle the features that support being toggled (with more to come). You can also edit the config by hand by going to ```~/Library/Application Support/macSteam``` and editing the config file.
+- [Highlights](#highlights)
+- [Screenshots](#screenshots)
+- [Feature Tour](#feature-tour)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Quick Start](#quick-start)
+- [Usage Guide](#usage-guide)
+- [Troubleshooting](#troubleshooting)
+- [Building from Source](#building-from-source)
+- [Publishing Updates](#publishing-updates)
+- [Credits and License](#credits-and-license)
 
-In macSteam Settings, **Hide Steam Cloud errors** optionally hides library Cloud
-error indicators and Cloud failure/conflict notifications without disabling syncing.
-Error-only Cloud columns collapse completely, and sidebar titles retain their
-normal installed/uninstalled colors. It continues past game-launch Cloud warnings
-using Steam’s “play anyway” action, without choosing local or remote saves. It defaults to off. Restart Steam
-after changing it; turning it off restores the original UI. The config key is
-`HideCloudErrors: yes` (or `no`).
+---
 
-The Cloud patch discovers render functions and callbacks from semantic UI names;
-it does not depend on minified variable names or CSS hashes. It reapplies to new
-bundles at startup and preserves file size. Recovery copies are keyed to the
-patched bundle’s SHA-256, so restoring the toggle cannot overwrite a Steam update
-with an old bundle. If a future structure is unrecognized, the bundle stays
-untouched and the reason is logged.
+## Highlights
 
-Regression check against an unmodified Steam bundle:
-```bash
-python3 scripts/tests/cloud_errors.py /path/to/steamui/sp.js
-```
+| Module | What it brings |
+| --- | --- |
+| **macSteam** | Steam injection, the LuaTools and Hubcap storefronts, LuaTools game fixes, the merged Games hub, store cards inside Steam's own store pages, achievement lists and badges, Steam Cloud fixes, launch-option and compatibility controls, repair tools and Steam build pinning. |
+| **OnlineFix** | My Games and Add Games, per-game OnlineFix patch routing, PE-level diagnosis, install plans, post-install audit, repair packs, launch-test runs, Photon multiplayer routing and AppID 480 handling with a per-game **Keep real AppID** escape hatch. |
+| **NotProton** | Steam Play on macOS through CrossOver, prefix and backup management, plugin-host coverage and a guided CrossOver install/activation step. |
+| **MacGameFix** | Per-game fixes with an optional background agent, NotProton plugin improvements, Wine modules, DualSense Game Feel, fan control, native Apple silicon recomps and privacy-friendly game reports. |
+| **CloudRedirect** | A cloud-save runtime deployed into Steam with local, custom-folder, Google Drive, OneDrive, Cloudflare R2 and S3-compatible storage, plus its own window for games, backups and migration. |
+| **Liquid Glass shell** | A native SwiftUI sidebar with light and dark appearance, shared component state across pages, signed Sparkle automatic updates and bundled component version checks. |
 
-## Usage
+---
 
-Download the latest release from the [Releases page](https://github.com/crghofficial/macsteam/releases).
+## Screenshots
 
-Unzip it. Move macSteam Config to Applications. 
+<p align="center">
+  <img src="docs/images/screenshots/store.png" alt="Store page" width="100%">
+  <br><sub><strong>Store</strong> — search Steam with LuaTools or browse the Hubcap library, right inside macSteam</sub>
+</p>
 
-Go to Install, hit Install, let macSteam deploy. You will get a TCC prompt to allow macSteam to modify other applications, allow it.
+---
 
-## Building from source
+## Feature Tour
 
-One script builds the whole app (macSteam, NotProton and OnlineFix together):
+Every module runs **in process** inside the unified SwiftUI shell. Each project keeps its own source, version and licence, while the sidebar brings every page together under the **Library**, **macSteam**, **NotProton** and **MacGameFix** groups.
 
-```bash
-./build.sh
-```
+### macSteam
 
-NotProton and macSteam ship as a pinned pair: `notproton/payload-version` names the version
-whose prebuilt parts are in the tree, and that same version is the source the integration is
-patched onto, so the two halves always line up. `./build.sh --notproton-latest` takes a newer
-release of both at once (source from GitHub, components from that release's zip), and a copy
-in `/Applications` or `~/Downloads` is still picked up — point it elsewhere (or at the release
-zip) with `./build.sh --notproton-app PATH`. A different version is accepted rather than fatal;
-if the app and the components disagree the build says so. The bundled parts are NotProton
-1.3.1, and its signature database plus ntdll detours are what carry Steam and CrossOver
-support.
-The result is `dist/macSteam.app`.
+| Area | Capabilities |
+| --- | --- |
+| **Install & repair** | Deploys `macsteam.dylib`, its signatures, the OnlineFix runtime and CloudRedirect's runtime into `Steam.app`, restores them after a Steam update replaces the bundle, offers an update-block toggle, uninstalls cleanly and rebuilds a clean Valve client with **Repair Steam**. Also keeps Wine's `steamclient.dylib` bridge in place. |
+| **Steam build pinning** | Accepts the Steam builds it carries signature profiles for. When Steam is on a build without a profile, Install offers to pin a known-good build (or the one it shipped with), or to install anyway. |
+| **Store** | Browse **LuaTools** and **Hubcap** behind one toolbar picker. Search Steam by game name or App ID with LuaTools (Discord sign-in, daily quota shown), or connect a Hubcap access key and load the library in pages of 100 to install Lua manifests directly. |
+| **Games hub** | One **Games** page with **Library**, **OnlineFix**, **Add** and **Fixes** tabs. Library shows unlocked games and nested DLC with double-click **Properties**, right-click actions, removal and row-size controls. Add searches Steam by name, takes a raw App ID, or imports a `.zip`, folder or `.lua` file. |
+| **Properties** | Three per-game tabs: **LuaTools Fixes** (install, reinstall, manifest install, drift warning, Uninstall, OnlineFix recommendation), **OnlineFix** (install, test, cancel test, uninstall, open in manager) and **Compatibility** (NotProton's per-game options, read live from its plugin declarations and written into the game's Steam launch options). |
+| **Fixes** | Search the LuaTools fix catalog by game, filter by tag, jump to a game from its Steam store page, see which fixes are installed or changed after a game update, and undo a fix with its backed-up files restored. |
+| **Store cards** | A card on **Steam's own store page** for each game: add/install it through macSteam, remove it from Steam, or **Restart** after adding so the library and achievements appear. The same cards expose OnlineFix install/uninstall, LuaTools fix recommendations and MacGameFix Fix/Recomp actions. |
+| **Achievements** | Refreshes the achievement list for games Steam does not own: schema lookup through owners who do, owner discovery via reviews, local stats for earned progress, library-cache and library-grid percentage writers, and a patched "View all achievements" page. |
+| **Cloud Saves** | Installs, updates or removes CloudRedirect's runtime in Steam and opens its setup window for sign-in, games, backups, cloud files and migration. Also keeps macSteam's older snapshot cloud (`cloud.yaml`) as a fallback with local or online accounts (WebDAV, Google Drive, OneDrive). |
+| **Settings** | Lua source (LuaTools or Hubcap), LuaTools sign-in, hide the What's New shelf, hide Steam Cloud errors, treat family-shared games as owned, update preferences, and the NotProton/MacGameFix versions bundled in this build. |
+| **Core fixes** | Ownership and licence injection, tickets, manifests and depot keys, launch-option repair, package and DLC enumeration, shared-library presentation (hides "From the library of…" and the retirement notice without changing sharing), Cloud error hiding and automatic recovery after Steam replaces its bundle. |
 
-There is also a science experiment in the repo, a macSteam launcher that does not modify the Steam app bundle in any way. It is included for the enjoyment of others, but is not intended to be used. 
+> [!TIP]
+> After installing or updating the dylib, restart Steam. If Steam updated itself and the bundle looks clean, **Repair Steam** or **Install → Reinstall** puts macSteam back.
 
-## OnlineFix
+### OnlineFix
 
-OnlineFix routing from [SomeAppOnlineFix](https://github.com/ElfariaKensington/SomeAppOnlineFix)
-(AGPL-3.0) ships as its own `onlinefix.dylib`, not as part of `macsteam.dylib`. macSteam's
-**Install** copies it into `Steam.app/Contents/MacOS/`, adds it to Steam's injection list the
-same way NotProton's dylib is added, and sets `ONLINEFIX_SIG`, `ONLINEFIX_CONFIG` and
-`ONLINEFIX_LOG` in `LSEnvironment` so the dylib finds its per-Steam-build profiles, the game
-list and its log. The merged **OnlineFix Manager** pages own those settings. Add a game in
-**Add Games** (or install its fix from the patch sheet) and the game is put in the Apps list
-and in the manager's `games.json`. The injected dylib reads that list at Steam's launch, so the
-session runs as **AppID 480** (Spacewar) with the optional App ID restores; restart Steam for
-a change to the list to take effect. Right-click a game in Apps and choose **OnlineFix…** to
-open it in the manager. A valid original game license is still required; this routing does not
-itself grant ownership.
+OnlineFix Manager's pages live in the **Games** hub through the **OnlineFix** and **Add** tabs, with the per-game controls on **Properties → OnlineFix**.
 
-**From Steam's store page:** with macSteam Config running, a game's page shows a
-**Use OnlineFix** card. **Install** adds the game to My Games, downloads its fix
-from online-fix.me into the game folder, and sets up its AppID 480 routing. The
-game has to be installed first; if the server does not have the fix under the
-game's name, install it from the manager with **Choose archive…**. Unpacking runs
-off the window's own thread and shows the archive's progress, with a 15-minute
-limit, so a large archive no longer looks like a hang.
+| Area | Capabilities |
+| --- | --- |
+| **My Games** | Lists every game OnlineFix handles, with artwork, App ID, installed-fix state and warnings. Open the patch sheet or remove a game from the list. |
+| **Add Games** | Search Steam by name or add by App ID with an optional name, or import from a file. A game does not need to be installed to be added, but a fix needs a real game folder to install into. |
+| **Diagnose & plan** | Reads the game's executable and Windows binaries (architecture, imports, exports), fingerprints known OnlineFix layouts, and emits stable `OF…` findings, a reviewable fix plan and a post-install audit before and after files land. |
+| **Repair pack** | Every installed fix writes `.macsteam-onlinefix/` in the game folder with a recipe and payload copies, so a repair, uninstall or restore works later without downloading the archive again. |
+| **Launch routing** | Games with an installed fix route their session as **AppID 480** (Spacewar) with optional patches restoring the original startup, overlay, controller and stats identities. Games without a fix keep their own AppID. Per-game **Keep real AppID** turns routing off for games whose online play runs on Steam networking (SDR relay) instead of Spacewar. |
+| **Photon multiplayer** | Inspects Photon application IDs, authentication type and managed assemblies, decides between Steam-auth, OnlineFix's shared app or the game's own app, and applies the matching patch when the evidence is clear. |
+| **Test & uninstall** | **Test fix** launches the game, watches it, and records the outcome; **Uninstall** restores replaced files from their backups, removes added files, takes the game out of routing and drops its OnlineFix configuration. |
 
-If LuaTools carries an **Online Fix** for the game (its “Online Fix” tag), the
-card says so and recommends that one instead: it is the same fix, installed and
-tracked by LuaTools, so the card's own button becomes **Install anyway**. Its
-OnlineFix is only needed for macSteam's AppID 480 routing. The game's
-**Properties** window says the same on its OnlineFix tab.
+> [!NOTE]
+> OnlineFix routing is integrated into `macsteam.dylib`; newer macSteam builds ship the OnlineFix dylib, profiles and `7zz` alongside it so nothing else has to be installed. LuaTools fixes and OnlineFix patch the same game files, so pick one for a given game.
 
-The macSteam card's own button adds the game (or opens Steam's install dialog
-once it is in the library). A **Restart** button of the same size appears beside
-it only on the card that just added the game: a game that was already in the
-library when the page opened shows no Restart, since nothing about it is waiting
-for a restart. Restart quits Steam, starts it again and then opens that game's
-library page (`steam://nav/games/details/<appid>`, the link Steam itself uses),
-because a game added while Steam runs only gets its achievement list the next
-time the client starts. Steam ignores a polite quit, so the button gives it a few
-seconds and then stops it outright before relaunching. The restart is done by the
-Store bridge helper (`macsteam-app/Sources/MacsteamApp/SteamRestarter.swift`),
-which stays up while Steam is gone and reattaches to the new pages afterwards;
-the newest app also takes the bridge over from a helper left by an earlier launch.
+### NotProton
 
-A **Remove from Steam** button sits under the card whenever macSteam has the game
-in its configuration (so on the "Ready to install with macSteam" and "In your
-library, added with macSteam" states alike). It is the store page's version of the
-macSteam app's Remove: the bridge drops the app, its DLC, its depot-key group, its
-name and any OnlineFix routing from config.yaml, and deletes the Lua receipt so a
-re-add downloads the manifest again. Once the removal succeeds the card offers a
-**Restart Steam** button, which is a plain quit-and-start (`SteamRestarter.restartOnly`)
-that makes Steam drop the title from the library; it does not load a page or wait
-for achievements.
+| Area | Capabilities |
+| --- | --- |
+| **Status** | Shows whether Steam is present, the NotProton version, every CrossOver installation found (with build and version) and the current install state. Add or remove CrossOver installs, toggle the Steam update block, reset Steam's controller permission, or repair Steam. |
+| **CrossOver** | Detects CrossOver, asks before doing anything, and activates it so NotProton can run Windows games without a CodeWeavers licence. We do not condone piracy — buying CrossOver at [codeweavers.com/store](https://www.codeweavers.com/store) is what keeps it coming. |
+| **Prefixes** | Lists per-game Wine prefixes with game, tool, App ID, library and private size. Reveal or back up a prefix in place. |
+| **Prefix Backups** | Lists backups with game, creation date and size, and lets you reveal, delete one or delete all of them. |
+| **Steam Play engine** | Enables Steam Play on macOS through CrossOver with Rosetta and FEX tool variants, `lsteamclient` and `steam-shim` support, and runner compatibility patches kept inside NotProton's own support folder. |
+| **Plugins** | NotProton's plugin declarations drive the **Properties → Compatibility** rows and the game-fix/plugin rows MacGameFix installs. |
 
-**One restart, and only for the library.** A game added while Steam runs is only
-in the library once the client has read the new config, and it reads that file at
-launch, so adding a game restarts Steam and comes back to its page. The
-achievements no longer need a restart of their own: the achievement schema comes
-from the community's public page for the app (`src/feats/achiev_schema.c`), so
-the library cache entry is written while Steam is still closing and the page has
-the list on its first show. The Store bridge writes that entry as part of the add
-(`AchievCache` loads the client dylib's `sx_achiev_cache_sync_app` in the helper
-process, which fetches the schema if it has no copy yet). Each step it takes is
-logged with a `[restart]` prefix in `macsteam.log`.
+### MacGameFix
 
-**Uninstalling a fix:** the patch sheet, the store card and the game's Properties
-window all have **Uninstall**. It restores the files the fix replaced from their
-`*.onlinefix-backup` copies, deletes the files it added, takes the game out of
-**My Games** and drops its AppID 480 routing from `config.yaml`, so Steam starts it
-with its own AppID again — with the account's own licence, when it has one.
+| Area | Capabilities |
+| --- | --- |
+| **Game Fixes** | Finds supported games across Steam libraries, CrossOver bottles and extra folders, reports each game's fix state (absent, installed, outdated, partial, broken, not needed…) and installs or removes fixes with their installers. Search, filter, read special instructions and report whether a fix works. |
+| **Fixes that stay fixed** | An optional menu-bar agent keeps marked fixes in place after a Steam update, game verification or update, reinstalling them when it is safe. |
+| **Improvements** | Installs and manages NotProton plugins, engine fixes, Wine modules, video codecs, D3DMetal and DualSense support, compiled shader-cache options, and optional fans-at-full-speed while a game or recomp runs. |
+| **Recomp** | Builds or installs native Apple silicon ports from the copy you own (Batman: Arkham Asylum, BioShock Infinite, DOOM, DOOM Eternal, Wolfenstein titles, Ori titles and more), with size and hash checks, updates, and optional Steam shortcuts. |
+| **Game Feel** | Configures DualSense/DualSense Edge haptics, adaptive triggers, XInput vibration, Bluetooth-as-cable, full motor power and DualShock 4 mode globally or per game, with an effect tester and settings export. |
+| **Store & Steam page cards** | Store rows and Steam's own store page show a **Fix** button for any supported game (and **Recomp** where a port exists), including a restart flow when a fix lives in a NotProton launch-option row and Steam must be closed to change it. |
+| **Catalogs & reports** | Fixes, Wine modules and plugins update from signed catalogs without a new app build. **Game Report** inspects a game folder without changing it and writes a privacy-minded report ready for a GitHub issue. |
 
-A game the account already owns routes the same way as any other **once it has an
-OnlineFix installed**: the session then runs as AppID 480, so you can join friends
-who use OnlineFix. macSteam does not replace the ownership Steam reports for it, so
-Steam keeps using your own licence and does not time the session out with “this game
-will close in 2 minutes because of family sharing”.
+> [!TIP]
+> MacGameFix fixes and OnlineFix can share a game folder: OnlineFix replaces the game's Steam emulator DLL, while MacGameFix's proxies forward every export to it. Install OnlineFix first, then the MacGameFix fix. LuaTools fixes patch the same files as OnlineFix — pick one.
 
-A game in **My Games** with no fix installed is not routed at all: it launches as
-itself, so online play that depends on its real Steam identity (Photon, Steam
-lobbies) keeps working. Routing is written only for games that have a fix on disk —
-`AppModel.routingEntries` carries `hasFix`, and only those reach config.yaml's
-`OnlineFix:` section.
+### CloudRedirect
 
-**Per-game Properties:** double-click a game in **Apps** (or right-click it and
-choose **Properties…**) for two tabs: **LuaTools Fixes** first (the same fixes and
-manifest actions the store page offers, with Uninstall) and **OnlineFix** second
-(install/reinstall/uninstall, open in the manager).
+| Area | Capabilities |
+| --- | --- |
+| **Runtime** | Builds and ships `cloud_redirect.dylib`, its CLI helpers and credential helper; macSteam's **Install** deploys them into Steam and re-signs it, and the **Cloud Saves** page can install, update or remove the runtime on its own. |
+| **Providers** | **Local storage**, **Custom folder**, **Google Drive**, **OneDrive**, **Cloudflare R2** and **S3-compatible** buckets. Providers that need a sign-in or credentials open CloudRedirect's own window. |
+| **Games, backups & migration** | Cloud status per game, per-game namespaces, content-hash deduplication, pending-operation recovery and migration live in CloudRedirect's window; the Cloud Saves page is the quick control. |
+| **Optional features** | Manifest pinning, Lua sync, achievement/stat sync and playtime tracking are part of its runtime and can be enabled independently of save redirection. |
 
-Alternatively, add `-onlinefix` to a game's launch options; `-realappid` keeps its
-original AppID visible after networking starts. Without either per-game configuration
-or `-onlinefix`, macsteam leaves the game's OnlineFix identity alone.
+### Unified shell and distribution
 
-The existing `config.yaml` stores per-game options separately from the unlock list:
+| Feature | Details |
+| --- | --- |
+| **Liquid Glass sidebar** | **Library** (Store, Games), **macSteam** (Install, Repair Steam, Settings, Cloud Saves), **NotProton** (Status, Prefixes, Prefix Backups) and **MacGameFix** (Game Fixes, Improvements, Recomp, Game Feel) in a frosted window with keyboard navigation and a light/dark switch. Until the dylibs are installed, only the macSteam group is shown and the app opens on Install. |
+| **Shared state** | Component models stay alive across page switches, so scans, installs and backups keep running while you navigate. |
+| **Updates** | The app checks the Sparkle feed in `appcast.xml` and verifies every update with the Ed25519 key stamped into the build. Settings shows the bundled NotProton and MacGameFix versions next to the version found in the feed. |
+| **Headless helpers** | The same executable runs helper modes for background work: `--hubcap-store-bridge`, `--cloud-sync push\|pull`, `--onlinefix-install`, `--onlinefix-diagnose`, `--onlinefix-uninstall`, `--onlinefix-probe`, `--photon-ids` and `--install-cloud-redirect`, among others. |
+
+---
+
+## Requirements
+
+| | Requirement |
+| --- | --- |
+| **Mac** | Apple silicon (arm64) |
+| **macOS** | macOS 26 or later |
+| **Steam** | A Steam installation at `/Applications/Steam.app` |
+| **Optional** | CrossOver 26.3 or a supported CrossOver build for NotProton's Windows game execution |
+| **Building** | Xcode 26 with Swift 6.2+, CMake, Git and Homebrew |
+
+---
+
+## Installation
+
+1. Download **macSteam-0.8.40.dmg** from the [latest release](https://github.com/Falhoo/macSteam-Definitive/releases/latest).
+2. Open the DMG and drag **macSteam.app** to **Applications**.
+3. Eject the disk image, then launch the app from Applications. Do not run installation tasks from the mounted DMG.
+4. If macOS blocks the ad hoc-signed build, approve it in **System Settings → Privacy & Security**.
+5. Continue with [Quick Start](#quick-start) to inject macSteam into Steam and set up your store source and runner.
+
+More narrative on OnlineFix, achievements, Steam Cloud and MacGameFix is in [README-MERGED.md](README-MERGED.md). A full source walkthrough is in [docs/codebase-guide.md](docs/codebase-guide.md).
+
+---
+
+## Quick Start
+
+1. **Open the Install page** in the sidebar and click **Install**. If Steam is on a build without a signature profile, choose **Update and Install**, **Downgrade and Install** or **Install Anyway**.
+2. Approve the macOS prompt (and any folder-access prompts) so macSteam can modify Steam. NotProton and CrossOver are set up first when present, then macSteam's dylib, the OnlineFix runtime and CloudRedirect's runtime are deployed into Steam.
+3. **Choose your Lua source** in **Settings**: **LuaTools** with **Sign in with Discord**, or **Hubcap** and an access key.
+4. **Add games** from **Store** (search by name or App ID) or from **Games → Add** (search, App ID, or import a `.zip`, folder or `.lua`). Or skip all of that and use the macSteam card on a game's Steam store page.
+5. **Install game fixes** from **Games → Fixes** (LuaTools) or **MacGameFix → Game Fixes**; for OnlineFix games use **Games → OnlineFix** or **Properties → OnlineFix**.
+6. **Set up a runner** in **NotProton → Status** if you want Windows games: install or activate CrossOver, then choose the compatibility tool for a game in **Steam → Properties → Compatibility**.
+7. **Restart Steam** after adding games or changing the dylib so the library reloads and the injected libraries take effect.
+
+---
+
+## Usage Guide
+
+### 1. First launch and Steam injection
+
+1. Launch **macSteam.app**. With nothing installed yet, it opens on **Install**.
+2. Click **Install**. macSteam activates CrossOver when found (asking first), installs NotProton's compatibility tool, copies `macsteam.dylib`, the OnlineFix runtime and `cloud_redirect.dylib` into `Steam.app/Contents/MacOS/`, updates Steam's `DYLD_INSERT_LIBRARIES` list and environment, blocks Steam client updates while enabled, and re-signs Steam.
+3. Quit and reopen Steam if it is not restarted for you; the Library, NotProton and MacGameFix groups appear in the sidebar once the installed dylib is detected.
+4. Use the update-block control to decide whether Steam may update its own client. A Steam update replaces the injected bundle; macSteam restores it automatically when it notices, or use **Install → Reinstall**.
+5. **Repair Steam** replaces Steam with a clean copy of the current build and downloads it fresh; **Uninstall** removes macSteam's injected files while leaving Steam usable.
+
+> [!NOTE]
+> macSteam remembers the installed dylib version. An installed-but-older dylib shows as outdated on the Install page so you can reinstall after updating the app. NotProton and MacGameFix versions bundled with the build are shown in **Settings → What macSteam ships**.
+
+### 2. Store, Store cards and adding games
+
+- **Store → LuaTools** — search Steam by name or App ID, see the remaining daily quota, add the game to your unlock list and download its Lua/manifest. **Store → Hubcap** — connect an access key, browse or search the library, load 100 more games at a time, and install a manifest straight away.
+- **Steam store pages** — with macSteam running, the Store bridge injects a card into Steam's own Store page for each game. It offers **Install**/**Add** (or opens Steam's install dialog once the game is in your library), **Remove from Steam**, and **Restart** after an add. Adding a game restarts Steam and comes back to that game's page so its achievements load; the card also shows OnlineFix status, LuaTools fix availability and MacGameFix **Fix**/**Recomp** buttons.
+- **Games → Library** — see everything macSteam unlocks, including nested DLC. Double-click a game (or right-click → **Properties…**) for its LuaTools Fixes, OnlineFix and NotProton Compatibility tabs. Select and press Delete, or right-click → **Remove**, to take a game out of the unlock list.
+- **Games → Add** — search Steam by name, enter an App ID with an optional name, or drag/choose a `.zip`, folder or `.lua` file. Review what will be imported, remove entries you do not want, then **Import**.
+- **Games → Fixes** — browse the LuaTools fix catalog per game, filter by tag, see applied fixes and drift after a game update, and install, reinstall, install manifests or uninstall them.
+
+> [!TIP]
+> Use **Settings → Hide Steam Cloud errors** to silence library Cloud error indicators and launch warnings without turning sync off; restart Steam for it to take effect.
+
+### 3. OnlineFix
+
+1. Open **Games → OnlineFix** to see **My Games** — the games OnlineFix knows about. Use **Games → Add** to add a game by Steam search or App ID.
+2. Open a game's patch sheet (or **Properties → OnlineFix**) to install its fix: OnlineFix downloads the package from online-fix.me or uses an archive you choose, diagnoses the game, builds a plan, applies it and audits the result. The game must be installed first.
+3. Press **Test fix** to launch the game and record whether it stays up and connects; any recognised failure gets a repair and retry. **Uninstall** restores the game's original files and removes the routing.
+4. If a game's online play uses Steam's own networking (SDR relay) or its own Steam identity (steam lobbies, Photon Steam-auth), turn on **Keep real AppID** so the session is not remapped to Spacewar. Games without an installed fix are never remapped.
+5. OnlineFix options are stored per game in `config.yaml`:
 
 ```yaml
 OnlineFix:
@@ -175,262 +236,155 @@ OnlineFix:
     StatsAppID: yes
 ```
 
-The session uses AppID 480 for networking, while the optional patches restore the
-original startup, overlay, controller and stats identities. All four patches default
-to enabled. Only one routed game per Steam process is supported. The seven required
-hooks must all resolve and install before routing activates. Profiles are included
-for Steam builds 1791918634 and 1792618285; older profiles leave routing inactive.
-`MACSTEAM_DISABLE=onlinefix` disables installation. The separate OnlineFix Manager
-app and its `onlinefix.dylib` are not needed: the merged pages feed macSteam's
-routing and install the game-file fixes. Game-file and Wine/Photon patches are not
-part of the Steam routing runtime itself.
+The session uses AppID 480 for networking while the optional patches restore the original startup, overlay, controller and stats identities. Only one routed game per Steam process is supported; restart Steam after changing the list.
 
-Run `make test-onlinefix` for the runtime and C/Swift config integration checks.
+> [!IMPORTANT]
+> OnlineFix routing does not itself grant ownership, and some games need a real Steamworks session or specific Photon app. Read the fix's diagnosis and the notes in [docs/onlinefix-errors.md](docs/onlinefix-errors.md) and [docs/onlinefix-handover.md](docs/onlinefix-handover.md) when a game still will not connect.
 
-## Achievements
+### 4. Achievements
 
-Two separate things have to happen for a game that Steam does not own to show an
-achievement list, and only one of them involves the network.
+A game the account does not own otherwise shows no achievement list: Steam's library card reads an `achievements` entry written only for owned apps, and its stats request fails. macSteam:
 
-**The list itself.** The library does not build the achievements card from the
-stats reply. `steamui` asks the native side for the app's cached details
-(`Apps.GetCachedAppDetails`), which is a plain read of
+- intercepts the user-stats request and points it at an account that owns the game, found through public reviews and cached per game, while stripping the owner's own progress from the reply;
+- turns the schema on disk (`appcache/stats/UserGameStatsSchema_<appid>.bin`) plus your local stats into the library-cache entry and the library grid's `achievement_progress.json`;
+- patches Steam's UI so the card loads when the total is zero and "View all achievements" falls back to the cached list;
+- refreshes the library while Steam runs when a new game's schema arrives, instead of waiting for a restart.
 
-    <steam>/userdata/<account>/config/librarycache/<appid>.json
+Whatever you earn is recorded by Steam as usual. There is nothing to configure.
 
-and renders the card from the `achievements` entry in that file. For a game Steam
-does not own the entry is `nTotal: 0`, and every achievements component returns
-`null` on `nTotal: 0`, so nothing appears however good the network reply was.
+### 5. NotProton, CrossOver and Windows games
 
-The schema is already on disk — the client writes
-`appcache/stats/UserGameStatsSchema_<appid>.bin` for every app it has seen one
-for — so macsteam turns it into the entry the library reads
-(`src/feats/achiev_cache.c`): name, description and icon for each achievement,
-with the unlock state taken from the local stats blob. When that file is not there
-yet, the list comes from macsteam's own copy of the schema instead
-(`src/feats/achiev_schema.c`, described below). A game that has never been
-played therefore starts at 0/N, and progress the client recorded shows up on the
-next launch. Files that already hold a list of the right size are rewritten from
-the schema; a list Steam wrote that disagrees with the schema, or that is further
-along than the local stats, is left alone.
+1. Install or activate CrossOver from **NotProton → Status** or the offer shown during **Install**. CrossOver is detected automatically; other installs can be added.
+2. In Steam, right-click a Windows game and open **Properties → Compatibility**. Enable **Force the use of a specific Steam Play compatibility tool** and choose the NotProton/CrossOver tool. A game with both native macOS and Windows versions then downloads and runs the Windows build.
+3. Use **Prefixes** to inspect or back up a game's Wine prefix, and **Prefix Backups** to reveal or delete old backups.
+4. Per-game NotProton options (the rows a plugin declares) appear in macSteam under **Properties → Compatibility** and are written into the game's Steam launch options, using Steam's live API when Steam is open.
+5. **Status → Repair Steam** or **Remove Everything** cleans up NotProton's integration when needed.
 
-The store also had to be asked for that entry. `AppDetailsStore` loads the cache
-only when the details arrive with `vecHighlight === void 0`, which never happens
-for an unowned game — the arrays are there and empty. `src/hooks/hook_achievui.c`
-rewrites that guard, and the one in `RequestAchievements`, to fire on
-`nTotal === 0` instead. The edit is a fixed-size in-place patch of `sp.js`, so the
-bundle keeps the byte length Steam checks at startup.
+### 6. Cloud Saves
 
-**The schema on disk.** Steam only writes the schema after a stats request for the
-app succeeds, and for an unowned game it fails. macsteam points that one request
-at an account that does own the game (`CAPIJob::sendAndRecv`) and keeps the schema
-from the reply, clearing the owner's stats and achievement blocks so nothing is
-inherited. Owners are found through `IUserReviewsService/GetAppReviews` and cached
-per game; ones with no stats to share are blacklisted. The older
-`store.steampowered.com/appreviews?json=1` endpoint now redirects to the store
-home page, which is why the owner lookup never used to succeed.
+1. Open **Cloud Saves**. Under **Runtime**, click **Install** or **Update** to deploy CloudRedirect's runtime into Steam.
+2. Choose a **Cloud service**: local storage, a custom/cloud-synced folder, Google Drive, OneDrive, Cloudflare R2 or S3-compatible.
+3. Click **Provider setup** (or **Open Cloud Redirect…**) to sign in or enter credentials in CloudRedirect's own window, and to manage games, backups, cloud files and migration there.
+4. Installing CloudRedirect's runtime turns macSteam's older snapshot cloud off so the two never write the same saves. The older system still works from `cloud.yaml`, with a local backup folder plus optional WebDAV, Google Drive or OneDrive account, and can be driven headlessly with `--cloud-sync push|pull`.
 
-There is nothing to set up by hand and nothing in the config app to open: a game
-picks up its list the first time the library asks about it, and whatever you earn
-is recorded by Steam as usual.
+> [!WARNING]
+> CloudRedirect is experimental save-sync software. Back up saves you care about before enabling cloud sync for a game.
 
-**Adding a game takes effect while Steam runs.** Saving a config whose app list,
-packages or depot keys changed tells Steam to reload through the same live
-activation the store card uses. Only the games that are new to the list are
-synced, on a worker thread, and the library refresh is armed once their caches
-are written — a whole-list sync took long enough that Steam rebuilt the library
-first and kept an empty card. A list written later in the session, when a page's
-stats request brings a schema that did not exist yet, asks for the library to
-read that app's details again, so the card appears without a restart. An app whose
-schema was not on disk yet when its sync ran — true of every game added
-mid-session, because the library fetches its achievements a moment later — is
-queued by the live add and retried every couple of seconds for about a minute,
-which is how long that fetch usually takes. Changing a setting alone does not
-trigger any of it.
+### 7. MacGameFix workflow
 
-**The schema without Steam.** Steam writes that schema file only after a stats
-request for the app has succeeded, so a game whose page has never been opened has
-none — which is what used to make an imported game wait for a restart. The
-community's achievement page for an app is public and carries the whole schema, so
-`src/feats/achiev_schema.c` fetches it
-(`https://steamcommunity.com/achievements/<appid>`), keeps a copy under
-`~/Library/Application Support/macSteam/achievements/schema/` and hands it to the
-writer, internal keys included. That is one page read per game, re-read after 14
-days, and it happens in the background thread (or in the app's helper process as
-the game is added), never on Steam's start-up path.
+1. Open **MacGameFix → Game Fixes**. Add any extra library folder, then **Scan**.
+2. Select a supported game and install its fix. Quit the game first, and read **Special Instructions** when present.
+3. Open **Improvements** to install NotProton plugins, engine fixes, codecs, DualSense support, shader options or fans-at-full-speed. Close Steam and the game before installing plugins.
+4. Use **Game Feel** for DualSense haptics, triggers, vibration and per-game controller options.
+5. Use **Recomp** to build or install native Apple silicon ports from your own copy of a supported game; supported ports can be added to Steam as shortcuts.
+6. If a game misbehaves, open **Game Report**, choose the game, follow the pre-report checks, and save the report or open a pre-filled GitHub issue.
 
-**The game page's "View all achievements".** That page asks the client for the
-signed-in account's achievements (`Apps.GetMyAchievementsForApp`), which the
-client only answers for a game the account owns; for anything else it returns
-`Failed to retrieve user stats` and the page shows "Failed to load achievement
-data". `src/hooks/hook_achievui.c` points that page at the same cached list the
-library card uses (the uncapped `vecAll` written by `src/feats/achiev_cache.c`)
-when the call fails, so the list still opens. Progress is whatever Steam has
-recorded locally; global percentages are 0 for a game nobody here owns.
+> [!TIP]
+> A fix that lives in a NotProton launch-option row needs Steam closed to change. macSteam says so, quits Steam for a moment, applies the fix, and brings Steam back to the same page — for removal as well as installation.
 
-**The library grid's badge.** The grid does not read the library cache: it reads
-`config/librarycache/achievement_progress.json`, which the CM service fills in only
-for apps the account owns — for the rest it answers `total: 0`, and every tile
-says "No achievements" even though the game's page has the list.
-`src/feats/achiev_cache.c` now writes the same numbers for the apps on the unlock
-list from their local schema. The unlock state comes from the account's own stats
-blob, so a game played here keeps the achievements it earned (Garry's Mod with one
-of 29 shows 3%), and an entry that already carries a real total keeps it. The tile
-then shows a percentage like any other game.
+### 8. Settings, updates and repair
 
-## Steam Cloud
+- **Settings → Lua Source** picks LuaTools or Hubcap and signs you in or out of LuaTools.
+- **Settings → General** holds **Hide What's New shelf**, **Hide Steam Cloud errors** and **Treat family-shared games as owned**.
+- **Settings → Updates** controls automatic update checks and background download/install; the badge in the window's corner shows update state and opens Sparkle's window.
+- **Settings → What macSteam ships** shows the bundled NotProton and MacGameFix versions and how they compare with the latest release.
+- **Install → Reinstall** re-deploys the dylibs after an app update or Steam client replacement; **Repair Steam** restores an unmodified Valve client.
 
-A game Steam does not own gets no Cloud sync: the client's cloud calls for that
-app fail, so nothing follows you to another Mac. The saves themselves are not
-lost. The game writes them to
+---
 
-    ~/Library/Application Support/Steam/userdata/<account>/<appid>/remote
+## Troubleshooting
 
-and Steam leaves them there; what is missing is only the copy it would have kept
-on Valve's servers.
+| Symptom | What to try |
+| --- | --- |
+| **Steam crashed or won't launch after an update** | Open **Install** and click **Reinstall**, or use **Repair Steam** to get a clean client, then install again. |
+| **Install offers to update/downgrade Steam** | Steam is on a build macSteam has no signature profile for. Let it pin the supported build, install anyway, or switch Steam back to a known build. |
+| **A game was added but is not in the library or has no achievements** | Use the card's **Restart** button (it relaunches Steam straight onto that game's page) or restart Steam. Make sure the game is still on the unlock list in **Games → Library**. |
+| **Store card or store source does nothing** | Check the chosen Lua source and sign-in in **Settings**. Hubcap needs an access key; LuaTools needs a Discord sign-in. Check `~/Library/Application Support/macsteam/macsteam.log` for bridge and `[restart]` entries. |
+| **OnlineFix game will not connect** | Open **Properties → OnlineFix**, run **Test fix**, read its diagnosis, and check **Keep real AppID** for games that need their real Steam identity. For Photon games, check the route findings and the notes in `docs/onlinefix-errors.md`. |
+| **LuaTools fix and OnlineFix fix fight** | They patch the same files — uninstall one and keep the other for that game. |
+| **MacGameFix fix says “Quit Steam first”** | The fix lives in a NotProton launch-option row. Accept the restart prompt and macSteam quits Steam, applies or removes the fix and relaunches it. |
+| **Windows game does not launch through NotProton** | Confirm CrossOver is installed and activated in **NotProton → Status**, the tool is forced in **Steam → Properties → Compatibility**, and the prefix is intact under **Prefixes**. |
+| **Cloud saves are not syncing** | Install or update CloudRedirect's runtime on the **Cloud Saves** page, finish provider setup in CloudRedirect's window, and make sure the game is managed there. |
+| **Prompts about modifying Steam, drives or folders** | Allow macSteam under **System Settings → Privacy & Security → App Management** and accept the folder prompts for Desktop, Documents, Downloads, external and network drives. |
+| **App cannot be opened after download** | Approve it in **Privacy & Security**. Releases are ad hoc signed, not notarized. |
+| **Prompts about CrossOver's licence** | macSteam activates CrossOver without a CodeWeavers licence and tells you before anything is downloaded; buy CrossOver at [codeweavers.com/store](https://www.codeweavers.com/store) to support it. |
 
-macSteam keeps a second copy of that folder in
+---
 
-    ~/Library/Application Support/macSteam/cloud/<appid>/files
+## Building from Source
 
-and copies a file there exactly once, the first time it is seen. A later save
-that overwrites, corrupts or deletes a file does not touch the stored copy, so an
-early save is still there afterwards. The store is a plain folder: point it at a
-synced drive, or copy it between Macs, and the saves follow.
+Install **Xcode 26** (Swift 6.2+), **CMake** and **Git**, then from the repository root:
 
-Two kinds of folder are kept, both under
-`~/Library/Application Support/macSteam/cloud/<appid>`:
-
-- `files/` — `userdata/<account>/<appid>/remote`, the games that use Steam's own
-  RemoteStorage. Steam does not sync it for an app it does not own, but the game
-  still writes there.
-- `game/` — the save folder of a game that keeps its saves somewhere else
-  entirely, which is most of them.
-
-Settings live in `~/Library/Application Support/macSteam/cloud.yaml`, not in
-`config.yaml`: the config app rewrites `config.yaml` from the fixed set of keys
-it knows, so anything it does not know about belongs in a file of its own.
-
-```yaml
-Enabled: yes                 # the whole feature, default off
-AutoDetect: yes              # look for new save folders after each session
-RestoreAll: yes              # put back saved files a folder is missing
-Destination: ~/Dropbox/macSteam Saves   # where backups are kept
-Provider: dropbox            # which folder Destination came from
-Folders:
-  413150: ~/.config/StardewValley
+```sh
+./build.sh
 ```
 
-The snapshot system above is now a fallback: this app's **Cloud Saves** page sets up
-CloudRedirect (built from the vendored
-[cloudredirect-macos](https://github.com/ElfariaKensington/cloudredirect-macos)
-source in `vendor/cloudredirect`), and installing its runtime turns macSteam's own
-snapshots off so the two never write the same save files. Providers that need a
-sign-in or credentials open CloudRedirect's own app in a window.
+`build.sh`:
 
-Nothing has to be filled in by hand. Steam writes `: Game process added` and
-`: Game process removed` lines to `logs/console_log.txt` with the app id, so a
-session's start and end are both known. When a game exits, macSteam looks one
-level into `~/.config`, `~/Library/Application Support`, `~/Library/Containers`
-and `~/.local/share` for a folder that was written to while that game ran — named
-like the game, or created during the session — and adds it under `Folders` by
-itself. The saves are copied then, and again after every later session.
+- resolves the pinned NotProton pair (`notproton/payload-version`, currently **1.3.1**) and applies the integration patches in `patches/`,
+- builds the macSteam dylib (ARM64 C17, Dobby, with a stub for the non-arm64 slice) and ad hoc signs it,
+- stages NotProton's payload and app, OnlineFix's resources, CloudRedirect's runtime (dylib, CLI helpers, credential helper), signatures and MacGameFix's catalog and installers into `macSteam.app`,
+- writes the bundle's `Info.plist` with the component versions and Sparkle feed/key,
+- produces the signed app at `dist/macSteam.app`.
 
-### An online account (macSteam's own snapshots, the fallback)
+Useful options:
 
-Two settings sit side by side, and both can be on at once when Cloud Redirect is
-not installed:
+```sh
+./build.sh --notproton-latest            # newest NotProton source and components together
+./build.sh --notproton-app PATH          # use a NotProton.app or NotProton.zip from elsewhere
+./scripts/build.sh                       # just the native dylib → out/macsteam.dylib
+```
 
-- **Local backup folder** — where the backups are kept on this Mac: the macSteam
-  folder, iCloud Drive, OneDrive, Google Drive or Dropbox (the folders their
-  desktop apps keep in sync), or any folder you choose.
-- **Cloud service** — an optional second copy online: none, a WebDAV account,
-  Google Drive, or OneDrive. Only the chosen service's settings are shown, and
-  only it is contacted.
+Checks and tests:
 
-So a local OneDrive folder plus the OneDrive cloud service means the saves are in
-the folder *and* in the account, fetched by macSteam itself without the desktop app
-being installed. With a cloud service on, macSteam keeps a copy of the local
-backup folder in the account and fetches it back on another Mac.
-macSteam runs the config app headless (`--cloud-sync push|pull`) when Steam starts
-— pulling before the restore pass, so the files are in place before a game
-launches — and again after a round that copied new saves. Each service's Test,
-Upload and Download buttons do the same by hand.
+```sh
+make test                                # native probes + OnlineFix config/integration checks
+swift test --package-path macsteam-app   # app XCTest suite (add --disable-sandbox for local deps)
+swift test --package-path onlinefix      # OnlineFix scanner/plan/audit/Photon tests
+swift test --package-path notproton/app  # NotProton package tests
+python3 scripts/tests/cloud_errors.py /path/to/steamui/sp.js   # Cloud-error patch regression check
+python3 scripts/tests/steam_compat.py    # signatures and UI patches against the current client
+./scripts/onlinefix-lab.sh               # reset/probe/install/test loop for one OnlineFix game
+```
 
-**WebDAV** is the one that needs no app registration: an address, a user name and
-a password, and it works with Nextcloud, ownCloud, Box, pCloud, a NAS, or a server
-of your own.
+The GitHub workflows (`.github/workflows/app.yml` and `release.yml`) run the same build on `macos-26` runners. `Build.command` is a convenience launcher for `./build.sh`. Keep upstream licence notices when redistributing; the app copies them into `Contents/Resources/Licenses`.
 
-**Google Drive** signs in through the browser and keeps the backups in a `macSteam`
-folder it creates. The scope is `drive.file`, so it only ever sees files it made
-itself. It needs a Google OAuth client ID (Cloud console → enable the Drive API →
-consent screen → Credentials → OAuth client ID → Desktop app); a build can ship
-one in `GoogleDrive.builtInClientID`, otherwise the pane takes one.
+---
 
-**OneDrive** works the same way against Microsoft Graph, with Microsoft's app
-folder (`Files.ReadWrite.AppFolder`): macSteam gets one folder of its own in the
-account and can see nothing else. It needs an Azure app registration — App
-registrations → New, account type "any organizational directory and personal
-Microsoft accounts", Authentication → Add a platform → Mobile and desktop
-applications → redirect `http://localhost`, then the Application (client) ID goes
-in the pane, or in `OneDrive.builtInClientID` for a release.
+## Publishing Updates
 
-Sign-ins land in the login keychain, so the headless helper can pull and push
-without the window being open. Only the first sign-in needs it.
+Automatic updates use Sparkle. The app reads `SUFeedURL` (this repository's `appcast.xml` on `main` by default) and verifies each download with the Ed25519 public key stamped by `build.sh`. The private key lives in the maintainer's Keychain (`$SPARKLE_ACCOUNT`, default `ed25519`) or in `$SPARKLE_KEY_FILE`; never commit or upload it.
 
-`Restore` is the only part that writes outside macSteam's own folder. It puts
-back every stored file the game's folder is missing — a game that was
-reinstalled, a new Mac, or a folder the game has only just recreated with its own
-settings file — and never overwrites a file that is already there. A save you
-delete on purpose comes back on the next pass, so turn restore off if you want a
-deletion to stick. A folder found automatically is added to `Restore` too, since
-it only ever held that game's saves.
+After building and uploading the DMG to a GitHub release:
 
-`Folders` can still be edited by hand, one line per app id, for a game Steam's log
-line or folder name does not cover.
+```sh
+./scripts/appcast-add.sh macSteam-0.8.41.dmg 0.8.41 \
+  https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.41/macSteam-0.8.41.dmg \
+  notes.txt
+```
 
-Nothing here touches Steam's network traffic. The backup thread runs while Steam
-does, re-reads both files when they change, and does not start at all without
-`Enabled: yes` (or the older `Cloud: yes` in `config.yaml`, which is still
-honoured when `cloud.yaml` is absent).
+The script signs the DMG with Sparkle's `sign_update`, checks the signature, and prepends the new item to `appcast.xml`. Commit and push `appcast.xml`; installed copies pick the update up on their next check. Each release must use the same key and a higher version number. Builds made with `MACSTEAM_FEED_URL=""` never update; `MACSTEAM_FEED_URL` and `MACSTEAM_SPARKLE_PUBLIC_KEY` can point a build at another feed.
 
-To see what the client does with cloud jobs, the feature also records every cloud
-request and reply of a session to
-`~/Library/Application Support/macSteam/cloud/dumps/capture.txt`, with the
-message header, the body, and where each configured app id sits inside it. That
-file is a diagnostic, not something the running client reads.
+The manual **Release** workflow (`.github/workflows/release.yml`) runs `./build.sh`, tests the packages, builds the DMG with `scripts/make-dmg.sh` and creates the GitHub release; add the appcast entry afterwards.
 
-## MacGameFix, inside the app
+---
 
-macSteam carries [MacGameFix](https://github.com/MathiasKowoll/MacGameFix) (GPL-3.0-or-later),
-Mathias Kowoll's fixes for Windows games on a Mac. Its four pages are a sidebar group of their
-own, and the fixes are the same ones his app installs:
+## Credits and License
 
-- **Game Fixes** finds the supported games in your Steam libraries and says whether each one's
-  fix is installed; installing puts the fix in the game's own folder (or its prefix, for the
-  titles that need that), and removing puts the game's files back.
-- **Improvements** is the NotProton plugins MacGameFix brings (video codecs, the D3DMetal
-  freeze fix, DualSense support), installed in one place.
-- **Recomp** builds a game the Mac version of Steam can no longer run from the copy you own
-  (Batman: Arkham Asylum, BioShock Infinite), or opens the port's own installer for the titles
-  that ship one (DOOM, Wolfenstein, Ori).
-- **Game Feel** is the controller work: per-game XInput and DualSense settings.
+**macSteam Definitive** is maintained by [Falhoo](https://github.com/Falhoo), built on macSteam by [Selectively11](https://github.com/crghofficial/macsteam) with upstream credit to all the projects below.
 
-The Store's rows also carry what MacGameFix knows about a game: a **Fix** button beside any
-supported title, and **Recomp** beside one with a build of its own, so a game can be fixed from
-where you found it. `./build.sh` gathers MacGameFix's catalog, its installers and their payloads
-and puts them in `macSteam.app` (`macgamefix/app/make-resources.sh`), so nothing else has to be
-installed for them to work. Its app does not update itself here: its fixes and modules update
-from their own catalogs, and a newer MacGameFix arrives with the next macSteam.
+| Upstream project | Link |
+| --- | --- |
+| macSteam | [crghofficial/macsteam](https://github.com/crghofficial/macsteam) |
+| NotProton | [NotProtonNot/NotProton](https://github.com/NotProtonNot/NotProton) |
+| MacGameFix | [MathiasKowoll/MacGameFix](https://github.com/MathiasKowoll/MacGameFix) |
+| OnlineFix / SomeAppOnlineFix | [ElfariaKensington/SomeAppOnlineFix](https://github.com/ElfariaKensington/SomeAppOnlineFix) |
+| CloudRedirect | [ElfariaKensington/cloudredirect-macos](https://github.com/ElfariaKensington/cloudredirect-macos) |
+| Dobby | [jmpews/Dobby](https://github.com/jmpews/Dobby) |
+| Sparkle | [sparkle-project/Sparkle](https://github.com/sparkle-project/Sparkle) |
 
-macSteam activates CrossOver without a CodeWeavers licence, and the Install button says so before
-anything is downloaded: we do not condone piracy, and buying CrossOver at
-[codeweavers.com/store](https://www.codeweavers.com/store) is what keeps it coming.
+This repository is distributed under the **GNU Affero General Public License v3.0**; bundled and upstream components keep their own licences (NotProton is GPL-3.0-or-later plus component notices, MacGameFix is GPL-3.0-or-later, CloudRedirect is MIT, Dobby is Apache-2.0). See [LICENSE](LICENSE) and the `LICENSE` files inside each component folder for details.
 
-## Contributing
-
-PRs are welcome. I could currently badly use a **real name** and an **icon**.
-
-## License
-
-AGPLV2 with grifters being the reason why.
+<p align="center">
+  <sub>See <a href="README-MERGED.md">README-MERGED.md</a> · <a href="docs/codebase-guide.md">codebase guide</a> · <a href="docs/luatools-fixes.md">LuaTools fixes</a> · <a href="https://github.com/Falhoo/macSteam-Definitive/releases">all releases</a></sub>
+</p>
