@@ -3,6 +3,7 @@
 import AppKit
 import Combine
 import GlassUI
+import MacGameFixKit
 import SwiftUI
 
 @MainActor
@@ -19,8 +20,13 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var accountText = "Not signed in"
     @Published private(set) var isSignedIn = false
     @Published private(set) var isAuthBusy = false
+    @Published private(set) var mgf = MacGameFixEmbed.UpdateSettings()
+    let mgfModes = MacGameFixEmbed.updateModeChoices
 
     private var subscriptions: Set<AnyCancellable> = []
+    /// The MacGameFix model is only made once the Settings page is looked at
+    /// (MacGameFixEmbed), so a launch does not read MacGameFix's state.
+    private var mgfWatching = false
 
     init(store: ConfigStore) {
         self.store = store
@@ -46,7 +52,63 @@ final class SettingsModel: ObservableObject {
         hideCloudErrors = store.config.hideCloudErrors
         autoCheckForUpdates = UpdaterManager.shared.automaticallyChecksForUpdates
         autoDownloadUpdates = UpdaterManager.shared.automaticallyDownloadsUpdates
+        if mgfWatching { refreshMacGameFix() }
         refreshLuaToolsAuth()
+    }
+
+    // MARK: MacGameFix
+
+    /// Called when the Settings page appears: reads MacGameFix's state and follows
+    /// it while the page is open (the agent's checks, an update taken, a switch).
+    func watchMacGameFix() {
+        mgf = MacGameFixEmbed.updateSettings()
+        guard !mgfWatching else { return }
+        mgfWatching = true
+        MacGameFixEmbed.settingsChanged
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshMacGameFix() }
+            .store(in: &subscriptions)
+    }
+
+    func refreshMacGameFix() {
+        guard mgfWatching else { return }
+        mgf = MacGameFixEmbed.updateSettings()
+    }
+
+    func setMacGameFixAgent(_ on: Bool) {
+        MacGameFixEmbed.setMenuBarAgent(on)
+        refreshMacGameFix()
+    }
+
+    func setMacGameFixUpdateMode(_ id: String) {
+        MacGameFixEmbed.setUpdateMode(id)
+        refreshMacGameFix()
+    }
+
+    func checkMacGameFixUpdates() {
+        MacGameFixEmbed.updateNow()
+        refreshMacGameFix()
+    }
+
+    var macGameFixDetail: String {
+        if mgf.busy { return "Looking for updates…\n" + mgf.catalogLines }
+        var lines = [mgf.catalogLines]
+        if let last = mgf.lastLook {
+            lines.append("Last looked: " + last.formatted(date: .abbreviated, time: .shortened))
+        } else {
+            lines.append("Not looked for updates yet.")
+        }
+        if mgf.hasNotice { lines.append(mgf.noticeLine) }
+        else if !mgf.updateLine.isEmpty { lines.append(mgf.updateLine) }
+        return lines.joined(separator: "\n")
+    }
+
+    var macGameFixModeDetail: String {
+        switch mgf.modeID {
+        case "off": "MacGameFix does not look for new fixes, Wine modules or plugins."
+        case "ask": "New fixes, Wine modules and plugins are offered first, \(mgf.looksEvery)."
+        default: "New fixes, Wine modules and plugins are taken as they come, \(mgf.looksEvery)."
+        }
     }
 
     // MARK: Lua source
@@ -219,8 +281,38 @@ struct SettingsPage: View {
                 }
             }
 
-            GlassSection(title: "Updates") {
-                GlassRow(title: "Automatically check for updates") {
+            GlassSection(title: "MacGameFix") {
+                GlassRow(
+                    title: "Run from the menu bar",
+                    subtitle: "MacGameFix's background agent: puts a kept fix back after Steam updates or "
+                        + "verifies a game, and keeps the fixes up to date while macSteam is closed."
+                ) {
+                    Toggle("Run from the menu bar", isOn: Binding(get: { model.mgf.agentOn },
+                                                                  set: { model.setMacGameFixAgent($0) }))
+                        .labelsHidden()
+                }
+                RowDivider()
+                GlassRow(title: "Updates", subtitle: model.macGameFixModeDetail) {
+                    Picker("Updates", selection: Binding(get: { model.mgf.modeID },
+                                                         set: { model.setMacGameFixUpdateMode($0) })) {
+                        ForEach(model.mgfModes) { Text($0.label).tag($0.id) }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .fixedSize()
+                }
+                RowDivider()
+                GlassRow(title: "MacGameFix \(model.mgf.appVersion)", subtitle: model.macGameFixDetail) {
+                    Button("Check Now") { model.checkMacGameFixUpdates() }
+                        .buttonStyle(.glass)
+                        .disabled(model.mgf.busy)
+                }
+            }
+
+            GlassSection(title: "macSteam Updates") {
+                GlassRow(title: "Automatically check for updates",
+                         subtitle: "macSteam itself, and with it the NotProton build it ships. "
+                             + "MacGameFix's fixes and plugins update in the MacGameFix section above.") {
                     Toggle("Automatically check for updates",
                            isOn: Binding(get: { model.autoCheckForUpdates },
                                          set: { model.setAutoCheckForUpdates($0) }))
@@ -244,6 +336,9 @@ struct SettingsPage: View {
             }
         }
         .toggleStyle(.switch)
-        .onAppear { model.reload() }
+        .onAppear {
+            model.reload()
+            model.watchMacGameFix()
+        }
     }
 }

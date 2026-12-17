@@ -315,8 +315,10 @@ if CommandLine.arguments.contains("--install") {
 // fixes up to date without a window. Inside macSteam the same code runs from here,
 // for --mgf-agent. It never returns.
 if CommandLine.arguments.contains("--mgf-agent") {
-    Task { @MainActor in MacGameFixEmbed.runAgent() }
-    dispatchMain()
+    // Run it here on the main thread: the agent's work (Agent.pass) hops back to the
+    // main actor between steps, and under dispatchMain() the main queue is drained
+    // inside NSApplication.run(), so the tasks it starts would never run.
+    MainActor.assumeIsolated { MacGameFixEmbed.runAgent() }
 }
 
 if CommandLine.arguments.contains("--hubcap-store-bridge") {

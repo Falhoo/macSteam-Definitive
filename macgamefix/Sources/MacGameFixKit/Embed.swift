@@ -13,6 +13,7 @@
 // this file is the hosting surface itself.
 
 import AppKit
+import Combine
 import SwiftUI
 
 /// True while MacGameFix's code runs inside another app: the app bundle the user
@@ -98,6 +99,110 @@ public enum MacGameFixEmbed {
     @MainActor
     public static func runAgent() -> Never {
         Agent.runForever()
+    }
+
+    /// Keeps the menu-bar agent ("Run from the menu bar") in place: the agent is
+    /// what takes new fixes, modules and plugins automatically and puts a kept fix
+    /// back after Steam updates a game. It is on by default; once the user turns it
+    /// off with the Settings switch it stays off (macGameFixAgentOff). After
+    /// macSteam is updated or moved, the job is written again so the agent runs the
+    /// new code.
+    @MainActor
+    public static func startBackground() {
+        let defaults = UserDefaults.standard
+        guard let me = Bundle.main.executablePath else { return }
+        guard !defaults.bool(forKey: "macGameFixAgentOff") else { return }
+        let stamp = agentStamp(me)
+        let current = LaunchAgent.enabled && LaunchAgent.isCurrent(executable: me)
+        guard !current || defaults.string(forKey: "macGameFixAgentStamp") != stamp else { return }
+        if (try? LaunchAgent.enable(executable: me)) != nil {
+            defaults.set(stamp, forKey: "macGameFixAgentStamp")
+        }
+    }
+
+    /// The app copy an agent job was written for: its path and the day the binary
+    /// was made, so an update or a move writes the job again.
+    private static func agentStamp(_ executable: String) -> String {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: executable),
+              let modified = attributes[.modificationDate] as? Date else { return executable }
+        return executable + ":" + String(Int(modified.timeIntervalSince1970))
+    }
+
+    // MARK: - MacGameFix's own updates (macSteam's Settings page)
+
+    /// The state of MacGameFix's updates and its menu-bar agent, for the Settings
+    /// section macSteam draws: the same switches as MacGameFix's own Settings tab.
+    public struct UpdateSettings: Equatable, Sendable {
+        public var agentOn = false
+        public var modeID = "automatic"
+        public var updateLine = ""
+        public var noticeLine = ""
+        public var hasNotice = false
+        public var catalogLines = ""
+        public var looksEvery = ""
+        public var lastLook: Date?
+        public var busy = false
+        public var appVersion = ""
+        public init() {}
+    }
+
+    public struct UpdateModeChoice: Identifiable, Hashable, Sendable {
+        public let id: String
+        public let label: String
+    }
+
+    public static var updateModeChoices: [UpdateModeChoice] {
+        Model.UpdateMode.allCases.map { UpdateModeChoice(id: $0.rawValue, label: $0.label) }
+    }
+
+    @MainActor
+    public static func updateSettings() -> UpdateSettings {
+        prepare()
+        var s = UpdateSettings()
+        s.agentOn = model.agentOn
+        s.modeID = model.updateMode.rawValue
+        s.updateLine = model.updateLine
+        s.noticeLine = model.noticeLine
+        s.hasNotice = model.hasBanner
+        s.catalogLines = model.catalogLines
+        s.looksEvery = model.looksEvery
+        s.lastLook = model.lastLook
+        s.busy = model.busy
+        s.appVersion = Catalog.appVersion
+        return s
+    }
+
+    /// Fires whenever the model changes, so the Settings section follows the
+    /// agent's and the model's own updates.
+    @MainActor
+    public static var settingsChanged: AnyPublisher<Void, Never> {
+        prepare()
+        return model.objectWillChange.eraseToAnyPublisher()
+    }
+
+    /// Turns the agent on or off, as MacGameFix's own settings tab does. Turning
+    /// it off is remembered so the next launch keeps it off.
+    @MainActor
+    public static func setMenuBarAgent(_ on: Bool) {
+        prepare()
+        model.setAgent(on)
+        let defaults = UserDefaults.standard
+        defaults.set(!on, forKey: "macGameFixAgentOff")
+        if on, let me = Bundle.main.executablePath {
+            defaults.set(agentStamp(me), forKey: "macGameFixAgentStamp")
+        }
+    }
+
+    @MainActor
+    public static func setUpdateMode(_ id: String) {
+        prepare()
+        if let mode = Model.UpdateMode(rawValue: id) { model.setUpdateMode(mode) }
+    }
+
+    @MainActor
+    public static func updateNow() {
+        prepare()
+        model.updateNow()
     }
 
     /// One of MacGameFix's pages, with no status line under it.

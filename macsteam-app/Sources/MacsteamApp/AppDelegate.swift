@@ -1,4 +1,5 @@
 import AppKit
+import MacGameFixKit
 import NotProtonApp
 import OnlineFixApp
 
@@ -24,6 +25,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // unless its marker is already there; write it before it can start.
         BridgeplayFiles.protectAtLaunch()
         NotProtonEmbed.start()
+        // MacGameFix's background agent ("Run from the menu bar") is what takes new
+        // fixes, Wine modules and NotProton plugins as MacGameFix publishes them. It
+        // is turned on the first time; after that the Settings switch decides.
+        MacGameFixEmbed.startBackground()
         // Steam is pinned to the one client build macSteam supports. A Steam update
         // or a macSteam update leaves the two out of step, so put them back before
         // the window appears; Steam is only restarted if it was closed already.
@@ -156,14 +161,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func enforceSingleInstance() -> Bool {
         guard let me = Bundle.main.bundleIdentifier else { return false }
-        let others = NSWorkspace.shared.runningApplications.filter {
+        var others = NSWorkspace.shared.runningApplications.filter {
             $0.bundleIdentifier == me && $0.processIdentifier != getpid() &&
                 $0.activationPolicy == .regular
         }
+        // MacGameFix's menu-bar agent runs from this same bundle ("MacsteamApp
+        // --mgf-agent") and can register as a regular app while it starts, before
+        // it makes itself a menu-bar app. It is not another macSteam.
+        others.removeAll { isMenuBarAgent($0.processIdentifier) }
         guard let existing = others.first else { return false }
         existing.activate(options: [.activateAllWindows])
         NSApp.terminate(nil)
         return true
+    }
+
+    private func isMenuBarAgent(_ pid: pid_t) -> Bool {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/ps")
+        p.arguments = ["-p", "\(pid)", "-o", "command="]
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return false }
+        p.waitUntilExit()
+        let command = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        return command.contains("--mgf-agent")
     }
 
     private func buildMenu() {
