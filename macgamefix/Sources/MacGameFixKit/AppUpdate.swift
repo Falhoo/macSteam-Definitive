@@ -183,6 +183,7 @@ enum AppUpdate {
     /// is asked first and what it says is taken; GitHub is asked only when it gives no
     /// answer that can be read, or names a download over anything but HTTPS.
     static func check(current: String = Catalog.appVersion) async throws -> Offer? {
+        if MacGameFixIsEmbedded { return nil }
         if saved != nil || service != nil, let row = try? await latestRow(),
            ["https", "file"].contains(row.downloadUrl.scheme ?? "") {
             guard Catalog.versionLess(current, row.version) else { return nil }
@@ -210,13 +211,7 @@ enum AppUpdate {
     /// asked before anything is downloaded, so the user is sent to the release's
     /// page instead of to a failure.
     static func whyNot(_ app: URL = Bundle.main.bundleURL) -> String? {
-        // Inside macSteam, the app the user opened is macSteam, and an update of
-        // MacGameFix's own app is not the thing to put in its place: the newer
-        // fixes come through their catalog instead.
-        if MacGameFixIsEmbedded {
-            return "MacGameFix comes inside macSteam. Its fixes and modules update on their own; "
-                + "a new MacGameFix app arrives with the next macSteam."
-        }
+        if MacGameFixIsEmbedded { return "MacGameFix is included in macSteam. Update macSteam to update the app." }
         if app.path.contains("/AppTranslocation/") {
             return "macOS is running this copy from a read-only place. Move MacGameFix to the Applications "
                 + "folder and open it from there."

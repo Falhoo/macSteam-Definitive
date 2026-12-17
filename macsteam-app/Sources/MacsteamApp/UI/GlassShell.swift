@@ -12,7 +12,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
     case store, fixes, importApps, apps
     case myGames, addGames
     case install, repairSteam, settings, cloudSaves
-    case status, prefixes, prefixBackups
+    case status, prefixes, prefixBackups, bridgeplay
     case gameFixes, improvements, recomp, gameFeel
 
     var id: Self { self }
@@ -32,6 +32,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .status: "Status"
         case .prefixes: "Prefixes"
         case .prefixBackups: "Prefix Backups"
+        case .bridgeplay: "Bridge Play"
         case .gameFixes: "Game Fixes"
         case .improvements: "Improvements"
         case .recomp: "Recomp"
@@ -54,6 +55,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .status: .green
         case .prefixes: .purple
         case .prefixBackups: .pink
+        case .bridgeplay: .blue
         case .gameFixes: .teal
         case .improvements: .mint
         case .recomp: .brown
@@ -76,6 +78,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .status: "checklist"
         case .prefixes: "externaldrive"
         case .prefixBackups: "externaldrive.badge.timemachine"
+        case .bridgeplay: "play.desktopcomputer"
         case .gameFixes: "wrench.and.screwdriver"
         case .improvements: "sparkles"
         case .recomp: "cpu"
@@ -101,7 +104,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
         case .library: [.store, .apps]
         case .onlineFix: []
         case .macSteam: [.install, .repairSteam, .settings, .cloudSaves]
-        case .notProton: [.status, .prefixes, .prefixBackups]
+        case .notProton: [.status, .prefixes, .prefixBackups, .bridgeplay]
         case .macGameFix: [.gameFixes, .improvements, .recomp, .gameFeel]
         }
     }

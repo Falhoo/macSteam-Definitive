@@ -1,0 +1,42 @@
+{
+  "title": "God of War",
+  "installer": "install-gow-fix.sh",
+  "scope": "folder",
+  "executable": "GoW.exe",
+  "carrierDirectory": null,
+  "alsoRuns": [],
+  "summary": "White specks on characters in dim light: an EQUAL depth test after a prepass, which the translated shaders do not match bit for bit. The fix loosens that test only for the stencil references of characters and small objects (0x01, 0x03), so grass and leaves stay right (2026-11-16).",
+  "page": "legacy/wiki/God-of-War.md",
+  "installs": [
+    "libSceJobManager-gow.dll",
+    "pe.pl"
+  ],
+  "builtFrom": [
+    "gow-depth-fix.c"
+  ],
+  "license": "GPL-3.0-or-later",
+  "credits": [
+    {
+      "name": "The author of \"God Of War 2018 White Dot Fix (through Crossover)\" on r/macgaming",
+      "url": null,
+      "note": "Found the depth test behind the white specks."
+    },
+    {
+      "name": "tombirdQAQ",
+      "url": "https://github.com/tombirdQAQ",
+      "note": "Found that the pass writes a stencil reference per kind of object, and made the fix loosen the test only for the characters' and small objects' (#82)."
+    }
+  ],
+  "excerpts": [
+    {
+      "file": "gow-depth-fix.c",
+      "symbol": "hk_CreateDepthStencilState",
+      "note": "Every depth state that tests EQUAL is kept, and a twin with the replacement test read from gow-depth-fix.ini is made beside it."
+    },
+    {
+      "file": "gow-depth-fix.c",
+      "symbol": "hk_OMSetDepthStencilState",
+      "note": "The twin is bound only when the stencil reference is one of stencil_refs: characters and small objects, not grass and leaves."
+    }
+  ]
+}

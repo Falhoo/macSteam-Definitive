@@ -157,16 +157,15 @@ $(OUT_DIR)/tests/license_probe: tests/license_probe.c src/feats/license.c src/fe
 	@mkdir -p $(dir $@)
 	$(CC) -std=c17 -Wall -Wextra -Isrc -o $@ tests/license_probe.c src/feats/license.c
 
-# The bypass reads the setting out of the live config, so the probe links it too.
-FAMILY_CFG := src/config/config.c
+# The unlock lives in apps.c and needs the live config, so the probe links both.
 FAMILY_PROBE := $(OUT_DIR)/tests/family_probe
 
 test-family: $(FAMILY_PROBE)
 	@$(FAMILY_PROBE)
 
-$(FAMILY_PROBE): tests/family_probe.c src/feats/family.c src/feats/family.h src/util/file.c src/util/log.c src/steam_types.h src/config/config.h
+$(FAMILY_PROBE): tests/family_probe.c src/feats/apps.c src/feats/apps.h src/feats/family.c src/feats/family.h src/config/config.c src/core/session.c src/util/file.c src/util/log.c src/steam_types.h src/config/config.h src/constants.h
 	@mkdir -p $(dir $@)
-	$(CC) -std=c17 -Wall -Wextra -Isrc -o $@ tests/family_probe.c src/feats/family.c src/util/file.c src/util/log.c $(FAMILY_CFG)
+	$(CC) -std=c17 -Wall -Wextra -Isrc -o $@ tests/family_probe.c src/feats/apps.c src/feats/family.c src/config/config.c src/core/session.c src/util/file.c src/util/log.c
 
 LAUNCH_OPTIONS_PROBE := $(OUT_DIR)/tests/launch_options_probe
 

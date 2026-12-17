@@ -20,18 +20,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // NotProton will not install while CrossOver looks unactivated, and the
         // activation is a file: put it back if something took it away.
         Task { await CrossOverCrack.activateIfNeeded() }
+        // Bridgeplay's first start moves a "notproton" support folder into its own
+        // unless its marker is already there; write it before it can start.
+        BridgeplayFiles.protectAtLaunch()
         NotProtonEmbed.start()
-        // A Steam client update installs a fresh bundle with neither macSteam's dylib
-        // nor the injection list, so the app looks installed while nothing is loaded
-        // and every game starts without the fixes. Put the install back before the
-        // window appears; Steam is only restarted if it was closed already.
-        Task {
-            if !SteamInstaller.repairIfReplaced(),
-               case .notInstalled = SteamInstaller.status(),
-               SteamInstaller.deployedDylibVersion() != nil {
-                // Steam replaced itself and macOS would not let us write. The alert
-                // names the switch that unblocks it.
-                presentAppManagementAlert()
+        // Steam is pinned to the one client build macSteam supports. A Steam update
+        // or a macSteam update leaves the two out of step, so put them back before
+        // the window appears; Steam is only restarted if it was closed already.
+        // Off the main actor: pinning Steam can download packages for minutes and the
+        // window has to come up while it runs.
+        Task.detached(priority: .utility) {
+            do {
+                try SteamReleaseCoordinator.synchronize()
+            } catch {
+                await MainActor.run {
+                    if case .notInstalled = SteamInstaller.status(),
+                       SteamInstaller.deployedDylibVersion() != nil {
+                        // Steam replaced itself and macOS would not let us write. The alert
+                        // names the switch that unblocks it.
+                        presentAppManagementAlert()
+                    }
+                }
             }
         }
         // Steam keeps its own generated copy of NotProton's runner. An older tool

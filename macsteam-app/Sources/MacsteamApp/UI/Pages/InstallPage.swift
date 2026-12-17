@@ -12,10 +12,8 @@ final class InstallModel: ObservableObject {
     @Published private(set) var headline = ""
     @Published private(set) var detail = ""
     @Published private(set) var installTitle = "Install"
-    @Published private(set) var blockTitle = "Block Updates"
     @Published private(set) var canInstall = false
     @Published private(set) var canUninstall = false
-    @Published private(set) var canToggleBlock = false
     @Published private(set) var canOpenSteam = false
     @Published private(set) var isBusy = false
     /// The CrossOver offer, while the sheet that warns about it is up.
@@ -32,9 +30,8 @@ final class InstallModel: ObservableObject {
     func refresh() {
         guard !isBusy else { return }
         let status = SteamInstaller.status()
-        let blockOn = SteamInstaller.updateBlockEnabled()
 
-        let summary = summarize(status: status, blockOn: blockOn)
+        let summary = summarize(status: status)
         symbol = summary.tone.glassSymbol
         tint = summary.tone.glassTint
         headline = summary.headline
@@ -67,28 +64,19 @@ final class InstallModel: ObservableObject {
             canOpenSteam = false
         }
 
-        blockTitle = blockOn ? "Allow Updates" : "Block Updates"
-        switch status {
-        case .installed, .outdated, .needsOnlineFix: canToggleBlock = true
-        default: canToggleBlock = false
-        }
-
         canInstall = bundledDylib != nil && status != .steamMissing
         // The sidebar's other tabs follow this.
         InstallGate.shared.refresh()
     }
 
-    private func summarize(status: SteamInstaller.Status, blockOn: Bool)
+    private func summarize(status: SteamInstaller.Status)
         -> (tone: StatusTone, headline: String, detail: String) {
         switch status {
         case .steamMissing:
             return (.bad, "Steam not found",
                     "Steam isn't in your Applications folder. Install it from Valve, then come back.")
         case .installed:
-            return blockOn
-                ? (.ok, "Installed", "")
-                : (.warn, "Installed, updates allowed",
-                   "Steam can update its client. A future update will break macSteam until macSteam is updated to match.")
+            return (.ok, "Installed", "")
         case .outdated(let bundled, let deployed):
             return (.warn, "Update available",
                     "A newer dylib is bundled (v\(bundled)). The installed version is v\(deployed). Click Update to apply it.")
@@ -130,25 +118,20 @@ final class InstallModel: ObservableObject {
         if tooOld {
             alert.messageText = "Steam version is older than the supported version"
             alert.informativeText = "Your Steam client is on a build of Steam that is older "
-                + "than the build that macSteam supports. This installer can upgrade you to the "
-                + "latest supported version of Steam, or you can install on your current "
-                + "build\u{2026}at your own risk."
+                + "than the build that macSteam supports. This installer will upgrade Steam "
+                + "to the supported version and install macSteam on it."
             alert.addButton(withTitle: "Update and Install")
         } else {
             alert.messageText = "Steam version is newer than the supported version!"
             alert.informativeText = "Your Steam client is on a build of Steam that is newer "
-                + "than the build that macSteam supports! This installer can downgrade you to "
-                + "the latest supported version of Steam, or you can install anyway on your "
-                + "current build\u{2026}at your own risk."
+                + "than the build that macSteam supports! This installer will downgrade Steam "
+                + "to the supported version and install macSteam on it."
             alert.addButton(withTitle: "Downgrade and Install")
         }
-        alert.addButton(withTitle: "Install Anyway")
         alert.addButton(withTitle: "Cancel")
 
-        switch alert.runModal() {
-        case .alertFirstButtonReturn: await runInstall(dylib: dylib, pinFirst: true)
-        case .alertSecondButtonReturn: await runInstall(dylib: dylib, pinFirst: false)
-        default: return
+        if alert.runModal() == .alertFirstButtonReturn {
+            await runInstall(dylib: dylib, pinFirst: true)
         }
     }
 
@@ -288,19 +271,6 @@ final class InstallModel: ObservableObject {
         runBusy(verb: "Uninstalling") { progress in try MacCrab.uninstallToStock(progress: progress) }
     }
 
-    func toggleUpdateBlock() {
-        guard SteamInstaller.updateBlockEnabled() else {
-            runBusy { _ in try SteamInstaller.enableUpdateBlock() }
-            return
-        }
-        guard confirm("Allow Steam to update?",
-                      "macSteam blocks the Steam client from updating the client itself. If you "
-                          + "disable this behavior, a future Steam update will break macSteam until "
-                          + "macSteam is updated to match. You have been warned.",
-                      confirmTitle: "Continue") else { return }
-        runBusy { _ in try SteamInstaller.disableUpdateBlock() }
-    }
-
     func openSteam() {
         NSWorkspace.shared.open(Paths.steamApp)
     }
@@ -338,9 +308,6 @@ struct InstallPage: View {
             Button("Open Steam") { model.openSteam() }
                 .buttonStyle(.glass)
                 .disabled(model.isBusy || !model.canOpenSteam)
-            Button(model.blockTitle) { model.toggleUpdateBlock() }
-                .buttonStyle(.glass)
-                .disabled(model.isBusy || !model.canToggleBlock)
             Button("Uninstall", role: .destructive) { model.uninstall() }
                 .buttonStyle(.glass)
                 .disabled(model.isBusy || !model.canUninstall)

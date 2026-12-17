@@ -32,11 +32,12 @@ static int hook_CheckAppOwnership(void *self, uint32_t appId, void *out) {
     if (sx_hook_passthrough("CheckAppOwnership"))
         return result;
 
-    if (sx_session_account_id() == 0) {
+    {
         uint32_t acct = read_cuser_account_id(self);
-        sx_session_set_account_id(acct);
-        if (acct)
+        if (acct && acct != sx_session_account_id()) {
+            sx_session_set_account_id(acct);
             SX_LOG("CheckAppOwnership: captured accountId=%u", acct);
+        }
     }
 
     // No opportunistic store probing from generic ownership calls.

@@ -1,5 +1,7 @@
-// Family-sharing memory: what the dylib does with a borrowed licence
+// Family-sharing handling (SLSsteam's Apps::unlockApp) and the family packet drop
 #include "config/config.h"
+#include "core/session.h"
+#include "feats/apps.h"
 #include "feats/family.h"
 #include "steam_types.h"
 
@@ -10,192 +12,167 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-static const uint32_t myAccount = 1530268740;      // in loginusers.vdf below
-static const uint32_t borrowedApp = 1229490;       // preferred owner is a friend
-static const uint32_t ownApp = 4704690;            // preferred owner is this account
-static const uint32_t observedApp = 1509960;
+static const uint32_t myAccount = 1530268740;
+static const uint32_t sharedApp = 1229490;
+static const uint32_t bareApp = 220440;
+static const uint32_t otherApp = 504230;
 
-static void make_dir(const char *path) {
-    char buffer[512];
-    snprintf(buffer, sizeof(buffer), "%s", path);
-    for (char *p = buffer + 1; *p; p++) {
+// IMsgNetPacket as the client hands it to CProtoBufMsg::InitFromPacket: an
+// interface whose vtable slots 11/12 return the packet bytes and length.
+typedef struct {
+    const void **vt;
+    const uint8_t *data;
+    size_t len;
+} FakeNetPacket;
+
+static uint64_t fake_pubdata(const void *p) {
+    return (uint64_t)(uintptr_t)((const FakeNetPacket *)p)->data;
+}
+static uint64_t fake_cubdata(const void *p) {
+    return (uint64_t)((const FakeNetPacket *)p)->len;
+}
+
+static void test_drop_packet(void) {
+    const void *vt[13];
+    memset(vt, 0, sizeof(vt));
+    vt[11] = (const void *)fake_pubdata;
+    vt[12] = (const void *)fake_cubdata;
+
+    char wire[] = "\x08\xF1\x01\x12\x26" "FamilyGroupsClient.NotifyRunningApps#1";
+    FakeNetPacket packet = { vt, (const uint8_t *)wire, strlen(wire) };
+    assert(sx_family_drop_packet(&packet) == 1);
+
+    strcpy(wire, "\x08\xF1\x01\x12\x0B" "FriendInvite#1");
+    packet.len = strlen(wire);
+    assert(sx_family_drop_packet(&packet) == 0);
+
+    packet.len = 0;
+    assert(sx_family_drop_packet(&packet) == 0);
+    assert(sx_family_drop_packet(NULL) == 0);
+}
+
+static void test_unlock(void) {
+    sx_config_t *cfg = calloc(1, sizeof(*cfg));
+    assert(cfg != NULL);
+    cfg->app_ids = calloc(3, sizeof(int));
+    assert(cfg->app_ids != NULL);
+    cfg->app_ids[0] = (int)sharedApp;
+    cfg->app_ids[1] = (int)bareApp;
+    cfg->app_count = 2;
+    cfg->pkg_count = 1;
+    cfg->package_ids = calloc(1, sizeof(int));
+    cfg->package_ids[0] = 20200;
+    sx_config_current = cfg;
+
+    // Before the subscribed list has been seen, ownership spoofing is off.
+    AppOwnershipInfo_t info;
+    memset(&info, 0, sizeof(info));
+    assert(sx_apps_spoof_ownership(bareApp, 0, &info, myAccount) == 0);
+    assert(info.ownsLicense == 0);
+
+    // Populating the list turns it on, and every configured app is added —
+    // family-shared ones too (SLSsteam has no family skip).
+    uint32_t list[8] = { 480 };
+    assert(sx_apps_inject_subscribed(list, 8, 1) == 3);
+    assert(list[1] == sharedApp && list[2] == bareApp);
+    assert(sx_apps_inject_subscribed(NULL, 0, 7) == 9);
+
+    // A maintained or manifested game: own licence.
+    memset(&info, 0, sizeof(info));
+    info.owner = 1;
+    info.realOwner = 999;
+    info.familyShared = 1;   // what the overwritten state left behind
+    info.licenseExpired = 1;
+    info.licenseLocked = 1;
+    info.licensePending = 1;
+    info.retailLicense = 1;
+    info.lowViolence = 1;
+    info.regionRestricted = 1;
+    info.autoGrant = 1;
+    info.trialTime = 30;
+    info.fromFreeWeekend = 1;
+    info.freeLicense = 1;
+    info.siteLicense = 1;
+    info.ownsLicense = 0;
+    info.licensePermanent = 0;
+    assert(sx_apps_spoof_ownership(bareApp, 0, &info, myAccount) == 1);
+    assert(info.owner == 1 && info.realOwner == 999 && info.familyShared == 1); // untouched when shared
+    assert(info.subId == 20200);
+    assert(info.releaseState == RELEASE_STATE_RELEASED);
+    assert(info.purchaseTime == FAKE_PURCHASE_TIME);
+    assert(info.ownsLicense == 1);
+    assert(info.licensePermanent == 0);
+    assert(info.freeLicense == 1);
+    assert(info.licenseExpired == 0 && info.licenseLocked == 0 && info.licensePending == 0);
+    assert(info.retailLicense == 0 && info.lowViolence == 0 && info.regionRestricted == 0);
+    assert(info.autoGrant == 0 && info.trialTime == 0 && info.fromFreeWeekend == 0);
+    assert(info.siteLicense == 0);
+
+    // A title Steam does not know: owner becomes this account, permanent.
+    memset(&info, 0, sizeof(info));
+    info.realOwner = 999;
+    assert(sx_apps_spoof_ownership(bareApp, 0, &info, myAccount) == 1);
+    assert(info.owner == myAccount);
+    assert(info.realOwner == 0);
+    assert(info.familyShared == 0);
+    assert(info.ownsLicense == 1);
+    assert(info.licensePermanent == 1);
+    assert(info.freeLicense == 0);
+
+    // Steam already answered yes: the answer is still rewritten, and true.
+    info.familyShared = 1;
+    assert(sx_apps_spoof_ownership(sharedApp, 1, &info, myAccount) == 1);
+    assert(info.ownsLicense == 1);
+
+    // A missing struct does not crash and is still unlocked.
+    assert(sx_apps_spoof_ownership(sharedApp, 0, NULL, myAccount) == 1);
+
+    // An app that is not in the config keeps Steam's answer.
+    memset(&info, 0, sizeof(info));
+    assert(sx_apps_spoof_ownership(otherApp, 0, &info, myAccount) == 0);
+    assert(info.ownsLicense == 0);
+
+    // The depot and subscribed answers cover every configured app.
+    assert(sx_apps_is_owned_for_depot(sharedApp, 480, 0) == 1);
+    assert(sx_apps_is_subscribed(sharedApp, 0) == 1);
+    assert(sx_apps_is_owned_for_depot(otherApp, 480, 0) == 0);
+    assert(sx_apps_is_subscribed(otherApp, 0) == 0);
+
+    // Steam's own yes answers are left alone.
+    assert(sx_apps_is_owned_for_depot(sharedApp, 480, 1) == 1);
+    assert(sx_apps_is_subscribed(sharedApp, 1) == 1);
+}
+
+static void test_account_id(void) {
+    char home[] = "/tmp/macsteam-session-XXXXXX";
+    assert(mkdtemp(home) != NULL);
+    char dir[512], file[600];
+    snprintf(dir, sizeof(dir), "%s/Library/Application Support/Steam/config", home);
+    char buf[512];
+    strcpy(buf, dir);
+    for (char *p = buf + 1; *p; p++) {
         if (*p != '/') continue;
         *p = '\0';
-        mkdir(buffer, 0755);
+        mkdir(buf, 0755);
         *p = '/';
     }
-    mkdir(buffer, 0755);
-}
-
-static void write_file(const char *path, const char *text) {
-    FILE *f = fopen(path, "w");
+    mkdir(buf, 0755);
+    snprintf(file, sizeof(file), "%s/loginusers.vdf", dir);
+    FILE *f = fopen(file, "w");
     assert(f != NULL);
-    fputs(text, f);
+    fputs("\"users\"\n{\n"
+          "\t\"76561197960265729\"\n\t{\n\t\t\"MostRecent\"\t\t\"0\"\n\t}\n"
+          "\t\"76561199490534468\"\n\t{\n\t\t\"MostRecent\"\t\t\"1\"\n\t}\n"
+          "}\n", f);
     fclose(f);
-}
-
-static void put_steam_fixture(const char *home) {
-    char dir[512];
-
-    snprintf(dir, sizeof(dir), "%s/Library/Application Support/Steam/config", home);
-    make_dir(dir);
-    char users[640];
-    snprintf(users, sizeof(users), "%s/loginusers.vdf", dir);
-    write_file(users,
-        "\"users\"\n{\n"
-        "\t\"76561199490534468\"\n\t{\n"
-        "\t\t\"AccountName\"\t\t\"falhoo\"\n"
-        "\t\t\"AutoLogin\"\t\t\"1\"\n"
-        "\t\t\"timestamp\"\t\t\"1797132067\"\n"
-        "\t}\n"
-        "}\n");
-
-    snprintf(dir, sizeof(dir), "%s/Library/Application Support/Steam/steamapps", home);
-    make_dir(dir);
-    char manifest[640];
-    snprintf(manifest, sizeof(manifest), "%s/appmanifest_220440.acf", dir);
-    write_file(manifest,
-        "\"AppState\"\n{\n"
-        "\t\"appid\"\t\t\"220440\"\n"
-        "\t\"LastOwner\"\t\t\"76561199233342463\"\n"
-        "}\n");
-    snprintf(manifest, sizeof(manifest), "%s/appmanifest_504230.acf", dir);
-    write_file(manifest,
-        "\"AppState\"\n{\n"
-        "\t\"appid\"\t\t\"504230\"\n"
-        "\t\"LastOwner\"\t\t\"76561199490534468\"\n"
-        "}\n");
-
-    snprintf(dir, sizeof(dir), "%s/Library/Application Support/Steam/logs", home);
-    make_dir(dir);
-    char sharing[640];
-    snprintf(sharing, sizeof(sharing), "%s/librarysharing_log.txt", dir);
-    write_file(sharing,
-        "[2026-12-12 22:24:32] Launching shared app 1229490 : using preferred owner 1273076735\n"
-        "[2026-12-12 22:24:32] Launching shared app 4704690 : using preferred owner 1530268740\n"
-        "[2026-12-12 22:24:32] Shared lock for app 2161700 changed : "
-        "available owner 0, preferred owner 1273076735, current player 1273076735\n");
-}
-
-static AppOwnershipInfo_t owned(void) {
-    AppOwnershipInfo_t info;
-    memset(&info, 0, sizeof(info));
-    info.owner = myAccount;
-    info.ownsLicense = 1;
-    return info;
-}
-
-static AppOwnershipInfo_t borrowed(void) {
-    AppOwnershipInfo_t info;
-    memset(&info, 0, sizeof(info));
-    info.realOwner = 1273076735;
-    info.familyShared = 1;
-    return info;
+    setenv("HOME", home, 1);
+    assert(sx_session_account_id() == myAccount);
 }
 
 int main(void) {
-    char home[] = "/tmp/macsteam-family-XXXXXX";
-    assert(mkdtemp(home) != NULL);
-    setenv("HOME", home, 1);
-    put_steam_fixture(home);
-
-    // What Steam's own library-sharing log says: a game another member owns is
-    // left alone, one this account owns is not.
-    assert(sx_family_is_shared(borrowedApp) == 1);
-    assert(sx_family_skip_app(borrowedApp) == 1);
-    assert(sx_family_is_shared(ownApp) == 0);
-    assert(sx_family_is_shared(2161700) == 1);   // from a shared lock line
-
-    // An installed game whose manifest names another account was installed from
-    // that account's licence; one that names this account was not.
-    assert(sx_family_is_shared(220440) == 1);
-    assert(sx_family_is_shared(504230) == 0);
-
-    // Nothing recorded about this one yet: macSteam adds it as usual.
-    assert(sx_family_is_shared(observedApp) == 0);
-    assert(sx_family_skip_app(observedApp) == 0);
-
-    // Steam says nobody owns it: not a family copy.
-    AppOwnershipInfo_t info;
-    memset(&info, 0, sizeof(info));
-    sx_family_observe(observedApp, &info, 0, myAccount);
-    assert(sx_family_is_shared(observedApp) == 0);
-
-    // Steam says the licence belongs to somebody else: remember it, including in
-    // the file the next launch reads.
-    info = borrowed();
-    sx_family_observe(observedApp, &info, 0, myAccount);
-    assert(sx_family_is_shared(observedApp) == 1);
-    assert(sx_family_skip_app(observedApp) == 1);
-
-    char list[512];
-    snprintf(list, sizeof(list),
-             "%s/Library/Application Support/macsteam/family-shared.apps", home);
-    char line[64] = {0};
-    FILE *saved = fopen(list, "r");
-    assert(saved != NULL);
-    assert(fgets(line, sizeof(line), saved) != NULL);
-    fclose(saved);
-    assert(atoi(line) == (int)observedApp);
-
-    // A missing ownership struct is not evidence of anything.
-    sx_family_observe(observedApp, NULL, 0, myAccount);
-    assert(sx_family_is_shared(observedApp) == 1);
-
-    // Buying it afterwards takes it back out of the family list.
-    info = owned();
-    sx_family_observe(observedApp, &info, 1, myAccount);
-    assert(sx_family_is_shared(observedApp) == 0);
-
-    // App 0 is never anything.
-    assert(sx_family_is_shared(0) == 0);
-
-    // The bypass is off until the setting says so, and then only borrowed apps are
-    // its business.
-    assert(sx_family_bypass_enabled() == 0);
-    assert(sx_family_bypass_app(observedApp) == 0);
-
-    sx_config_t *cfg = calloc(1, sizeof(*cfg));
-    cfg->family_bypass = 1;
-    cfg->app_ids = calloc(1, sizeof(int));
-    cfg->app_ids[0] = (int)observedApp;
-    cfg->app_count = 1;
-    sx_config_current = cfg;
-
-    // The owned answer above forgot the app, so borrow it again first.
-    info = borrowed();
-    sx_family_observe(observedApp, &info, 0, myAccount);
-    assert(sx_family_is_shared(observedApp) == 1);
-
-    assert(sx_family_bypass_enabled() == 1);
-    assert(sx_family_bypass_app(observedApp) == 1);   // borrowed, bypassed
-    assert(sx_family_bypass_app(ownApp) == 0);        // not borrowed
-    assert(sx_family_bypass_app(0) == 0);
-
-    // The group's running-apps notification is recognised by its name in the raw
-    // packet, and nothing else is taken for it.
-    {
-        char wire[] = "\x08\xF1\x01\x12\x26" "FamilyGroupsClient.NotifyRunningApps#1";
-        CNetPacket_t packet;
-        memset(&packet, 0, sizeof(packet));
-        packet.pubData = (uint8_t *)wire;
-        packet.cubData = (uint32_t)strlen(wire);
-        assert(sx_family_drop_packet(&packet) == 1);
-
-        strcpy(wire, "\x08\xF1\x01\x12\x0B" "FriendInvite#1");
-        packet.cubData = (uint32_t)strlen(wire);
-        assert(sx_family_drop_packet(&packet) == 0);
-
-        // An empty or absent packet is not a drop, and neither is one when the
-        // setting is off.
-        packet.cubData = 0;
-        assert(sx_family_drop_packet(&packet) == 0);
-        assert(sx_family_drop_packet(NULL) == 0);
-        cfg->family_bypass = 0;
-        packet.cubData = (uint32_t)strlen(wire);
-        assert(sx_family_drop_packet(&packet) == 0);
-    }
-
+    test_drop_packet();
+    test_unlock();
+    test_account_id();
     printf("family probe: ok\n");
     return 0;
 }

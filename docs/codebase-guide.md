@@ -13,7 +13,7 @@ Source walkthrough prepared December 17, 2026. This guide combines the conversat
 - [7. Library, packages, depots, and downloads](#7-library-packages-depots-and-downloads)
 - [8. Store cards and adding games](#8-store-cards-and-adding-games)
 - [9. Achievements](#9-achievements)
-- [10. Steam Families and the bypass setting](#10-steam-families-and-the-bypass-setting)
+- [10. Steam Families](#10-steam-families)
 - [11. OnlineFix installation and scanning](#11-onlinefix-installation-and-scanning)
 - [12. OnlineFix plans, audit, and recovery](#12-onlinefix-plans-audit-and-recovery)
 - [13. OnlineFix runtime routing](#13-onlinefix-runtime-routing)
@@ -157,16 +157,12 @@ flowchart TD
 81. **The conversation contains incompatible achievement schemes.** It describes a public-community schema fetch, later reverts, and claims about immediate first-open display. This checkout's active path is the owner-schema/stat hook plus cache writer described above. Do not use a historical “instant achievements” claim as a guarantee.
 82. **The missing-banner report is still distinct from the MacGameFix work.** The recent completed fixes addressed catalogs, plugin detection, and compatibility persistence. They did not establish that every newly added game's achievement banner now appears correctly.
 
-## 10. Steam Families and the bypass setting
+## 10. Steam Families
 
-83. **The normal family logic tries to preserve borrowed licenses.** [family.c](../src/feats/family.c) remembers apps Steam identifies as shared, reads sharing-log evidence, and inspects installation ownership. Without the bypass, other app features use that information to avoid replacing a valid borrowed answer.
-84. **Family discovery is partly historical.** The code stores remembered app IDs and loads some evidence once into process-local caches. A changing live family session does not imply every helper immediately re-derives every member/copy relationship.
-85. **`FamilyBypass` is a configuration setting, off by default in the model.** It is written by the Settings path and read by native feature code. A visible switch proves configuration plumbing exists; it does not prove simultaneous family play succeeds.
-86. **The intended bypass has ownership and notification pieces.** `sx_family_bypass_app()` checks whether an app is recognized as shared and the setting is enabled. Ownership/depot/enumeration paths use that predicate; a packet helper separately attempts to suppress a running-app notification.
-87. **The ownership implementation is narrower than the strongest historical description.** `sx_apps_spoof_ownership()` requires a configured app and preserves an already-positive original answer before rewriting failure results. It is not a universal rewrite of every borrowed-license answer.
-88. **Packet handling is a serious code/history discrepancy.** The current [hook_license.c](../src/hooks/hook_license.c) casts the incoming packet to `CNetPacket_t`; `sx_family_drop_packet()` reads `pubData` and `cubData`. The export explicitly describes that older cast as the source of a Steam crash and claims a later vtable-based repair. That repair is not present in these files.
-89. **This walkthrough does not validate the packet ABI.** The discrepancy is an observed source mismatch, not proof from a new crash reproduction. The current family feature needs a focused ABI audit and live verification before it can be described as reliably preventing kicks.
-90. **The “Purchase” button report remains unresolved.** It involves Steam's current shared-license/library state, not just depot manifests or MacGameFix. Hiding the “From the library of…” row changes presentation only and cannot establish a playable concurrent license.
+83. **Ownership answers follow SLSsteam's unlock.** `sx_apps_spoof_ownership()` ([apps.c](../src/feats/apps.c)) rewrites every configured app's ownership answer: the licence is owned, permanent, unlocked and released, with a fake package and purchase time. A title Steam already marks family-shared keeps `owner`, `realOwner` and `familyShared` (it stays visibly borrowed) but gets `licensePermanent = 0` and `freeLicense = 1`, so the borrowed-copy timer does not apply.
+84. **No family state is remembered.** The earlier sharing-log/manifest discovery and the `FamilyBypass` setting are gone: there is no skip list, and depot, subscribed and enumeration answers cover every configured app.
+85. **The group notification is dropped.** `sx_family_drop_packet()` ([family.c](../src/feats/family.c)) reads the incoming `IMsgNetPacket` through its vtable (slots 11/12) and, when the packet names `NotifyRunningApps`, [hook_license.c](../src/hooks/hook_license.c) drops it in `CProtoBufMsg::InitFromPacket`. SLSsteam does the same in `CCMInterface::RecvPkt`, for which macSteam has no signature.
+86. **The account id is read from `loginusers.vdf`.** `sx_session_account_id()` ([session.c](../src/core/session.c)) takes the `MostRecent` account's SteamID64 minus the base, so the owner and licence answers name the real account. [family_probe.c](../tests/family_probe.c) covers all of this.
 
 ## 11. OnlineFix installation and scanning
 
@@ -310,14 +306,13 @@ flowchart TD
 ## 22. Updates and differences from the conversation
 
 197. **Sparkle updates the compiled host application.** [UpdaterManager.swift](../macsteam-app/Sources/MacsteamApp/UpdaterManager.swift), the appcast, and build-stamped feed settings form that path. This guide documents the configured code, not a live check of GitHub's latest release.
-198. **Current Settings component checks use the macSteam feed.** [Components.swift](../macsteam-app/Sources/MacsteamApp/Components.swift) reads the newest appcast item and extracts component versions from its description. It compares those with `NotProtonVersion` and `MacGameFixVersion` stamped into the bundle.
-199. **Current component update buttons call the host updater.** The code represents a newer bundled pair as a newer macSteam release. It does not establish independent replacement of compiled NotProton/MacGameFix UI code.
-200. **The independent `ComponentUpdater` described in the export is absent here.** The conversation claims launch-time GitHub checks and release ZIP merging. No `ComponentUpdater.swift` exists in this root, and current Settings references `Components`. That claimed implementation must not be assumed present.
+198. **There is no separate component update path.** macSteam is one unit: the NotProton and MacGameFix versions are stamped into the bundle (`NotProtonVersion`, `MacGameFixVersion`) and only change with a macSteam release.
+199. **The host updater is the only update path.** Sparkle updates the whole app; there is no independent replacement of the bundled NotProton/MacGameFix code.
 201. **MacGameFix catalog updates are genuinely a separate path.** Signed data/scripts/libraries can update through its catalog system, subject to minimum app version and compatibility. That can change fixes without changing compiled Swift views.
 202. **Updating resources cannot update compiled UI by itself.** A new upstream Swift page, parser, or model requires source integration and a rebuild unless explicitly implemented as data-driven behaviour. Labels/version stamps alone cannot port an upstream release.
 203. **The rate-limit fix in the history is also absent from current source.** The export's 0.8.40 account says Google 403/429 responses fail fast with a ten-second cooldown. Current [cloud_provider_base.cpp](../vendor/cloudredirect/src/common/cloud_provider_base.cpp) still retries rate limits and timeouts up to five attempts with exponential backoff.
 204. **The consequence is an investigation lead, not a newly reproduced hang.** Provider calls may still incur retry delays in this checkout. Confirm the call stack, deadline, actual deployed binary, and live response before assigning a current Steam loading hang to this cause.
-205. **The family repair claim is a third divergence.** The export describes vtable packet access; this root still uses the direct struct cast described earlier. Rebuilding current source preserves that difference unless a separate repair is made.
+205. **Steam Families works like SLSsteam's fix.** Added apps get an ownership answer that says the account owns the licence (see `app_ownership_unlock` in [apps.c](../src/feats/apps.c)), and Steam Families' running-apps notification is dropped in `CProtoBufMsg::InitFromPacket` ([family.c](../src/feats/family.c)).
 206. **The recent MacGameFix corrections are present.** Component-version lookup, the restored Utawarerumono definition/inventory, improved unknown-tool wording, folder fallback for an unusable prior plugin, queued compatibility saves, and stable-prefix recognition are in the current source.
 
 ## 23. Data paths and debugging
@@ -696,28 +691,13 @@ The distinction is that an empty object can already contain `vecHighlight`; chec
 
 Sources: [achiev_cache.c](../src/feats/achiev_cache.c), [stats_cache.c](../src/core/stats_cache.c), [hook_stats.c](../src/hooks/hook_stats.c), [hook_achievui.c](../src/hooks/hook_achievui.c).
 
-## K. Family state and the packet ABI boundary
+## K. Family handling and the packet ABI
 
-`family.c` uses a mutex around remembered shared-app arrays and evidence loading. It combines an on-disk remembered list, sharing-log evidence, and manifest ownership evidence. Several loaded flags cache that work for the process lifetime. This is an implementation choice with consequences for stale observations.
+`family.c` has one job now: `sx_family_drop_packet()` reads the incoming `IMsgNetPacket` through its vtable (slots 11/12, `PubData`/`CubData`, as in SLSsteam's hook of the client network layer) and returns 1 when the bytes name `NotifyRunningApps`. [hook_license.c](../src/hooks/hook_license.c) then returns 0 from `CProtoBufMsg::InitFromPacket`, so the client skips the message.
 
-The current ownership path has the following effective shape, **schematic**:
+The ownership path in [apps.c](../src/feats/apps.c) is SLSsteam's `Apps::unlockApp`: every configured app gets `ownsLicense = 1`, `licensePermanent = !familyShared`, `freeLicense = familyShared`, `subId`/`releaseState`/`purchaseTime` set, and the expired/pending/locked/retail/lowViolence/regionRestricted/autoGrant/trialTime/fromFreeWeekend/siteLicense flags cleared. A title Steam already marks family-shared keeps `owner`, `realOwner` and `familyShared`; anything else gets `owner = account`, `realOwner = 0`, `familyShared = 0`. The account comes from `sx_session_account_id()` ([session.c](../src/core/session.c)): the live `CUser` value when captured, else the `MostRecent` account in `loginusers.vdf`.
 
-```c
-if (!configured(app) || !ownership_ready) return original_result;
-observe_family_evidence(app, info, original_result);
-if (shared(app) && !bypass_applies(app)) return original_result;
-if (original_result) return original_result;
-fill_supported_local_ownership_fields(info);
-return 1;
-```
-
-That positive-result early return is important when evaluating claims that it rewrites every family-owned response. It does not. Eligibility also depends on the game being in the configured app list, not merely present somewhere in Steam's family UI.
-
-The packet discrepancy is about C object representation. A plain `CNetPacket_t` with data/length fields and a C++ interface object with a vtable/refcount are not interchangeable even though both are passed as pointers. Casting a `void *` only changes the compiler's interpretation; it does not convert the object.
-
-The current notification scanner limits the byte scan to 4096 and checks for `NotifyRunningApps`. That bounds the search length only after a valid data pointer and length have been obtained. It cannot make an incorrect field interpretation safe. The export's vtable-access repair claim therefore needs direct source/ABI verification before being treated as restored.
-
-Sources: [family.c](../src/feats/family.c), [apps.c](../src/feats/apps.c), [hook_license.c](../src/hooks/hook_license.c), [steam_types.h](../src/steam_types.h).
+Sources: [family.c](../src/feats/family.c), [apps.c](../src/feats/apps.c), [hook_license.c](../src/hooks/hook_license.c), [session.c](../src/core/session.c), [steam_types.h](../src/steam_types.h).
 
 ## L. MacGameFix's shell protocol and Windows loader
 
@@ -729,7 +709,7 @@ Sources: [family.c](../src/feats/family.c), [apps.c](../src/feats/apps.c), [hook
 
 The status output is a small text protocol: diagnostic lines explain the situation and a recognized state word drives the model. Some outputs such as `plugin: yes` are capability metadata rather than the final installed state. Parsing an arbitrary occurrence of the word “installed” in a log would be incorrect.
 
-Tool eligibility uses Steam's specific/default mapping first. Only when that yields nothing does the stable-prefix fallback synthesize `notproton-26` from a `CrossOver 26.x` record and compare it with the row's patterns. That synthesized value is internal eligibility evidence; it does not write a new Steam mapping.
+Tool eligibility uses Steam's specific/default mapping first. Only when that yields nothing does `gfr_record()` resolve the tool name from the prefix's `notproton-build` record through `~/Library/Application Support/notproton/tools` (name, build, flavor, display), and compare it with the row's patterns. That resolved value is internal eligibility evidence; it does not write a new Steam mapping.
 
 ### L.2 Per-file publication and one-way-at-a-time installation
 

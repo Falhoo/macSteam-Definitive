@@ -14,7 +14,7 @@
 # MGVF-WAY-FIRST: folder
 # MGVF-INSTRUCTIONS: fh6-instructions.md
 # MGVF-GAME: Forza Horizon 6 | forzahorizon6.exe |
-# MGVF-WHY: Played at a steady 60 frames a second on a MacBook Pro M4 Max, open world, races and online, with the launch options in its instructions. Sign-in and driving validated on Rosetta with the paired ntdll, timers and exception acceleration. Other hardware remains unvalidated. The game starts on D3DMetal 4, but its shaders hit unsupported SV_ShadingRate and dual-source blend paths, several pipelines use D3D12 layouts D3DMetal translates incorrectly, and on macOS 27 Metal misreads 1-block-wide sparse BC textures so painted building walls turn glossy pitch-black up close; a source-built game-specific proxy fixes those paths without FH5's descriptor-stride translation. Xbox sign-in persists across starts: a fixed advapi32 in the prefix, for forzahorizon6.exe alone; in a CrossOver bottle that is the only part installed. Tested on NotProton only; CrossOver bottles are untested. It also needs NOTPROTON_ROSETTA_TRAP_BOOST=1 in FH6's Steam launch options (on the 41073 runner, three more): the improvement writes it itself when Steam is closed and keeps your own options, so quit Steam before installing and leave it in place. On 41303 the exception chain comes from this game's D3D12 proxy, hooked into NotProton's own ntdll.dll, and the fix no longer replaces ntdll.dll; played as well as the replaced file. On 41303 on Rosetta the timer-thread, online-socket and suspend fixes come from NotProton's shared Engine fixes row, which it switches on for FH6 (NOTPROTON_MGF_ENGINE=1), on NotProton's own ntdll; played that way online on 2026-11-25.
+# MGVF-WHY: Played at a steady 60 frames a second on a MacBook Pro M4 Max, open world, races and online, with the launch options in its instructions. Sign-in and driving were first validated on Rosetta with the paired ntdll, timers and exception acceleration. It was also played on a MacBook Pro M5 Pro (prsloan, 2026-12-06); other Macs are untested. The game starts on D3DMetal 4, but its shaders hit unsupported SV_ShadingRate and dual-source blend paths, several pipelines use D3D12 layouts D3DMetal translates incorrectly, and on macOS 27 Metal misreads 1-block-wide sparse BC textures so painted building walls turn glossy pitch-black up close; a source-built game-specific proxy fixes those paths without FH5's descriptor-stride translation. Xbox sign-in persists across starts: a fixed advapi32 in the prefix, for forzahorizon6.exe alone. In a CrossOver bottle MacGameFix installs nothing; this installer run by hand there puts in the sign-in part alone, which is untested in a bottle. It also needs NOTPROTON_ROSETTA_TRAP_BOOST=1 in FH6's Steam launch options (on the 41073 and 41428 runners MacGameFix writes three more): the improvement writes it itself when Steam is closed and keeps your own options, so quit Steam before installing and leave it in place. On 41303 and 41428 the exception chain comes from this game's D3D12 proxy, hooked into NotProton's own ntdll.dll, and the fix puts no ntdll.dll in; on 41303 it played as well as the replaced file. On 41303 and 41428 on Rosetta the timer-thread, online-socket and suspend fixes come from NotProton's shared Engine fixes row, which it switches on for FH6 (NOTPROTON_MGF_ENGINE=1), on NotProton's own ntdll; played that way online on 41303 on 2026-11-25. There, with NotProton's plugin host, the fix goes in by NotProton's plugins; played that way on 41303 from 2026-12-05. FH6 was also played that way on 41428 on 2026-12-12.
 # MGVF-CREDIT: Gauthier Piarrette (Highball tsshim and FH6 measurements) | https://github.com/gauthierpiarrette/highball
 # MGVF-CREDIT: ineshd (root cause of macOS 27 narrow sparse BC texture bug, highball-engine#35) | https://gethighball.com
 # MGVF-CREDIT: prsloan (the FHE21 lock-out after turning ray tracing on, #282; the black buildings fix, #286) | https://github.com/prsloan
@@ -42,6 +42,8 @@ usage() { sed -n '3,11p' "$0" >&2; exit 1; }
 }
 
 . "$HERE/bottles.sh"
+. "$HERE/np-prefix-build.sh"
+. "$HERE/np-runner-copies.sh"
 
 PFX="${MGVF_BOTTLE:-}"
 PFX="${PFX%/}"
@@ -57,11 +59,9 @@ find_runner() {
     printf '%s\n' "${MGVF_CX%/}"
     return 0
   fi
-  local record build candidate
-  record="$(dirname "$PFX")/notproton-build"
-  if [ -f "$record" ]; then
-    IFS= read -r build < "$record"
-    [ -n "$build" ] || return 1
+  local build candidate
+  # The runner Steam's tool for the game names, else the one notproton-build says (np-prefix-build.sh).
+  if build="$(np_prefix_build "$PFX" | /usr/bin/head -1)" && [ -n "$build" ]; then
     candidate="$HOME/Library/Application Support/notproton/runners/crossover-$build/CrossOver"
     [ -x "$candidate/bin/wine" ] || return 1
     printf '%s\n' "$candidate"
@@ -99,20 +99,21 @@ stopped() {
 
 . "$HERE/fh6-signin.sh"
 # Bundled dependencies used by fh6-signin.sh:
-# $HERE/advapi32-fh6-26.3.0.39832.dll $HERE/advapi32-fh6-27.0.0.41073.dll $HERE/advapi32-fh6-27.0.0.41303.dll
+# $HERE/advapi32-fh6-26.3.0.39832.dll $HERE/advapi32-fh6-27.0.0.41073.dll $HERE/advapi32-fh6-27.0.0.41303.dll $HERE/advapi32-fh6-27.0.0.41428.dll
 
-# The whole improvement needs NotProton's runner for CrossOver Preview 41073 or 41303. In any
+# The whole improvement needs NotProton's runner for CrossOver Preview 41073, 41303 or 41428. In any
 # other bottle or prefix (CrossOver's own, or another runner) only the Xbox sign-in fix goes in.
 case "$RUNNER" in
   */runners/crossover-27.0.0.41073/CrossOver|*/runners/crossover-27.0.0.41073-fex/CrossOver) ;;
   */runners/crossover-27.0.0.41303/CrossOver|*/runners/crossover-27.0.0.41303-fex/CrossOver) ;;
+  */runners/crossover-27.0.0.41428/CrossOver|*/runners/crossover-27.0.0.41428-fex/CrossOver) ;;
   *)
     case "$MODE" in
       --status)
         read -r sp st < <(signin_parts)
         echo "looking at $PFX and $RUNNER"
         if [ "$st" = 0 ]; then
-          echo "Why: this bottle's advapi32.dll is not one the Xbox sign-in fix was built for"
+          echo "Why: MacGameFix has no Xbox sign-in fix yet for this version of CrossOver; a catalog update brings it."
           echo norecipe
         elif [ "$sp" = "$st" ]; then echo installed
         elif [ "$sp" -gt 0 ]; then
@@ -230,9 +231,9 @@ fi
 # thread kept from spinning) and 0026 (IPv4 options on the dual-stack socket of its online
 # sessions), from outside ntdll (engine/mgf-engine.c). FH6 has no row of its own: the record is
 # the one F1 25 and EA SPORTS FC 27 use (np-plugin-shared.conf, plugins/mgf-shared.conf), and
-# this game is added to its apps. On 41303 on Rosetta, with NotProton's plugin host, only: there
-# the runner keeps NotProton's own ntdll, so the row is what carries them (played online on
-# 2026-11-25); elsewhere the row is not part of the fix, and 41073's ntdll pair carries them.
+# this game is added to its apps. On 41303 and 41428 on Rosetta, with NotProton's plugin host, only:
+# there the runner keeps NotProton's own ntdll, so the row is what carries them (played online on
+# 41303 on 2026-11-25). On 41073 the improvement's ntdll pair carries them; elsewhere nothing does.
 #
 # BY NOTPROTON'S PLUGINS. The D3D12 fixes and the Xbox sign-in fix are also built as one DLL
 # that NotProton loads into the game (fh6-plugin.dll, build-fh6-plugin.sh; its hooks are by
@@ -245,7 +246,7 @@ fi
 #
 # The way is named after the mode, --plugin or --folder, or by MGVF_FIX_WAY (the app). With
 # none an install keeps the way in place, and takes the prefix's where there is none: the
-# one played so far. By the row it has not been played yet (2026-12-05).
+# one played first. By the row it was played on 41303 from 2026-12-05, and on 41428 on 2026-12-12.
 FH6_APP="${MGVF_GAME_APPID:-2483190}"
 FH6_PLUGIN="$HERE/fh6-plugin.dll"
 # The pacer's row in NotProton's panel (np-plugin-shared.conf), in both ways: a choice, so no
@@ -283,9 +284,9 @@ fh6_np_knows_groups() {
 }
 fh6_rows_folder
 ROWS_ON=0; ROWS_NO_HOST=0
-# notproton-build's second line says what the runner runs on ("... - Rosetta" or "... - FEX").
-fh6_rosetta() { /usr/bin/sed -n 2p "$(dirname "$PFX")/notproton-build" 2>/dev/null | /usr/bin/grep -q Rosetta; }
-if [ "$FH6_BUILD" = 27.0.0.41303 ] && np_plugins_ready && fh6_rosetta \
+# The second line of what np_prefix_build says (as notproton-build's) is what the runner runs on ("... - Rosetta" or "... - FEX").
+fh6_rosetta() { np_prefix_build "$PFX" 2>/dev/null | /usr/bin/sed -n 2p | /usr/bin/grep -q Rosetta; }
+if { [ "$FH6_BUILD" = 27.0.0.41303 ] || [ "$FH6_BUILD" = 27.0.0.41428 ]; } && np_plugins_ready && fh6_rosetta \
    && [ -f "$NP_SHARED_LIBRARY" ] && [ -f "$NP_SHARED_TEMPLATE" ]; then
   # Without the plugin host the row's library loads and arms nothing, and nothing else carries those fixes
   # on this runner: no online sessions, the timer thread spinning, and freezes that end in
@@ -333,7 +334,7 @@ own_here() {
 fh6_plugin_can() {
   fh6_rows_plugin
   if [ "$ROWS_ON" != 1 ]; then
-    GFR_WHY="this way is for NotProton's CrossOver Preview 41303 tool on Rosetta, with its plugin host"
+    GFR_WHY="this way is for NotProton's CrossOver Preview 41303 or 41428 tool on Rosetta, with its plugin host"
     return 1
   fi
   gfr_can
@@ -351,7 +352,7 @@ parts() {
   else
     is_proxy "$LIVE" && pieces=$((pieces + 1))
     is_alias "$P_ALIAS" && pieces=$((pieces + 1))
-    pair_ok "$RUNNER" "$BACKEND" && pieces=$((pieces + 1))
+    pair_ok "$RUNNER" "$BACKEND" && copies_ok && pieces=$((pieces + 1))
     override_present && pieces=$((pieces + 1)) || true
     if [ -n "$CLONE" ]; then
       total=5
@@ -382,13 +383,14 @@ status() {
   gfr_say_tool
   fh6_rows_folder
   if ! fh6_game_ok; then
-    echo "Why: this game update has not been validated for the FH6 runtime"
+    # No "Why:": the window says that MacGameFix waits for a recipe and a catalog update brings it.
+    echo "this game update has not been validated for the FH6 runtime"
     echo norecipe; return
   fi
   local pieces total
   echo "looking at $PFX and $RUNNER"
   if fh6_plugin_here && [ "$(own_here)" -gt 0 ]; then
-    echo "Why: the fix is in place both ways, in the prefix and in NotProton's plugins folder: install again to keep one" >&2
+    echo "Why: the fix is in place both ways, in the prefix and in NotProton's plugins folder" >&2
     echo half; return
   fi
   read -r pieces total < <(parts)
@@ -434,6 +436,7 @@ own_out() {
     [ -L "$cu" ] && [ "$(readlink "$cu")" = "../../$CLONE_BACKEND/wine/x86_64-unix/d3d12.so" ] && rm -f "$cu"
   fi
   drop_owner
+  copies_follow || true
   return 0
 }
 
@@ -482,6 +485,48 @@ place_pair() {
   [ -e "$win" ] || cp -p "$EXPECTED" "$win"
   [ -e "$unix" ] || ln -s "$target" "$unix"
   pair_ok "$root" "$backend"
+}
+
+# The Pipeline cache plugin, on by default for this game (the user, 2026-12-15): asked of the app,
+# which puts it in and switches it on (notproton-plugins.sh, np_plugin_want). On the Rosetta side
+# only, which its row is for (a runner folder named -fex runs on Rosetta too: fh6_rosetta asks).
+fh6_cache_want() {
+  fh6_rosetta || return 0
+  np_plugin_want NOTPROTON_MGF_PIPELINE_CACHE 2483190 "Pipeline cache"
+}
+
+# NotProton's copies of the runner (np-runner-copies.sh): each one a game with a runner variant
+# runs from, Audio at any output rate's for one. Each has the runner's carrier, and loses it with
+# the runner's; a copy made after this is a clone of the runner, so it has it already.
+copies_fit() {
+  local copy
+  while IFS= read -r copy; do
+    cmp -s "$copy/lib/$BACKEND/wine/x86_64-windows/d3d12.dll" "$REAL" || {
+      echo "error: NotProton's copy of the runner has another D3DMetal: $copy" >&2
+      echo "       Nothing was changed." >&2
+      return 1
+    }
+    if [ -e "$copy/lib/wine/x86_64-windows/apd12.dll" ] && ! is_alias "$copy/lib/wine/x86_64-windows/apd12.dll"; then
+      echo "error: $copy/lib/wine/x86_64-windows/apd12.dll is a different file. Nothing was changed." >&2
+      return 1
+    fi
+    if [ -e "$copy/lib/wine/x86_64-unix/apd12.so" ] || [ -L "$copy/lib/wine/x86_64-unix/apd12.so" ]; then
+      [ -L "$copy/lib/wine/x86_64-unix/apd12.so" ] && [ "$(readlink "$copy/lib/wine/x86_64-unix/apd12.so")" = "$U_TARGET" ] || {
+        echo "error: $copy/lib/wine/x86_64-unix/apd12.so is a different link. Nothing was changed." >&2
+        return 1
+      }
+    fi
+  done < <(np_runner_copies "$RUNNER")
+}
+copies_follow() {
+  local rc=0
+  np_copies_follow "$RUNNER" lib/wine/x86_64-windows/apd12.dll "$EXPECTED" || rc=1
+  np_copies_follow "$RUNNER" lib/wine/x86_64-unix/apd12.so "link:$U_TARGET" || rc=1
+  return "$rc"
+}
+copies_ok() {
+  local copy
+  while IFS= read -r copy; do pair_ok "$copy" "$BACKEND" || return 1; done < <(np_runner_copies "$RUNNER")
 }
 
 case "$MODE" in
@@ -533,6 +578,7 @@ if [ "$WAY" = plugin ]; then
   fh6_install_runtime
   own_out
   gfr_install || exit 1
+  fh6_cache_want || exit 1
   : > "$PFX/.mgf-fh6-managed"
   echo "installed Forza Horizon 6's fixes in NotProton's plugins folder"
   echo "  NotProton puts them into the game at each start; switch them in the game's Compatibility page"
@@ -574,6 +620,7 @@ if [ -f "$P_ALIAS" ] && ! is_alias "$P_ALIAS" && [ -f "$P_KEPT" ]; then
   echo "error: both a different system32 apd12.dll and a kept original exist." >&2
   exit 1
 fi
+copies_fit || exit 1
 
 fh6_install_runtime
 
@@ -583,6 +630,7 @@ made_dll=0; made_so=0
 place_pair "$RUNNER" "$BACKEND"
 add_owner "$made_dll" "$made_so" || { echo "error: runner ownership record is malformed" >&2; exit 1; }
 if [ -n "$CLONE" ]; then place_pair "$CLONE" "$CLONE_BACKEND"; fi
+copies_follow || { echo "error: the runner has the carrier, but a copy of it could not get it" >&2; exit 1; }
 
 if [ -f "$P_ALIAS" ] && ! is_alias "$P_ALIAS"; then mv -f "$P_ALIAS" "$P_KEPT"; fi
 cp -p "$EXPECTED" "$P_ALIAS.mgf-new" && mv -f "$P_ALIAS.mgf-new" "$P_ALIAS"
@@ -595,7 +643,7 @@ user_reg_edit "$PFX" set "$KEY" "$VALUE" native || {
   exit 1
 }
 
-is_proxy "$LIVE" && is_alias "$P_ALIAS" && pair_ok "$RUNNER" "$BACKEND" && override_present || {
+is_proxy "$LIVE" && is_alias "$P_ALIAS" && pair_ok "$RUNNER" "$BACKEND" && copies_ok && override_present || {
   echo "error: the D3D installation did not verify; --status reports the missing part" >&2
   exit 1
 }
@@ -604,6 +652,7 @@ if [ -n "$CLONE" ]; then pair_ok "$CLONE" "$CLONE_BACKEND" || exit 1; fi
 signin_install || exit 1
 # After FH6's own launch options, so its journal never holds the row's switch.
 if [ "$ROWS_ON" = 1 ]; then np_plugins_install || exit 1; fi
+fh6_cache_want || exit 1
 
 : > "$PFX/.mgf-fh6-managed"
 echo "installed the source-built FH6 D3DMetal compatibility proxy"

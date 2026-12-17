@@ -71,6 +71,9 @@ fi
 GFR_PARTS=("$HERE/notproton-plugins.sh" "$HERE/np-plugin-shared.conf" "$HERE/np-plugin-game-fix.conf"
            "$HERE/mgf-game-fixes.dll" "$HERE/steam-launch-options.pl")
 . "$HERE/game-fix-row.sh"
+# Its install by the row lays down files alone once the switches are in the launch options, so
+# the agent may run it with Steam open (np_files_only_gate; opted in, 2026-12-14).
+NP_FILES_WITH_STEAM_OPEN=1
 gfr_setup "$GAME" "DevilMayCry5.exe,re2.exe,re3.exe" "$PROXY" "$READER"
 # Where MacGameFix's Video codecs row plays the game's Windows Media videos (game-fix-row.sh says
 # when), the fix is not needed at all: the three played their videos that way with the Game fix
@@ -96,10 +99,9 @@ case "$MODE" in
     mv -f "$REAL" "$LIVE"
     echo "restored -- the game is back to its own amd_ags_x64.dll"
   elif [ -f "$REAL" ]; then
-    # The game's own file is back in place, so the copy kept beside it is only
-    # a leftover: clearing it lets the fix go in again.
-    rm -f "$REAL"
-    echo "  cleared a leftover copy of the game's own file"
+    echo "error: $LIVE is the game's own, not ours -- it was left alone." >&2
+    echo "       $REAL is a leftover copy; remove it by hand if you want it gone." >&2
+    exit 1
   else
     echo "nothing to restore"
   fi
@@ -118,12 +120,9 @@ if is_ours "$LIVE" && [ ! -f "$REAL" ]; then
 fi
 # The saved original must never be overwritten (see install-sm2-fix.sh).
 if ! is_ours "$LIVE" && [ -f "$REAL" ]; then
-  # A saved copy with the game's own file in place: Steam's "Verify the game
-  # files" (or an update) put the original back and left the copy beside it.
-  # Clearing the copy is what "run this with --restore first" asked for, without
-  # the trip to the window -- and without it nothing could ever go back in.
-  echo "  clearing a leftover copy of the game's own file: ${REAL##*/}"
-  rm -f "$REAL"
+  echo "error: $REAL already exists and $LIVE is not this fix." >&2
+  echo "       Run this with --restore first, or verify the game files in Steam." >&2
+  exit 1
 fi
 
 if ! is_ours "$LIVE"; then

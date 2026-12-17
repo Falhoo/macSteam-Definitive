@@ -32,7 +32,12 @@ void OnSend(void*,DobbyRegisterContext* context){
     s->observers.fetch_add(1);
     struct Scope {State* s;~Scope(){s->observers.fetch_sub(1);}}scope{s};
     if(!s->active)return;
-    uintptr_t message=context->general.regs.x0,body=0;uint32_t emsg=0;
+    #if defined(__x86_64__) || defined(_M_X64)
+    uintptr_t message=(uintptr_t)context->general.regs.rdi;
+#else
+    uintptr_t message=context->general.regs.x0;
+#endif
+    uintptr_t body=0;uint32_t emsg=0;
     if(!Read(message+0x28,emsg))return;emsg&=0x7fffffff;
     const bool games=emsg==742||emsg==715||emsg==5410;
     const bool stats=emsg==5466;

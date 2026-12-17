@@ -5,9 +5,12 @@
 // one model with a view per tab; macSteam shows those same views as pages in its
 // sidebar, and the Store asks the same model to install a game's fix.
 //
-// The rest of the module is as its own app left it, with three exceptions:
-// MacGameFix.swift has no @main (macSteam's main.swift starts everything), and
-// AppUpdate.swift never installs over the app it runs in.
+// The rest of the module is as its own app left it, with these exceptions:
+// MacGameFix.swift has no @main (macSteam's main.swift starts everything, and
+// its Entry enum replaces the app entry point), AppUpdate.swift never installs
+// over the app it runs in, Automation.swift runs its agent mode from macSteam's
+// arguments, Core.swift reads MacGameFixVersion from macSteam's Info.plist, and
+// this file is the hosting surface itself.
 
 import AppKit
 import SwiftUI
@@ -17,6 +20,17 @@ import SwiftUI
 let MacGameFixIsEmbedded = true
 
 public enum MacGameFixEmbed {
+    @MainActor
+    public static func runCommandLine() { Entry.main() }
+
+    /// Host the original window content, including its own tabs and navigation.
+    @MainActor
+    public static func contentView() -> AnyView { AnyView(ContentView()) }
+
+    @MainActor
+    public static func shouldTerminate(_ application: NSApplication) -> NSApplication.TerminateReply {
+        WindowApp().applicationShouldTerminate(application)
+    }
 
     // MARK: - Pages
 
@@ -52,7 +66,7 @@ public enum MacGameFixEmbed {
     }
 
     /// The one model the window's pages share, as MacGameFix's own window does.
-    @MainActor private static let model = Model()
+    @MainActor private static let model = Model.shared
 
     /// The Recomp page's installers, for the Store's own Recomp button.
     @MainActor private static let recomp = NativeInstallersModel()
@@ -83,7 +97,6 @@ public enum MacGameFixEmbed {
     /// What macSteam runs for --mgf-agent: MacGameFix's background work, no window.
     @MainActor
     public static func runAgent() -> Never {
-        start()
         Agent.runForever()
     }
 
@@ -100,7 +113,7 @@ public enum MacGameFixEmbed {
         case .report: page = AnyView(ReportView(model: model))
         case .settings: page = AnyView(SettingsView(model: model))
         }
-        return AnyView(page.padding(.top, 6))
+        return AnyView(MacGameFixPage(model: model, page: page))
     }
 
     /// The status line and progress bar MacGameFix's own window keeps under its
@@ -271,6 +284,28 @@ public enum MacGameFixEmbed {
             waited += 0.25
         }
         return recomp.lines[port.id] ?? "Its installer is open."
+    }
+}
+
+/// The same banners, environment and result sheets as the standalone window.
+private struct MacGameFixPage: View {
+    @ObservedObject var model: Model
+    let page: AnyView
+    @State private var windowSize = CGSize.zero
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if model.hasBanner { UpdateBanner(model: model) }
+            if !model.behind.isEmpty { FixesBanner(model: model) }
+            if model.pluginsNotice { PluginsBanner(model: model) }
+            if model.fansOffer { FansBanner(model: model) }
+            page
+        }
+        .padding(16)
+        .onGeometryChange(for: CGSize.self, of: { $0.size }) { windowSize = $0 }
+        .environment(\.windowSize, windowSize)
+        .sheet(item: $model.whatHappened) { WhatHappenedSheet(what: $0, catalog: model.catalogVersion) }
+        .sheet(item: $model.beforePlay) { BeforePlaySheet(what: $0) }
     }
 }
 

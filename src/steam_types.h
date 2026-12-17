@@ -24,11 +24,14 @@ typedef struct __attribute__((packed)) {
     uint8_t  regionRestricted;  // 0x29
     uint8_t  fromFreeWeekend;   // 0x2A
     uint8_t  licenseLocked;     // 0x2B
-    uint8_t  _pad2C;            // 0x2C
+    uint8_t  licensePending;    // 0x2C
     uint8_t  retailLicense;     // 0x2D
     uint8_t  autoGrant;         // 0x2E
     uint8_t  licensePermanent;  // 0x2F
-    uint8_t  _pad30[0x35 - 0x30];
+    uint8_t  _pad30;            // 0x30
+    uint8_t  _pad31;            // 0x31
+    uint8_t  siteLicense;       // 0x32
+    uint8_t  _pad33[0x35 - 0x33];
     uint8_t  familyShared;      // 0x35
     uint8_t  _pad36[0x38 - 0x36];
 } AppOwnershipInfo_t;
@@ -48,9 +51,11 @@ _Static_assert(offsetof(AppOwnershipInfo_t, freeLicense)      == 0x28, "freeLice
 _Static_assert(offsetof(AppOwnershipInfo_t, regionRestricted) == 0x29, "regionRestricted");
 _Static_assert(offsetof(AppOwnershipInfo_t, fromFreeWeekend)  == 0x2A, "fromFreeWeekend");
 _Static_assert(offsetof(AppOwnershipInfo_t, licenseLocked)    == 0x2B, "licenseLocked");
+_Static_assert(offsetof(AppOwnershipInfo_t, licensePending)   == 0x2C, "licensePending");
 _Static_assert(offsetof(AppOwnershipInfo_t, retailLicense)    == 0x2D, "retailLicense");
 _Static_assert(offsetof(AppOwnershipInfo_t, autoGrant)        == 0x2E, "autoGrant");
 _Static_assert(offsetof(AppOwnershipInfo_t, licensePermanent) == 0x2F, "licensePermanent");
+_Static_assert(offsetof(AppOwnershipInfo_t, siteLicense)      == 0x32, "siteLicense");
 _Static_assert(offsetof(AppOwnershipInfo_t, familyShared)     == 0x35, "familyShared");
 
 // CLicense

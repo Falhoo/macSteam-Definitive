@@ -35,10 +35,11 @@ static uint64_t hook_InitFromPacket(void *self, void *packet) {
     if (!packet)
         return result;
 
-    // The family bypass picks this packet as the place to drop the group's
-    // running-apps notification: it is a notification, so nothing waits for a
+    // SLSsteam drops Steam Families' running-apps notification in RecvPkt so the
+    // group's single-running-copy rule never fires. This is the same packet at
+    // the point macSteam can reach: a notification, so nothing waits for a
     // reply, and the client skips a message it could not parse.
-    if (sx_family_drop_packet((const CNetPacket_t *)packet))
+    if (sx_family_drop_packet(packet))
         return 0;
 
     sx_license_inject_from_packet((CProtoBufMsg_t *)self);

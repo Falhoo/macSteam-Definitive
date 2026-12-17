@@ -78,10 +78,6 @@ final class ConfigStore {
         try mutate { $0.hideCloudErrors = on }
     }
 
-    func setFamilyBypass(_ on: Bool) throws {
-        try mutate { $0.familyBypass = on }
-    }
-
     // MARK: - conflict + backup internals
 
     private func reconcileWithDiskIfChanged() {

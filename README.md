@@ -59,7 +59,7 @@
 | **NotProton** | Steam Play on macOS through CrossOver, prefix and backup management, plugin-host coverage and a guided CrossOver install/activation step. |
 | **MacGameFix** | Per-game fixes with an optional background agent, NotProton plugin improvements, Wine modules, DualSense Game Feel, fan control, native Apple silicon recomps and privacy-friendly game reports. |
 | **CloudRedirect** | A cloud-save runtime deployed into Steam with local, custom-folder, Google Drive, OneDrive, Cloudflare R2 and S3-compatible storage, plus its own window for games, backups and migration. |
-| **Liquid Glass shell** | A native SwiftUI sidebar with light and dark appearance, shared component state across pages, signed Sparkle automatic updates and bundled component version checks. |
+| **Liquid Glass shell** | A native SwiftUI sidebar with light and dark appearance, shared state across pages, signed Sparkle automatic updates and a pinned Steam client build. |
 
 ---
 
@@ -80,8 +80,8 @@ Every module runs **in process** inside the unified SwiftUI shell. Each project 
 
 | Area | Capabilities |
 | --- | --- |
-| **Install & repair** | Deploys `macsteam.dylib`, its signatures, the OnlineFix runtime and CloudRedirect's runtime into `Steam.app`, restores them after a Steam update replaces the bundle, offers an update-block toggle, uninstalls cleanly and rebuilds a clean Valve client with **Repair Steam**. Also keeps Wine's `steamclient.dylib` bridge in place. |
-| **Steam build pinning** | Accepts the Steam builds it carries signature profiles for. When Steam is on a build without a profile, Install offers to pin a known-good build (or the one it shipped with), or to install anyway. |
+| **Install & repair** | Deploys `macsteam.dylib`, its signatures, the OnlineFix runtime and CloudRedirect's runtime into `Steam.app`, restores them after a Steam update replaces the bundle, blocks Steam client updates, uninstalls cleanly and rebuilds a clean Valve client with **Repair Steam**. Also keeps Wine's `steamclient.dylib` bridge in place. |
+| **Steam build pinning** | One client build is supported (currently `1792618285`). Install pins Steam to it, and every launch puts the client and the injected dylib back in step. |
 | **Store** | Browse **LuaTools** and **Hubcap** behind one toolbar picker. Search Steam by game name or App ID with LuaTools (Discord sign-in, daily quota shown), or connect a Hubcap access key and load the library in pages of 100 to install Lua manifests directly. |
 | **Games hub** | One **Games** page with **Library**, **OnlineFix**, **Add** and **Fixes** tabs. Library shows unlocked games and nested DLC with double-click **Properties**, right-click actions, removal and row-size controls. Add searches Steam by name, takes a raw App ID, or imports a `.zip`, folder or `.lua` file. |
 | **Properties** | Three per-game tabs: **LuaTools Fixes** (install, reinstall, manifest install, drift warning, Uninstall, OnlineFix recommendation), **OnlineFix** (install, test, cancel test, uninstall, open in manager) and **Compatibility** (NotProton's per-game options, read live from its plugin declarations and written into the game's Steam launch options). |
@@ -89,7 +89,7 @@ Every module runs **in process** inside the unified SwiftUI shell. Each project 
 | **Store cards** | A card on **Steam's own store page** for each game: add/install it through macSteam, remove it from Steam, or **Restart** after adding so the library and achievements appear. The same cards expose OnlineFix install/uninstall, LuaTools fix recommendations and MacGameFix Fix/Recomp actions. |
 | **Achievements** | Refreshes the achievement list for games Steam does not own: schema lookup through owners who do, owner discovery via reviews, local stats for earned progress, library-cache and library-grid percentage writers, and a patched "View all achievements" page. |
 | **Cloud Saves** | Installs, updates or removes CloudRedirect's runtime in Steam and opens its setup window for sign-in, games, backups, cloud files and migration. Also keeps macSteam's older snapshot cloud (`cloud.yaml`) as a fallback with local or online accounts (WebDAV, Google Drive, OneDrive). |
-| **Settings** | Lua source (LuaTools or Hubcap), LuaTools sign-in, hide the What's New shelf, hide Steam Cloud errors, treat family-shared games as owned, update preferences, and the NotProton/MacGameFix versions bundled in this build. |
+| **Settings** | Lua source (LuaTools or Hubcap), LuaTools sign-in, hide the What's New shelf, hide Steam Cloud errors and update preferences. |
 | **Core fixes** | Ownership and licence injection, tickets, manifests and depot keys, launch-option repair, package and DLC enumeration, shared-library presentation (hides "From the library of…" and the retirement notice without changing sharing), Cloud error hiding and automatic recovery after Steam replaces its bundle. |
 
 > [!TIP]
@@ -151,9 +151,9 @@ OnlineFix Manager's pages live in the **Games** hub through the **OnlineFix** an
 
 | Feature | Details |
 | --- | --- |
-| **Liquid Glass sidebar** | **Library** (Store, Games), **macSteam** (Install, Repair Steam, Settings, Cloud Saves), **NotProton** (Status, Prefixes, Prefix Backups) and **MacGameFix** (Game Fixes, Improvements, Recomp, Game Feel) in a frosted window with keyboard navigation and a light/dark switch. Until the dylibs are installed, only the macSteam group is shown and the app opens on Install. |
+| **Liquid Glass sidebar** | **Library** (Store, Games), **macSteam** (Install, Repair Steam, Settings, Cloud Saves), **NotProton** (Status, Prefixes, Prefix Backups, Bridge Play) and **MacGameFix** (Game Fixes, Improvements, Recomp, Game Feel) in a frosted window with keyboard navigation and a light/dark switch. Until the dylibs are installed, only the macSteam group is shown and the app opens on Install. |
 | **Shared state** | Component models stay alive across page switches, so scans, installs and backups keep running while you navigate. |
-| **Updates** | The app checks the Sparkle feed in `appcast.xml` and verifies every update with the Ed25519 key stamped into the build. Settings shows the bundled NotProton and MacGameFix versions next to the version found in the feed. |
+| **Updates** | The app checks the Sparkle feed in `appcast.xml` and verifies every update with the Ed25519 key stamped into the build. The bundled NotProton and MacGameFix versions are stamped into the app's Info.plist. |
 | **Headless helpers** | The same executable runs helper modes for background work: `--hubcap-store-bridge`, `--cloud-sync push\|pull`, `--onlinefix-install`, `--onlinefix-diagnose`, `--onlinefix-uninstall`, `--onlinefix-probe`, `--photon-ids` and `--install-cloud-redirect`, among others. |
 
 ---
@@ -184,7 +184,7 @@ More narrative on OnlineFix, achievements, Steam Cloud and MacGameFix is in [REA
 
 ## Quick Start
 
-1. **Open the Install page** in the sidebar and click **Install**. If Steam is on a build without a signature profile, choose **Update and Install**, **Downgrade and Install** or **Install Anyway**.
+1. **Open the Install page** in the sidebar and click **Install**. macSteam supports one Steam build: if Steam is on another, choose **Update and Install** or **Downgrade and Install** to pin it.
 2. Approve the macOS prompt (and any folder-access prompts) so macSteam can modify Steam. NotProton and CrossOver are set up first when present, then macSteam's dylib, the OnlineFix runtime and CloudRedirect's runtime are deployed into Steam.
 3. **Choose your Lua source** in **Settings**: **LuaTools** with **Sign in with Discord**, or **Hubcap** and an access key.
 4. **Add games** from **Store** (search by name or App ID) or from **Games → Add** (search, App ID, or import a `.zip`, folder or `.lua`). Or skip all of that and use the macSteam card on a game's Steam store page.
@@ -199,13 +199,13 @@ More narrative on OnlineFix, achievements, Steam Cloud and MacGameFix is in [REA
 ### 1. First launch and Steam injection
 
 1. Launch **macSteam.app**. With nothing installed yet, it opens on **Install**.
-2. Click **Install**. macSteam activates CrossOver when found (asking first), installs NotProton's compatibility tool, copies `macsteam.dylib`, the OnlineFix runtime and `cloud_redirect.dylib` into `Steam.app/Contents/MacOS/`, updates Steam's `DYLD_INSERT_LIBRARIES` list and environment, blocks Steam client updates while enabled, and re-signs Steam.
+2. Click **Install**. macSteam activates CrossOver when found (asking first), installs NotProton's compatibility tool, copies `macsteam.dylib`, the OnlineFix runtime and `cloud_redirect.dylib` into `Steam.app/Contents/MacOS/`, updates Steam's `DYLD_INSERT_LIBRARIES` list and environment, blocks Steam client updates, and re-signs Steam.
 3. Quit and reopen Steam if it is not restarted for you; the Library, NotProton and MacGameFix groups appear in the sidebar once the installed dylib is detected.
-4. Use the update-block control to decide whether Steam may update its own client. A Steam update replaces the injected bundle; macSteam restores it automatically when it notices, or use **Install → Reinstall**.
+4. Steam client updates stay blocked: macSteam is built for one Steam build and pins it on every launch. A Steam update replaces the injected bundle; macSteam restores it automatically when it notices, or use **Install → Reinstall**.
 5. **Repair Steam** replaces Steam with a clean copy of the current build and downloads it fresh; **Uninstall** removes macSteam's injected files while leaving Steam usable.
 
 > [!NOTE]
-> macSteam remembers the installed dylib version. An installed-but-older dylib shows as outdated on the Install page so you can reinstall after updating the app. NotProton and MacGameFix versions bundled with the build are shown in **Settings → What macSteam ships**.
+> macSteam remembers the installed dylib version. An installed-but-older dylib shows as outdated on the Install page so you can reinstall after updating the app. The NotProton and MacGameFix versions bundled with the build are stamped into the app's Info.plist.
 
 ### 2. Store, Store cards and adding games
 
@@ -285,9 +285,8 @@ Whatever you earn is recorded by Steam as usual. There is nothing to configure.
 ### 8. Settings, updates and repair
 
 - **Settings → Lua Source** picks LuaTools or Hubcap and signs you in or out of LuaTools.
-- **Settings → General** holds **Hide What's New shelf**, **Hide Steam Cloud errors** and **Treat family-shared games as owned**.
+- **Settings → General** holds **Hide What's New shelf** and **Hide Steam Cloud errors**.
 - **Settings → Updates** controls automatic update checks and background download/install; the badge in the window's corner shows update state and opens Sparkle's window.
-- **Settings → What macSteam ships** shows the bundled NotProton and MacGameFix versions and how they compare with the latest release.
 - **Install → Reinstall** re-deploys the dylibs after an app update or Steam client replacement; **Repair Steam** restores an unmodified Valve client.
 
 ---
@@ -297,7 +296,7 @@ Whatever you earn is recorded by Steam as usual. There is nothing to configure.
 | Symptom | What to try |
 | --- | --- |
 | **Steam crashed or won't launch after an update** | Open **Install** and click **Reinstall**, or use **Repair Steam** to get a clean client, then install again. |
-| **Install offers to update/downgrade Steam** | Steam is on a build macSteam has no signature profile for. Let it pin the supported build, install anyway, or switch Steam back to a known build. |
+| **Install offers to update/downgrade Steam** | Steam is on a build other than the one macSteam supports. Let it pin the supported build. |
 | **A game was added but is not in the library or has no achievements** | Use the card's **Restart** button (it relaunches Steam straight onto that game's page) or restart Steam. Make sure the game is still on the unlock list in **Games → Library**. |
 | **Store card or store source does nothing** | Check the chosen Lua source and sign-in in **Settings**. Hubcap needs an access key; LuaTools needs a Discord sign-in. Check `~/Library/Application Support/macsteam/macsteam.log` for bridge and `[restart]` entries. |
 | **OnlineFix game will not connect** | Open **Properties → OnlineFix**, run **Test fix**, read its diagnosis, and check **Keep real AppID** for games that need their real Steam identity. For Photon games, check the route findings and the notes in `docs/onlinefix-errors.md`. |

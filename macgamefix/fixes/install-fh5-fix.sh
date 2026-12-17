@@ -53,6 +53,29 @@ usage() { sed -n '3,12p' "$0" >&2; exit 1; }
 }
 
 . "$HERE/bottles.sh"
+. "$HERE/np-prefix-build.sh"
+. "$HERE/np-runner-copies.sh"
+
+# The row's way (BY NOTPROTON'S PLUGINS, below). Sourced here, before the prefix is asked for,
+# because a fix laid down ahead of the game has no prefix to ask about.
+FH5_APP="${MGVF_GAME_APPID:-1551360}"
+FH5_PLUGIN="$HERE/fh5-plugin.dll"
+GFR_PARTS=("$HERE/np-plugin-game-fix.conf" "$HERE/mgf-game-fixes.dll" "$HERE/fh5-plugin.dll")
+. "$HERE/game-fix-row.sh"
+# Bundled dependencies used by game-fix-row.sh: $HERE/notproton-plugins.sh $HERE/steam-launch-options.pl
+
+# AHEAD OF THE GAME (notproton-game-fixes-ahead.sh, MGVF_FIX_AHEAD=1): only what the row's way
+# puts into NotProton's plugins folder, the same pairing as fh5_rows_plugin below: the DLL and its
+# fix.txt, the Game fix row and the game's own sign-in row. No prefix, runner or launch options:
+# the game has none yet. The two WebView2 values, the one part of the fix that lives in the
+# prefix, are written by the DLL itself at the game's start (fh5-d3d12/d3d12.c,
+# fh5_signin_values), so nothing of the prefix is needed ahead (2026-12-08).
+if gfr_ahead; then
+  [ -f "$HERE/np-plugin-fh5.conf" ] || { echo "error: np-plugin-fh5.conf is not beside the installer" >&2; exit 1; }
+  MGVF_GAME_APPID="$FH5_APP" gfr_setup "$GAME" ForzaHorizon5.exe "$FH5_PLUGIN"
+  np_plugins_setup "$FH5_APP" "$GFR_PFX" "$HERE/np-plugin-fh5.conf"
+  gfr_main_ahead "$MODE"; exit $?
+fi
 
 PFX="${MGVF_BOTTLE:-}"
 PFX="${PFX%/}"
@@ -68,11 +91,9 @@ find_runner() {
     printf '%s\n' "${MGVF_CX%/}"
     return 0
   fi
-  local record build candidate
-  record="$(dirname "$PFX")/notproton-build"
-  if [ -f "$record" ]; then
-    IFS= read -r build < "$record"
-    [ -n "$build" ] || return 1
+  local build candidate
+  # The runner Steam's tool for the game names, else the one notproton-build says (np-prefix-build.sh).
+  if build="$(np_prefix_build "$PFX" | /usr/bin/head -1)" && [ -n "$build" ]; then
     candidate="$HOME/Library/Application Support/notproton/runners/crossover-$build/CrossOver"
     [ -x "$candidate/bin/wine" ] || return 1
     printf '%s\n' "$candidate"
@@ -138,7 +159,12 @@ NOTICES="$HERE/fh5-THIRD-PARTY-LICENCES.md"
 # reads its extra browser arguments from WebView2's policy key, by host
 # executable, as well as from WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, so both
 # settings live in the prefix rather than in Steam's launch options. Values
-# found there before are kept in SIGNIN_STATE and put back by --restore.
+# found there before are kept in SIGNIN_STATE and put back by --restore. By
+# the row the fix's DLL writes the same two values at the game's start where
+# they are absent (BY NOTPROTON'S PLUGINS, below): with no SIGNIN_STATE, a
+# value equal to ours in a NotProton prefix is taken for the DLL's, and --restore
+# takes it out; in a CrossOver bottle, where the DLL is never loaded, it is the
+# player's and stays.
 WV_VER_KEY="Software\\Wine\\AppDefaults\\msedgewebview2.exe"
 WV_VER_NAME="Version"
 WV_VER_DATA="win7"
@@ -146,6 +172,10 @@ WV_ARG_KEY="Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArgu
 WV_ARG_NAME="ForzaHorizon5.exe"
 WV_ARG_DATA="--disable-features=CalculateNativeWinOcclusion"
 SIGNIN_STATE="$PFX/.mgf-fh5-signin"
+# Where the fix's DLL can have written them itself: a NotProton prefix (its runner's record
+# beside it), the only place NotProton's Game fix row loads the DLL. A CrossOver bottle never
+# loads it, so a value equal to ours there was set by hand.
+fh5_dll_may_write() { [ -f "$(dirname "$PFX")/notproton-build" ]; }
 
 # THE SIGN-IN WINDOW'S ROW, on NotProton's runner for CrossOver Preview 41303
 # (Rosetta). The sign-in page is drawn by a WebView2 process into a window of
@@ -170,17 +200,17 @@ SIGNIN_STATE="$PFX/.mgf-fh5-signin"
 # NotProton's author, fh5-d3d12/inject.h), by the "Game fix" row the other games' fixes use
 # (game-fix-row.sh). In that way nothing of them is in the game's folder or the runner: no
 # d3d12.dll in front of D3DMetal's, no apd12 carrier, no ws2_32 proxy, no override. What stays
-# in the prefix either way is the two WebView2 values for the sign-in page (registry values,
-# which no DLL loaded into the game can set in time), and the sign-in window's row is the
-# game's own in both. The way is named after the mode, --plugin or --folder, or by
-# MGVF_FIX_WAY (the app). With none an install keeps the way in place, and takes the prefix's
-# where there is none: the one played so far. By the row it has not been played yet
-# (2026-12-06).
-FH5_APP="${MGVF_GAME_APPID:-1551360}"
-FH5_PLUGIN="$HERE/fh5-plugin.dll"
-GFR_PARTS=("$HERE/np-plugin-game-fix.conf" "$HERE/mgf-game-fixes.dll" "$HERE/fh5-plugin.dll")
-. "$HERE/game-fix-row.sh"
-# Bundled dependencies used by game-fix-row.sh: $HERE/notproton-plugins.sh $HERE/steam-launch-options.pl
+# in the prefix either way is the two WebView2 values for the sign-in page, and the sign-in
+# window's row is the game's own in both. By the row the DLL also writes those two values at
+# the game's start, where they are absent, as plain strings (fh5_signin_values in
+# fh5-d3d12/d3d12.c), so a fix laid down before the game (above) gets them at its first start;
+# an install by the row writes them as well. Until 2026-12-08 this said no DLL in the game could
+# set them in time: nothing measured it, and the sign-in page opens long after the DLL loads
+# (mgf-game-fixes.dll loads it in its own DllMain); a first sign-in in a fresh prefix is the
+# test of it. The way is named after the mode, --plugin or --folder, or by MGVF_FIX_WAY (the
+# app). With none an install keeps the way in place, and takes the prefix's where there is
+# none: the one played first. By the row it was played on 2026-12-06, with the values written
+# by the installer: one run hung at the Xbox sign-in, the next one completed it.
 FH5_GROUP=""
 ROWS_ON=0; ROWS_KNOWN=0; ROWS_NO_HOST=0
 if [ -f "$(dirname "$PFX")/notproton-build" ] && [ -d "$HOME/Library/Application Support/notproton" ] \
@@ -200,8 +230,8 @@ if [ -f "$(dirname "$PFX")/notproton-build" ] && [ -d "$HOME/Library/Application
   FH5_GROUP="$NP_SHARED_GROUP"
   # notproton-build: the runner's build, then what it runs on ("... - Rosetta" or "... - FEX").
   fh5_build=""; fh5_side=""
-  { IFS= read -r fh5_build || true; IFS= read -r fh5_side || true; } < "$(dirname "$PFX")/notproton-build"
-  case "$fh5_build" in 27.0.0.41303|27.0.0.41303-fex)
+  { IFS= read -r fh5_build || true; IFS= read -r fh5_side || true; } < <(np_prefix_build "$PFX" || true)
+  case "$fh5_build" in 27.0.0.41303|27.0.0.41303-fex|27.0.0.41428|27.0.0.41428-fex)
     case "$fh5_side" in *Rosetta*)
       if [ -f "$NP_SUPPORT/plugin-host.dylib" ]; then
         [ "$fh5_runs" = 1 ] && [ "$fh5_patch" = 1 ] && ROWS_ON=1
@@ -340,6 +370,15 @@ signin_install() {
       echo "error: a WebView2 sign-in value in user.reg is not a plain string; it was not touched." >&2
       return 1
     }
+    # In a NotProton prefix a value that is already ours, with no record of an earlier install,
+    # is one the fix's DLL wrote at a start (a fix laid down ahead, or installed by the row
+    # before): recorded as absent, so --restore takes it out instead of putting it back as the
+    # player's own. Elsewhere the DLL is never loaded, so such a value was set by hand and is
+    # recorded as it is.
+    if fh5_dll_may_write; then
+      [ "$ver" != "value:$WV_VER_DATA" ] || ver=absent
+      [ "$arg" != "value:$WV_ARG_DATA" ] || arg=absent
+    fi
     { echo "version-before=$ver"; echo "arguments-before=$arg"; } > "$SIGNIN_STATE.mgf-new"
     mv -f "$SIGNIN_STATE.mgf-new" "$SIGNIN_STATE"
   fi
@@ -357,7 +396,15 @@ signin_restore_one() {  # key name ours before-label
   esac
 }
 signin_restore() {
-  [ -f "$SIGNIN_STATE" ] || return 0
+  # No record: no install of the installer's wrote them, but in a NotProton prefix the DLL may
+  # have, at a start (a fix laid down ahead). There a value whose data is ours goes and any other
+  # value is left alone; elsewhere nothing is touched, as nothing of the fix's wrote them.
+  if [ ! -f "$SIGNIN_STATE" ]; then
+    fh5_dll_may_write || return 0
+    [ "$(reg_get "$WV_VER_KEY" "$WV_VER_NAME")" != "$WV_VER_DATA" ] || user_reg_edit "$PFX" delete "$WV_VER_KEY" "$WV_VER_NAME" || return 1
+    [ "$(reg_get "$WV_ARG_KEY" "$WV_ARG_NAME")" != "$WV_ARG_DATA" ] || user_reg_edit "$PFX" delete "$WV_ARG_KEY" "$WV_ARG_NAME" || return 1
+    return 0
+  fi
   signin_restore_one "$WV_VER_KEY" "$WV_VER_NAME" "$WV_VER_DATA" version \
     && signin_restore_one "$WV_ARG_KEY" "$WV_ARG_NAME" "$WV_ARG_DATA" arguments \
     && rm -f "$SIGNIN_STATE"
@@ -391,7 +438,7 @@ d3d_parts() {
   local pieces=0 total=5
   is_proxy "$LIVE" && pieces=$((pieces + 1))
   is_alias "$P_ALIAS" && pieces=$((pieces + 1))
-  pair_ok "$RUNNER" "$BACKEND" && pieces=$((pieces + 1))
+  pair_ok "$RUNNER" "$BACKEND" && copies_ok && pieces=$((pieces + 1))
   override_present && pieces=$((pieces + 1)) || true
   signin_present && pieces=$((pieces + 1)) || true
   if [ -n "$CLONE" ]; then
@@ -422,16 +469,16 @@ status() {
   if fh5_plugin_here; then
     echo "looking at $PFX and NotProton's plugins folder"
     if [ "$(own_here)" -gt 0 ]; then
-      echo "Why: the fix is in place both ways, in the prefix and in NotProton's plugins folder: install again to keep one" >&2
+      echo "Why: the fix is in place both ways, in the prefix and in NotProton's plugins folder" >&2
       echo half; return
     fi
     echo "way: plugin"
     fh5_rows_plugin
     row="$(gfr_status)"
     fh5_rows_folder
-    if [ "$row" = installed ] && signin_present; then echo installed
-    elif [ "$row" = installed ]; then
-      echo "Why: the WebView2 values the Xbox sign-in page needs are not in the prefix: install again" >&2
+    if { [ "$row" = installed ] || [ "$row" = outdated ]; } && signin_present; then echo "$row"
+    elif [ "$row" = installed ] || [ "$row" = outdated ]; then
+      echo "Why: the WebView2 values the Xbox sign-in page needs are not in the prefix yet: the fix's DLL writes them at the game's next start with the Game fix row on" >&2
       echo half
     else echo half; fi
     return
@@ -446,7 +493,7 @@ status() {
   elif [ "$pieces" -eq "$total" ] && [ "$net" = installed ] && rows_ok; then
     echo installed
   elif [ "$pieces" -eq "$total" ] && [ "$net" = installed ]; then
-    echo "Why: NotProton's Xbox Live sign in row is not in place, or was never switched on: quit Steam and install again" >&2
+    echo "Why: NotProton's Xbox Live sign in row is not in place, or was never switched on" >&2
     echo half
   elif [ "$pieces" -gt 0 ] || [ "$net" = installed ] || [ "$net" = half ]; then
     echo "Why: $pieces of $total D3D parts are in place; network fix is ${net:-absent}" >&2
@@ -500,6 +547,40 @@ place_pair() {
   pair_ok "$root" "$backend"
 }
 
+# NotProton's copies of the runner (np-runner-copies.sh): each one a game with a runner variant
+# runs from, Audio at any output rate's for one. Each has the runner's carrier, and loses it with
+# the runner's; a copy made after this is a clone of the runner, so it has it already.
+copies_fit() {
+  local copy
+  while IFS= read -r copy; do
+    cmp -s "$copy/lib/$BACKEND/wine/x86_64-windows/d3d12.dll" "$REAL" || {
+      echo "error: NotProton's copy of the runner has another D3DMetal: $copy" >&2
+      echo "       Nothing was changed." >&2
+      return 1
+    }
+    if [ -e "$copy/lib/wine/x86_64-windows/apd12.dll" ] && ! is_alias "$copy/lib/wine/x86_64-windows/apd12.dll"; then
+      echo "error: $copy/lib/wine/x86_64-windows/apd12.dll is a different file. Nothing was changed." >&2
+      return 1
+    fi
+    if [ -e "$copy/lib/wine/x86_64-unix/apd12.so" ] || [ -L "$copy/lib/wine/x86_64-unix/apd12.so" ]; then
+      [ -L "$copy/lib/wine/x86_64-unix/apd12.so" ] && [ "$(readlink "$copy/lib/wine/x86_64-unix/apd12.so")" = "$U_TARGET" ] || {
+        echo "error: $copy/lib/wine/x86_64-unix/apd12.so is a different link. Nothing was changed." >&2
+        return 1
+      }
+    fi
+  done < <(np_runner_copies "$RUNNER")
+}
+copies_follow() {
+  local rc=0
+  np_copies_follow "$RUNNER" lib/wine/x86_64-windows/apd12.dll "$EXPECTED" || rc=1
+  np_copies_follow "$RUNNER" lib/wine/x86_64-unix/apd12.so "link:$U_TARGET" || rc=1
+  return "$rc"
+}
+copies_ok() {
+  local copy
+  while IFS= read -r copy; do pair_ok "$copy" "$BACKEND" || return 1; done < <(np_runner_copies "$RUNNER")
+}
+
 # The prefix's way out of the game's folder, the prefix and the runner: the network fix, the
 # proxy, its carrier and override. Each line does nothing where its piece is not in place.
 # The WebView2 values stay: both ways use them.
@@ -522,6 +603,7 @@ folder_out() {
     [ -L "$cu" ] && [ "$(readlink "$cu")" = "../../$CLONE_BACKEND/wine/x86_64-unix/d3d12.so" ] && rm -f "$cu"
   fi
   drop_owner
+  copies_follow || true
   return "$rc"
 }
 
@@ -620,12 +702,14 @@ if [ -f "$P_ALIAS" ] && ! is_alias "$P_ALIAS" && [ -f "$P_KEPT" ]; then
   exit 1
 fi
 
+copies_fit || exit 1
 made_dll=0; made_so=0
 [ -e "$R_ALIAS" ] || made_dll=1
 [ -e "$U_ALIAS" ] || [ -L "$U_ALIAS" ] || made_so=1
 place_pair "$RUNNER" "$BACKEND"
 add_owner "$made_dll" "$made_so" || { echo "error: runner ownership record is malformed" >&2; exit 1; }
 if [ -n "$CLONE" ]; then place_pair "$CLONE" "$CLONE_BACKEND"; fi
+copies_follow || { echo "error: the runner has the carrier, but a copy of it could not get it" >&2; exit 1; }
 
 if [ -f "$P_ALIAS" ] && ! is_alias "$P_ALIAS"; then mv -f "$P_ALIAS" "$P_KEPT"; fi
 cp -p "$EXPECTED" "$P_ALIAS.mgf-new" && mv -f "$P_ALIAS.mgf-new" "$P_ALIAS"
@@ -642,7 +726,7 @@ user_reg_edit "$PFX" set "$KEY" "$VALUE" native || {
   exit 1
 }
 
-is_proxy "$LIVE" && is_alias "$P_ALIAS" && pair_ok "$RUNNER" "$BACKEND" && override_present && signin_present || {
+is_proxy "$LIVE" && is_alias "$P_ALIAS" && pair_ok "$RUNNER" "$BACKEND" && copies_ok && override_present && signin_present || {
   echo "error: the D3D installation did not verify; --status reports the missing part" >&2
   exit 1
 }

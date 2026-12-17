@@ -32,8 +32,6 @@ struct MacsteamConfig: Equatable {
     var hideWhatsNew = false
     var onlineFixGames: [Int: OnlineFixOptions] = [:]
     var hideCloudErrors = false
-    /// Play a borrowed Steam Families copy as if this account owned it.
-    var familyBypass = false
 }
 
 // MARK: - Helpers
@@ -129,7 +127,6 @@ extension MacsteamConfig {
                     switch k {
                     case "HideWhatsNew": cfg.hideWhatsNew = Self.parseBool(v)
                     case "HideCloudErrors": cfg.hideCloudErrors = Self.parseBool(v)
-                    case "FamilyBypass": cfg.familyBypass = Self.parseBool(v)
                     default: break
                     }
                 }
@@ -236,7 +233,6 @@ extension MacsteamConfig {
 
         out += "HideWhatsNew: \(hideWhatsNew ? "yes" : "no")\n"
         out += "HideCloudErrors: \(hideCloudErrors ? "yes" : "no")\n"
-        out += "FamilyBypass: \(familyBypass ? "yes" : "no")\n"
         out += "\n"
 
         if !apps.isEmpty {

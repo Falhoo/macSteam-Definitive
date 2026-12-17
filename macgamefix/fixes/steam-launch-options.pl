@@ -1,21 +1,43 @@
 #!/usr/bin/perl
 # Put variables into one Steam game's launch options and take them out again, losslessly.
 #
-#   steam-launch-options.pl status|preflight|install|restore APPID JOURNAL [--wrapper PATH] [KEY=VALUE...]
+#   steam-launch-options.pl status|any|preflight|install|restore APPID JOURNAL [--wrapper PATH | --keep PATH...] [--create] [KEY=VALUE...]
+#   steam-launch-options.pl vars APPID...
 #
 # status     exit 0 and "installed" when every KEY=VALUE is in the game's launch options in
 #            every Steam account that has the game; else "absent", exit 1. Reads only, and
 #            reads the variables in front of a program too: options that start with one are
 #            refused only for writing.
+# any        exit 0 and "some" when every KEY=VALUE is in the game's launch options in at least
+#            one Steam account that has the game; else "none", exit 1. Reads only, as status.
+#            Phantom Blade Zero's installer asks it whether a switch someone put in themselves
+#            is left in any account (2026-12-15).
+# vars       "APPID KEY=VALUE" for each word before each game's program, one a line, of the first
+#            Steam account that has the game: what NotProton's rows switched on for it are. Reads
+#            only; many games in one run.
 # preflight  what install would refuse, without writing.
 # install    each missing KEY=VALUE goes in front of the options; a KEY with another value
 #            gets ours. JOURNAL records what each account had, so restore can give it back.
 # restore    a KEY that still has our value is taken out, or gets back the value it had;
 #            one the user changed since is theirs and stays. JOURNAL is removed.
 #
+# --create, for install and preflight: an account whose settings have Steam's list of games
+# but no entry for this one gets an entry holding only its LaunchOptions, written like the
+# entries beside it. The journal records it as created with empty options, so restore leaves
+# the field empty, as for options that were empty. That is how a game fix's switch goes in
+# before the game is installed (RowsByGame, the user's 2026-12-14 decision): once the switch is
+# there, the game's fix files go in with Steam open. Without --create a game Steam has no entry
+# for is refused, as before. Status and restore ignore it.
+#
 # --wrapper PATH is a program of ours that Steam is to run with the game's command: it goes
 # in as "PATH" right before %command%, counts for status, and restore takes it out where
 # install put it. PATH is absolute and has no quote, backslash, dollar or backquote.
+#
+# --keep PATH, which may be given more than once, is a program of ours that a game's fix put
+# right before %command% (F1 25's and EA SPORTS FC 27's play scripts; RowsByGame names the one of
+# the game): the variables go in front of it, and it stays where it is. It is never put in, never
+# taken out and not needed for status. It counts only written as the fix writes it, "PATH" in
+# double quotes; any other program is refused as before. Not with --wrapper.
 #
 # Only leading VAR=value words before %command% are looked at: options with any other
 # program are refused, and everything else in them is kept byte for byte, as is the rest of
@@ -27,28 +49,36 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 use strict; use warnings; use JSON::PP; use File::Copy qw(copy); use Text::ParseWords qw(shellwords);
 my ($mode,$app,$journal,@rest)=@ARGV;
-my $usage="usage: steam-launch-options.pl status|preflight|install|restore APPID JOURNAL [--wrapper PATH] [KEY=VALUE...]\n";
-my $wrapper;my @pairs;
-while(@rest){my $a=shift @rest;if($a eq '--wrapper'){$wrapper=shift @rest;die $usage unless defined $wrapper;}else{push @pairs,$a;}}
-die $usage unless defined $journal && $mode =~ /^(status|preflight|install|restore)$/ && $app =~ /^\d+$/ && (@pairs || defined $wrapper);
+my $usage="usage: steam-launch-options.pl status|any|preflight|install|restore APPID JOURNAL [--wrapper PATH | --keep PATH...] [--create] [KEY=VALUE...]\n       steam-launch-options.pl vars APPID...\n";
+my @apps;if(defined $mode && $mode eq 'vars'){@apps=grep { defined } ($app,$journal,@rest);die $usage unless @apps && !grep { !/^\d+$/ } @apps;@rest=();undef $journal;}
+my $wrapper;my @keep;my @pairs;my $create=0;
+while(@rest){my $a=shift @rest;if($a eq '--wrapper'){$wrapper=shift @rest;die $usage unless defined $wrapper;}elsif($a eq '--keep'){my $k=shift @rest;die $usage unless defined $k;push @keep,$k;}elsif($a eq '--create'){$create=1;}else{push @pairs,$a;}}
+die $usage if defined $wrapper && @keep;
+$create=0 unless $mode eq 'install' || $mode eq 'preflight';
+die $usage unless $mode eq 'vars' || defined $journal && $mode =~ /^(status|any|preflight|install|restore)$/ && $app =~ /^\d+$/ && (@pairs || defined $wrapper);
 die "not a wrapper path this can write: $wrapper\n" if defined $wrapper && $wrapper !~ m{^/[^"\\\$`\n]+$};
+for my $k(@keep){die "not a path this can keep: $k\n" unless $k =~ m{^/[^"\\\$`\n]+$};}
 my %want;
 for my $p(@pairs){die "not KEY=VALUE: $p\n" unless $p =~ /^([A-Za-z_][A-Za-z0-9_]*)=([^\s"'\\]*)$/;$want{$1}=$2;}
 my $steam="$ENV{HOME}/Library/Application Support/Steam";
-my $where="userlocalconfigstore/software/valve/steam/apps/$app";
+my $list="userlocalconfigstore/software/valve/steam/apps";
+my $where="$list/$app";
 sub readfile { my($f)=@_;open my $h,'<',$f or die "$f: $!\n";local $/;return <$h>; }
 sub decode_vdf { my($s)=@_;$s =~ s/\\([\\"])/$1/g;return $s; }
 sub encode_vdf { my($s)=@_;$s =~ s/([\\"])/\\$1/g;return '"'.$s.'"'; }
 # [start, end, value] of the app's LaunchOptions, or an empty span where the field can go in.
+# With no entry for the app: undef, and $listclose and $sibling say where the list of games
+# ends and where its first entry starts (for --create).
+my($listclose,$sibling);
 sub locate {
- my($text)=@_;my @stack;my $pending;my @matches;my $insert;
+ my($text)=@_;my @stack;my $pending;my @matches;my $insert;undef $listclose;undef $sibling;
  pos($text)=0;
  while($text =~ /\G(?:\s+|\/\/[^\n]*(?:\n|$)|("(?:\\.|[^"\\])*"|[{}]))/gc){
   next unless defined $1;my $token=$1;my $start=$-[1];my $end=$+[1];
   if($token eq '{'){die "Malformed Steam config\n" unless defined $pending;push @stack,lc $pending;undef $pending;next;}
-  if($token eq '}'){die "Malformed Steam config\n" if defined $pending || !@stack;$insert=$start if join('/',@stack) eq $where;pop @stack;next;}
+  if($token eq '}'){die "Malformed Steam config\n" if defined $pending || !@stack;my $at=join('/',@stack);$insert=$start if $at eq $where;$listclose=$start if $at eq $list && !defined $listclose;pop @stack;next;}
   my $value=decode_vdf(substr($token,1,-1));
-  if(!defined $pending){$pending=$value;next;}
+  if(!defined $pending){$sibling=$start if !defined $sibling && join('/',@stack) eq $list;$pending=$value;next;}
   push @matches,[$start,$end,$value] if join('/',@stack) eq $where && lc($pending) eq 'launchoptions';
   undef $pending;
  }
@@ -56,17 +86,19 @@ sub locate {
  return $matches[0] if @matches;return defined($insert)?[$insert,$insert,'']:undef;
 }
 # What stands before %command%: vars, the leading VAR=value words as [start, end, key, value];
-# wrapper, [start, end] of our wrapper when it is the word right before %command%; command,
-# where %command% starts. Dies on any other program or no %command%.
+# wrapper, [start, end] of our wrapper (or of a --keep program) when it is the word right
+# before %command%; command, where %command% starts. Dies on any other program or no %command%.
 sub words {
  my($s)=@_;my @out;my $wr;pos($s)=0;my $program="The launch options start with a program, not variables; set them by hand.\n";
  while($s =~ /\G\s*((?:[^\s"'\\]|"(?:\\.|[^"\\])*"|'[^']*'|\\.)+)/gc){
   my($a,$b,$t)=($-[1],$+[1],$1);my @w=shellwords($t);die "Unsupported launch option quoting\n" unless @w==1;
   return {vars=>\@out,wrapper=>$wr,command=>$a} if $w[0] eq '%command%';
   # status only reads: past the variables, a program that is not ours ends what there is to read.
-  return {vars=>\@out,wrapper=>$wr,command=>$a} if $mode eq 'status' && (defined $wr || !(defined $wrapper && $w[0] eq $wrapper)) && $w[0] !~ /^[A-Za-z_][A-Za-z0-9_]*=/s;
+  return {vars=>\@out,wrapper=>$wr,command=>$a} if ($mode eq 'status' || $mode eq 'vars') && (defined $wr || !(defined $wrapper && $w[0] eq $wrapper)) && $w[0] !~ /^[A-Za-z_][A-Za-z0-9_]*=/s;
   die $program if defined $wr;
   if(defined $wrapper && $w[0] eq $wrapper){$wr=[$a,$b];next;}
+  # A kept program only as its fix writes it: the exact text "PATH", nothing else.
+  if(grep { $t eq '"'.$_.'"' } @keep){$wr=[$a,$b];next;}
   die $program unless $w[0] =~ /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s;
   push @out,[$a,$b,$1,$2];
  }
@@ -87,18 +119,48 @@ sub edit {
  my @add=map { "$_=$set->{$_}" } grep { !$seen{$_} } sort keys %$set;
  return (@add?join(' ',@add).' ':'').$s;
 }
+# The text of a new entry for the app holding only its LaunchOptions, and where it goes: before
+# the line that closes the list of games, indented as the first entry of the list is (Steam's
+# own layout: the name, then its braces on lines of their own). A list written on one line gets
+# the entry on that line. undef where the file has no list of games.
+sub entry {
+ my($text,$options)=@_;return undef unless defined $listclose;
+ my $line=rindex($text,"\n",$listclose-1)+1;my $close=substr($text,$line,$listclose-$line);
+ return [$listclose,'"'.$app.'" { "LaunchOptions" '.encode_vdf($options).' } '] unless $close =~ /^[ \t]*$/;
+ my $in=$close."\t";
+ if(defined $sibling){my $l=rindex($text,"\n",$sibling-1)+1;my $s=substr($text,$l,$sibling-$l);$in=$s if $s =~ /^[ \t]*$/;}
+ return [$line,"$in\"$app\"\n$in\{\n$in\t\"LaunchOptions\"\t\t".encode_vdf($options)."\n$in\}\n"];
+}
 sub current { my($old)=@_;my %h;my $s=$old =~ /\S/?$old:'%command%';my $p=words($s);$h{$_->[2]}//=$_->[3] for @{$p->{vars}};return (\%h,$p->{wrapper}?1:0); }
 my @files;
 if(opendir(my $users,"$steam/userdata")){
  @files=sort map { "$steam/userdata/$_/config/localconfig.vdf" } grep { /^\d+$/ && -f "$steam/userdata/$_/config/localconfig.vdf" } readdir($users);
  closedir $users;
 }
+if($mode eq 'vars'){
+ my %text;$text{$_}=readfile($_) for @files;
+ for my $a(@apps){$where="userlocalconfigstore/software/valve/steam/apps/$a";
+  for my $f(@files){my $loc=eval { locate($text{$f}) };next unless $loc;my $s=$loc->[2] =~ /\S/?$loc->[2]:'%command%';
+   my $p=eval { words($s) };last unless $p;print "$a $_->[2]=$_->[3]\n" for @{$p->{vars}};last;}
+ }
+ exit 0;
+}
 my $saved=-f $journal?decode_json(readfile($journal)):{};
-my @changes;my $found=0;my $missing=0;
+my @changes;my $found=0;my $missing=0;my $whole=0;
 for my $f(@files){
- my $text=readfile($f);my $loc=locate($text);next unless $loc;++$found;my $old=$loc->[2];my $new;
+ my $text=readfile($f);my $loc=locate($text);
+ if(!$loc && $create){
+  # No entry for the game in this account: one made, holding only the options with ours.
+  my $new=edit('',\%want,{},defined $wrapper?'add':undef);my $e=entry($text,$new);next unless $e;++$found;
+  if($mode eq 'install' && !exists $saved->{$f}){
+   $saved->{$f}={created=>JSON::PP::true,empty=>JSON::PP::true,vars=>{map { ($_=>{ours=>$want{$_},was=>undef}) } keys %want}};
+   $saved->{$f}{wrapper}={ours=>$wrapper} if defined $wrapper;
+  }
+  my $next=$text;substr($next,$e->[0],0,$e->[1]);push @changes,[$f,$text,$next];next;
+ }
+ next unless $loc;++$found;my $old=$loc->[2];my $new;
  my($have,$wrapped)=current($old);
- if($mode eq 'status'){ for my $k(keys %want){ $missing++ unless defined $have->{$k} && $have->{$k} eq $want{$k}; } $missing++ if defined $wrapper && !$wrapped; next; }
+ if($mode eq 'status' || $mode eq 'any'){ my $m=0;for my $k(keys %want){ $m++ unless defined $have->{$k} && $have->{$k} eq $want{$k}; } $m++ if defined $wrapper && !$wrapped;$missing+=$m;$whole++ unless $m; next; }
  if($mode eq 'restore'){
   next unless exists $saved->{$f};my %set;my %drop;
   for my $k(keys %{$saved->{$f}{vars}||{}}){
@@ -126,6 +188,7 @@ for my $f(@files){
  push @changes,[$f,$text,$next];
 }
 if($mode eq 'status'){ my $ok=$found && !$missing;print $ok?"installed\n":"absent\n";exit($ok?0:1); }
+if($mode eq 'any'){ print $whole?"some\n":"none\n";exit($whole?0:1); }
 die "The game is missing from Steam's user settings. Start it once in Steam first.\n" unless $found || $mode eq 'restore';
 # MGVF_STEAM_RUNNING=0 or 1 answers for a test, which must not see the Steam of the Mac it runs on.
 if(@changes){my $forced=$ENV{MGVF_STEAM_RUNNING}//'';my $ps=$forced eq '0'?'':$forced eq '1'?"/steam_osx\n":`/bin/ps -axo comm=`;die "Quit Steam first: it rewrites the launch options when it quits. Nothing was changed.\n" if $ps =~ m{(?:/Steam\.app/Contents/MacOS/steam|/steam_osx)\s*$}m;}

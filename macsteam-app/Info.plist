@@ -47,7 +47,7 @@
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>SUFeedURL</key>
-	<string>https://raw.githubusercontent.com/Falhoo/macsteam/main/appcast.xml</string>
+	<string>https://raw.githubusercontent.com/Falhoo/macSteam-Definitive/main/appcast.xml</string>
 	<key>SUPublicEDKey</key>
 	<string></string>
 </dict>

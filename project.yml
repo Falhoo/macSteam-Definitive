@@ -49,8 +49,8 @@ targets:
           NSExceptionDomains:
             167.235.229.108:
               NSExceptionAllowsInsecureHTTPLoads: true
-        SUFeedURL: "https://raw.githubusercontent.com/Selectively11/macsteam/main/appcast.xml"
-        SUPublicEDKey: "rDOXzJ+vt12aWeu9hATgvz6q46MlRcgR4gbTfj5YuWQ="
+        SUFeedURL: "https://raw.githubusercontent.com/Falhoo/macSteam-Definitive/main/appcast.xml"
+        SUPublicEDKey: "6RrQmVDggbP9mn2I5o7yJDyBtgr6/4PsrOI84sFg+XE="
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.macsteam.app

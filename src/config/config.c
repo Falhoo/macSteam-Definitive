@@ -125,8 +125,6 @@ int sx_config_load(const char *path, sx_config_t *cfg) {
                     cfg->hide_whats_new = parse_bool(val);
                 else if (strncmp(trimmed, "HideCloudErrors:", 16) == 0)
                     cfg->hide_cloud_errors = parse_bool(val);
-                else if (strncmp(trimmed, "FamilyBypass:", 13) == 0)
-                    cfg->family_bypass = parse_bool(val);
             }
             continue;
         }

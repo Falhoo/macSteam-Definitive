@@ -244,7 +244,13 @@ say "Gathering MacGameFix's catalog and fixes"
     || die "MacGameFix's resources didn't gather; see $DIST/macgamefix.log"
 MGF_RES="$ROOT/macgamefix/app/MacGameFix.app/Contents/Resources"
 [ -f "$MGF_RES/games.json" ] || die "MacGameFix's game list wasn't written."
-ditto "$MGF_RES" "$APP/Contents/Resources"
+# Everything MacGameFix's bundle carries, minus what macSteam's own app owns:
+# MacGameFix.app has its own AppIcon.icns, Assets.car (the app icon as a compiled
+# asset catalogue) and LICENSE, and copying those over would replace macSteam's
+# icon and licence with MacGameFix's.
+rsync -a --exclude AppIcon.icns --exclude Assets.car --exclude LICENSE \
+    "$MGF_RES/" "$APP/Contents/Resources/"
+cp macsteam-app/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 [ -f "$APP/Contents/Resources/games.json" ] || die "MacGameFix's game list didn't make it into the app."
 
 say "Building CloudRedirect's cloud runtime"
@@ -262,15 +268,14 @@ else
 fi
 
 NP_APP_VERSION="$(sed -n 's/^#define NOTPROTON_VERSION "\(.*\)"/\1/p' "$NP_DIR/dylib/version.h")"
-# The component versions this build carries, for the update check (Components.swift):
-# a newer pair is offered as the macSteam update it comes with.
+# The versions of the pieces this build carries, for the About box.
 MGF_VERSION="$(sed -n 's/^VERSION="\(.*\)"/\1/p' "$ROOT/macgamefix/app/build-app.sh" | head -1)"
 # Automatic updates (Sparkle). The app checks this repo's appcast.xml, and only
 # installs an update signed with the private key whose public half is below
 # (the app is ad-hoc signed, so this key is what proves an update is ours).
 # Until the key is pasted after ":-" below, builds leave updates off, as before.
 # Set MACSTEAM_FEED_URL="" to build a copy that never updates.
-SPARKLE_FEED_URL="${MACSTEAM_FEED_URL-https://raw.githubusercontent.com/Falhoo/macsteam/main/appcast.xml}"
+SPARKLE_FEED_URL="${MACSTEAM_FEED_URL-https://raw.githubusercontent.com/Falhoo/macSteam-Definitive/main/appcast.xml}"
 SPARKLE_PUBLIC_KEY="${MACSTEAM_SPARKLE_PUBLIC_KEY:-6RrQmVDggbP9mn2I5o7yJDyBtgr6/4PsrOI84sFg+XE=}"
 SPARKLE_PLIST=""
 if [ -n "$SPARKLE_FEED_URL" ] && [ -n "$SPARKLE_PUBLIC_KEY" ]; then

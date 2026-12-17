@@ -38,9 +38,6 @@ typedef struct sx_config {
     sx_onlinefix_game_t *onlinefix_games;
     int onlinefix_count;
     int hide_cloud_errors;
-    // Play a borrowed family copy as if the account owned it, so the family's
-    // one running copy is not shared with anybody (see feats/family.c).
-    int family_bypass;
 } sx_config_t;
 
 extern _Atomic(sx_config_t *) sx_config_current;

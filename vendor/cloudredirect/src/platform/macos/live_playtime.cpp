@@ -6,13 +6,20 @@
 #include <mutex>
 #include <queue>
 #include <cstring>
+// The first argument of a hooked call: x0 on arm64, rdi on x86_64, so the
+// universal build compiles both slices from the same source.
+#if defined(__x86_64__) || defined(_M_X64)
+#define CR_ARG0(context) ((void*)(context)->general.regs.rdi)
+#else
+#define CR_ARG0(context) ((void*)(context)->general.regs.x0)
+#endif
 namespace LivePlaytime {
 namespace {
 MacProfile::Profile profile;
 void* writer=nullptr;void** responseVtable=nullptr;
 std::atomic<void*> user{nullptr};std::atomic<bool> installed{false};
 std::mutex mutex;std::queue<std::vector<uint8_t>> pending;
-void Capture(void*,DobbyRegisterContext* context){if(installed)user.store((void*)context->general.regs.x0,std::memory_order_release);}
+void Capture(void*,DobbyRegisterContext* context){if(installed)user.store(CR_ARG0(context),std::memory_order_release);}
 }
 bool Resolve(uintptr_t,size_t,ParseFromArrayFn){
     std::string error;if(!MacProfile::Resolve(profile,error))return false;

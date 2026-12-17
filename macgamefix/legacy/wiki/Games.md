@@ -46,6 +46,7 @@ engine of ours are the ones where that was not enough.
 | [God of War](God-of-War.md) | Santa Monica, in-house | White specks on characters in dim light | The EQUAL depth test after the prepass created as GREATER_EQUAL | **DXMT** | 11 | not measured | Stock | Preview 27, through NotProton | Fixed under Rosetta and under FEX; D3DMetal not measured |
 | [Mortal Kombat 11](Mortal-Kombat-11.md) | NetherRealm, in-house | Dark smeared patches on bare faces once they animate; movies grey with purple and green bands, and choppy | Three-float buffer views made one-float views, and the face morph rewritten to read them; NV12 offered to the movie decoder and its frames put back in display order | D3DMetal, DXMT | 12, 11 | 4.0b3 | Stock | Preview 27, through NotProton | Fixed -- faces clean on DirectX 12 and 11; movies in colour and smooth on DirectX 12, DirectX 11 not yet played |
 | [Rayman Legends Retold](Rayman-Legends-Retold.md) | Ubisoft, not identified | Glows and sparks burst into large bright shapes that flicker | Three-float particle buffers copied into four-float ones as the game makes its views | D3DMetal | 12 | 4.0b3 | Stock | Preview 27, through NotProton | Fixed -- world map and levels, with ray tracing on |
+| [Yakuza 6: The Song of Life](Yakuza-6.md) | Dragon Engine, RGG Studio | Closes before the title screen | 8x MSAA textures made 4x on a device that has no 8x; found by macprotips | **DXMT** | 11 | not measured | Stock | not played by us | Not played |
 
 **One engine, and update its toolkit.** The supported engine is stable
 CrossOver 26.3.0.39832 and nothing else: the winegstreamer pair this project
@@ -266,6 +267,44 @@ each fix was measured against, and for these titles that is 4.0b2.
 Wine's own d3d12core.
 
 
+## Game Porting Toolkit 4.0b4
+
+CrossOver Preview 27.0.0.41428 (2026-12-11) ships D3DMetal 4.0b4 in its
+`apple_gptk`. Mortal Kombat 11 and Rayman Legends Retold were played on it
+through NotProton on 2026-12-13.
+
+| Game | On 4.0b4 | Fix needed on 4.0b4 |
+| --- | --- | --- |
+| Mortal Kombat 11, DirectX 12 on D3DMetal | Faces clean, movies broken, with the fix out (`MK11_DX12.exe`, the user, 2026-12-13 09:39 and 13:16) | Faces no; movies yes |
+| Mortal Kombat 11, DirectX 11 on D3DMetal | Faces clean, movies broken, with the fix out (`MK11.exe`, the user, 2026-12-13 13:14) | Faces no; movies yes |
+| Mortal Kombat 11 on DXMT 0.81 | Faces and movies both broken with the fix out (`MK11.exe`, the same build, the user, 2026-12-13 13:11) | Yes, both |
+| Rayman Legends Retold, DirectX 12 on D3DMetal | Glows and sparks clean, with the fix out (the user, 2026-12-12, and 2026-12-13 09:29 to 09:34) | No |
+
+The faces were checked with the fix out, not assumed: the installer's
+`--status` said `absent`, the game's `amd_ags_x64.dll` was AMD's own, and the
+Game fix row's log had no load of the fix for the game that morning. Which
+change in 4.0b4 cured them has not been measured.
+
+The movies are CrossOver's H.264 decoder, not D3DMetal, and this build has not
+changed it. In a later session, on DirectX 11 over D3DMetal with the fix in by
+the Game fix row, the fix's log said `the H.264 decoder offers no NV12; it is
+offered first`, and of a movie's 295 frames 199 were handed out in a different
+order than decoded. Played then with the fix out, on DirectX 12 and on DirectX 11 over D3DMetal,
+the movies were broken and the faces clean. So **the fix stays for everyone**: the face part does
+nothing worse than replace two shaders on 4.0b4, and the movie part is still
+what gives the movies their colours and their order. D3DMetal 4.0b3 and earlier
+still need the face part as well, and so does DXMT: the DXMT 0.81 of this
+build was played with the fix out (the Game fix row off, nothing loaded by it),
+and both faults were there.
+
+Rayman Legends Retold, whose fault is the same three-float views, played
+without its particle fix: the game's `amd_ags_x64.dll` was AMD's own, and no
+`D3DM_SUPPORT_RGB32_TYPED_BUFFERS` was set for the run. It reached the menu and
+played with no visual fault, and the session ended clean after 286 s. It still
+needs Engine fixes, for its Denuvo. Ubisoft Connect installed itself in the new
+prefix on the first start and needed nothing more. Which change in 4.0b4 cured
+the particles has not been measured either.
+
 ## What each title actually loads
 
 The table above says whether a title works. This one says what it is made of:
@@ -308,6 +347,7 @@ to prefer our file at all.
 | [God of War](God-of-War.md) | **DXMT** | 11 | not measured | `libSceJobManager.dll` | `libSceJobManager_real.dll` | `gow-depth-fix.c` | — | — | — |
 | [Mortal Kombat 11](Mortal-Kombat-11.md) | D3DMetal, DXMT | 12, 11 | 4.0b3 | `amd_ags_x64.dll` | `amd_ags_x64_real.dll` | `mk11-face-fix.c` | — | — | — |
 | [Rayman Legends Retold](Rayman-Legends-Retold.md) | D3DMetal | 12 | 4.0b3 | `amd_ags_x64.dll` | `amd_ags_x64_real.dll` | `rayman-retold-fix.c` | — | — | — |
+| [Yakuza 6: The Song of Life](Yakuza-6.md) | **DXMT** | 11 | not measured | `dinput8.dll` | `dinput8_real.dll` | `yakuza6-msaa-fix.c` | — | — | yes |
 
 **Carrier** is the DLL the fix rides on -- one the game already loads, chosen
 because it has nothing to do with video. **Kept as** is what the original is

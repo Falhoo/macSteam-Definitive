@@ -26,11 +26,23 @@ fi
 [ -f "$SRC/vendor/dobby/CMakeLists.txt" ] || { echo "cloudRedirect: Dobby missing, skipping"; exit 0; }
 
 cmake -S "$SRC" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_OSX_ARCHITECTURES=arm64 >/dev/null
+    -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" >/dev/null
 cmake --build "$BUILD" --parallel 6 >/dev/null
 
 DYLIB="$BUILD/cloud_redirect.dylib"
 [ -f "$DYLIB" ] || { echo "cloudRedirect: build produced no dylib"; exit 1; }
+for binary in "$DYLIB" "$BUILD/cloud_redirect_credentials"; do
+    [ -f "$binary" ] || { echo "cloudRedirect: $binary missing"; exit 1; }
+    archs=$(lipo -archs "$binary")
+    case " $archs " in
+        *" arm64 "*) ;;
+        *) echo "cloudRedirect: $binary has no arm64 slice ($archs)" >&2; exit 1 ;;
+    esac
+    case " $archs " in
+        *" x86_64 "*) ;;
+        *) echo "cloudRedirect: $binary has no x86_64 slice ($archs)" >&2; exit 1 ;;
+    esac
+done
 
 mkdir -p "$RES/runtime" "$RES/Licenses"
 cp "$DYLIB" "$RES/cloud_redirect.dylib"

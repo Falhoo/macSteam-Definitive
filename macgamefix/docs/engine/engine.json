@@ -1,0 +1,1212 @@
+{
+  "schema": 1,
+  "repository": "MathiasKowoll/MacGameFix",
+  "builds": [
+    {
+      "wine": "11.17",
+      "patches": [
+        {
+          "name": "0001-winebus.patch",
+          "file": "engine/patches/wine-11.17/0001-winebus.patch",
+          "subject": "A USB pad's container comes from its location ID, so a game can pair it with its audio",
+          "modules": [
+            "winebus.sys"
+          ],
+          "commit": "9ec59e2d6a58cd0f24483a0299b7e29993056644",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/9ec59e2d6a58cd0f24483a0299b7e29993056644/engine/patches/wine-11.17/0001-winebus.patch"
+        },
+        {
+          "name": "0002-winecoreaudio.patch",
+          "file": "engine/patches/wine-11.17/0002-winecoreaudio.patch",
+          "subject": "The pad's audio endpoints answer DEVPKEY_Device_ContainerId with the pad's container",
+          "modules": [
+            "winecoreaudio.drv"
+          ],
+          "commit": "9ec59e2d6a58cd0f24483a0299b7e29993056644",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/9ec59e2d6a58cd0f24483a0299b7e29993056644/engine/patches/wine-11.17/0002-winecoreaudio.patch"
+        },
+        {
+          "name": "0003-mmdevapi.patch",
+          "file": "engine/patches/wine-11.17/0003-mmdevapi.patch",
+          "subject": "An active endpoint's container is asked of the driver, not read from the registry",
+          "modules": [
+            "mmdevapi"
+          ],
+          "commit": "9ec59e2d6a58cd0f24483a0299b7e29993056644",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/9ec59e2d6a58cd0f24483a0299b7e29993056644/engine/patches/wine-11.17/0003-mmdevapi.patch"
+        },
+        {
+          "name": "0004-winebus-bluetooth.patch",
+          "file": "engine/patches/wine-11.17/0004-winebus-bluetooth.patch",
+          "subject": "A Bluetooth DualSense or Edge is shown to the game as the same pad on a cable",
+          "modules": [
+            "winebus.sys"
+          ],
+          "commit": "c4a022ff0d81f1cdbbfca512b5058ad2bd1b4672",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/c4a022ff0d81f1cdbbfca512b5058ad2bd1b4672/engine/patches/wine-11.17/0004-winebus-bluetooth.patch"
+        },
+        {
+          "name": "0005-winecoreaudio-bluetooth.patch",
+          "file": "engine/patches/wine-11.17/0005-winecoreaudio-bluetooth.patch",
+          "subject": "A Bluetooth pad gets the audio output its wired self would have, for its haptics",
+          "modules": [
+            "winecoreaudio.drv"
+          ],
+          "commit": "5295b1bc6047f47c81059a01f9e4b5709fca60a2",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/5295b1bc6047f47c81059a01f9e4b5709fca60a2/engine/patches/wine-11.17/0005-winecoreaudio-bluetooth.patch"
+        },
+        {
+          "name": "0006-winebus-xinput-and-triggers.patch",
+          "file": "engine/patches/wine-11.17/0006-winebus-xinput-and-triggers.patch",
+          "subject": "XInput's rumble on the pad's motors, trigger effects chosen in Game Feel, a steadier Bluetooth stream",
+          "modules": [
+            "winebus.sys"
+          ],
+          "commit": "da52127317df9958ff60856a06dee621cff900ba",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/da52127317df9958ff60856a06dee621cff900ba/engine/patches/wine-11.17/0006-winebus-xinput-and-triggers.patch"
+        },
+        {
+          "name": "0007-hidclass-xinput.patch",
+          "file": "engine/patches/wine-11.17/0007-hidclass-xinput.patch",
+          "subject": "A pad with a haptics collection is also offered to XInput",
+          "modules": [
+            "hidclass.sys"
+          ],
+          "commit": "c2e5c0d2b1018a24447aa183846aa68e4a539dd8",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/c2e5c0d2b1018a24447aa183846aa68e4a539dd8/engine/patches/wine-11.17/0007-hidclass-xinput.patch"
+        },
+        {
+          "name": "0008-xinput-sony-order.patch",
+          "file": "engine/patches/wine-11.17/0008-xinput-sony-order.patch",
+          "subject": "XInput reads a Sony pad's own descriptor in Sony's order",
+          "modules": [
+            "xinput1_3"
+          ],
+          "commit": "c2e5c0d2b1018a24447aa183846aa68e4a539dd8",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/c2e5c0d2b1018a24447aa183846aa68e4a539dd8/engine/patches/wine-11.17/0008-xinput-sony-order.patch"
+        },
+        {
+          "name": "0009-mmdevapi-setupapi-endpoints.patch",
+          "file": "engine/patches/wine-11.17/0009-mmdevapi-setupapi-endpoints.patch",
+          "subject": "Audio endpoints are listed through SetupAPI as Windows lists them, with the pad's container",
+          "modules": [
+            "mmdevapi"
+          ],
+          "commit": "335f3a07a5c101ab89339a213074435e7d166cb3",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/335f3a07a5c101ab89339a213074435e7d166cb3/engine/patches/wine-11.17/0009-mmdevapi-setupapi-endpoints.patch"
+        },
+        {
+          "name": "0010-setupapi-base-containerid-wchar.patch",
+          "file": "engine/patches/wine-11.17/0010-setupapi-base-containerid-wchar.patch",
+          "subject": "SetupDiGetDeviceRegistryPropertyA returns SPDRP_BASE_CONTAINERID as a WCHAR string, as Windows does",
+          "modules": [
+            "setupapi"
+          ],
+          "commit": "6cb1ebf2d00af6311cf359c4df3b7ba175a29b07",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/6cb1ebf2d00af6311cf359c4df3b7ba175a29b07/engine/patches/wine-11.17/0010-setupapi-base-containerid-wchar.patch"
+        },
+        {
+          "name": "0011-xaudio2-mastering-voice-device.patch",
+          "file": "engine/patches/wine-11.17/0011-xaudio2-mastering-voice-device.patch",
+          "subject": "An XAudio2 mastering voice opens the device the game names, not the default one",
+          "modules": [
+            "xaudio2_7"
+          ],
+          "commit": "6cb1ebf2d00af6311cf359c4df3b7ba175a29b07",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/6cb1ebf2d00af6311cf359c4df3b7ba175a29b07/engine/patches/wine-11.17/0011-xaudio2-mastering-voice-device.patch"
+        },
+        {
+          "name": "0012-winecoreaudio-edge-output-name.patch",
+          "file": "engine/patches/wine-11.17/0012-winecoreaudio-edge-output-name.patch",
+          "subject": "An Edge shown as a DualSense has the DualSense's audio device on a cable too",
+          "modules": [
+            "winecoreaudio.drv"
+          ],
+          "commit": "dd89e0689152679f2f46c284eb11dd41ca93da13",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/dd89e0689152679f2f46c284eb11dd41ca93da13/engine/patches/wine-11.17/0012-winecoreaudio-edge-output-name.patch"
+        },
+        {
+          "name": "0013-winebus-dualshock4.patch",
+          "file": "engine/patches/wine-11.17/0013-winebus-dualshock4.patch",
+          "subject": "The pad shown to a game as a USB DualShock 4 (pad_as=dualshock4)",
+          "modules": [
+            "winebus.sys"
+          ],
+          "commit": "2453f0ab264153df3d4ef9e20da23dd77d67346a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/2453f0ab264153df3d4ef9e20da23dd77d67346a/engine/patches/wine-11.17/0013-winebus-dualshock4.patch"
+        },
+        {
+          "name": "0014-winebus-trigger-replace-and-live-settings.patch",
+          "file": "engine/patches/wine-11.17/0014-winebus-trigger-replace-and-live-settings.patch",
+          "subject": "A chosen trigger effect can replace the game's own, and Game Feel's changes reach a running game",
+          "modules": [
+            "winebus.sys"
+          ],
+          "commit": "fd79bb301f9a8e3a88f1dc7327f8baddfbd7ff32",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/fd79bb301f9a8e3a88f1dc7327f8baddfbd7ff32/engine/patches/wine-11.17/0014-winebus-trigger-replace-and-live-settings.patch"
+        },
+        {
+          "name": "0015-winebus-input-rate-once-a-minute.patch",
+          "file": "engine/patches/wine-11.17/0015-winebus-input-rate-once-a-minute.patch",
+          "subject": "With diagnostics on, the pad's input rate is logged once a minute, not every 2 s",
+          "modules": [
+            "winebus.sys"
+          ],
+          "commit": "7fb27d8aa233ecea6c45e592980faea9b6cf0b90",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/7fb27d8aa233ecea6c45e592980faea9b6cf0b90/engine/patches/wine-11.17/0015-winebus-input-rate-once-a-minute.patch"
+        },
+        {
+          "name": "0016-winebus-rumble-flag-0x02-keeps-the-motors.patch",
+          "file": "engine/patches/wine-11.17/0016-winebus-rumble-flag-0x02-keeps-the-motors.patch",
+          "subject": "Over Bluetooth a game report with the rumble flag 0x02 alone keeps the motors, as the pad does on a cable",
+          "modules": [
+            "winebus.sys"
+          ],
+          "commit": "92ac862b9c77b24f5d2b792edd8060a0f5d53ff8",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/92ac862b9c77b24f5d2b792edd8060a0f5d53ff8/engine/patches/wine-11.17/0016-winebus-rumble-flag-0x02-keeps-the-motors.patch"
+        },
+        {
+          "name": "0017-ntdll-rosetta-cpu-fidelity.patch",
+          "file": "engine/patches/wine-11.17/0017-ntdll-rosetta-cpu-fidelity.patch",
+          "subject": "Under Rosetta the CPU looks more like the x86 one copy protection checks for: CPUID leaf 7 bits on request, CLWB and RDPID, debug-register breakpoints, non-canonical faults",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "852082a381eb01baeb08620f7e0d5f2245bab327",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/852082a381eb01baeb08620f7e0d5f2245bab327/engine/patches/wine-11.17/0017-ntdll-rosetta-cpu-fidelity.patch"
+        },
+        {
+          "name": "0018-ntdll-d3dmetal-fallback.patch",
+          "file": "engine/patches/wine-11.17/0018-ntdll-d3dmetal-fallback.patch",
+          "subject": "A 64-bit process with CX_GRAPHICS_BACKEND=d3dmetal finds D3DMetal's DLLs first, even when CrossOver did not route it",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "852082a381eb01baeb08620f7e0d5f2245bab327",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/852082a381eb01baeb08620f7e0d5f2245bab327/engine/patches/wine-11.17/0018-ntdll-d3dmetal-fallback.patch"
+        },
+        {
+          "name": "0019-ntdll-rosetta-smc-cpuid.patch",
+          "file": "engine/patches/wine-11.17/0019-ntdll-rosetta-smc-cpuid.patch",
+          "subject": "Under Rosetta, a cpuid that self-modifying code wrote right before running it, which Rosetta skips and faults after, is run by ntdll",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "b799166362e28fefac0376ba567aaa6395248b0c",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/b799166362e28fefac0376ba567aaa6395248b0c/engine/patches/wine-11.17/0019-ntdll-rosetta-smc-cpuid.patch"
+        },
+        {
+          "name": "0020-ntdll-rosetta-cpuid-by-default.patch",
+          "file": "engine/patches/wine-11.17/0020-ntdll-rosetta-cpuid-by-default.patch",
+          "subject": "Rosetta's CPUID bits are on for every process unless WINE_ROSETTA_CPUID7_OR=0, and each emulated CLWB or RDPID is counted in the log",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "1005dd1ade6d1a3e8c4f879c4700a705f07c7dd0",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/1005dd1ade6d1a3e8c4f879c4700a705f07c7dd0/engine/patches/wine-11.17/0020-ntdll-rosetta-cpuid-by-default.patch"
+        },
+        {
+          "name": "0021-ntdll-timer-relative-overflow.patch",
+          "file": "engine/patches/wine-11.17/0021-ntdll-timer-relative-overflow.patch",
+          "subject": "A relative timer expiry near -MAXLONGLONG, which wineserver's deadline overflows on, is sent as 2^62: the threadpool's timer thread no longer spins",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "2bad275dea9bbf2ee33f85b087f546edafb8ba60",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/2bad275dea9bbf2ee33f85b087f546edafb8ba60/engine/patches/wine-11.17/0021-ntdll-timer-relative-overflow.patch"
+        },
+        {
+          "name": "0022-ntdll-aarch64-unaligned-iosb-status.patch",
+          "file": "engine/patches/wine-11.17/0022-ntdll-aarch64-unaligned-iosb-status.patch",
+          "subject": "On the FEX side, an async I/O status is stored with a barrier and a plain store instead of stlr, which faults on an OVERLAPPED that crosses 16 bytes",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "e8f89e5d37a12bc123641af93636ba2dd5c4966d",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/e8f89e5d37a12bc123641af93636ba2dd5c4966d/engine/patches/wine-11.17/0022-ntdll-aarch64-unaligned-iosb-status.patch"
+        }
+      ]
+    },
+    {
+      "wine": "11.21",
+      "patches": [
+        {
+          "name": "0001-winebus.patch",
+          "file": "engine/patches/wine-11.21/0001-winebus.patch",
+          "subject": "A USB pad's container comes from its location ID, so a game can pair it with its audio",
+          "modules": [
+            "winebus.sys"
+          ],
+          "commit": "a92dfd6395d01a24c6ff92758555d7c6b6af1fd2",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/a92dfd6395d01a24c6ff92758555d7c6b6af1fd2/engine/patches/wine-11.21/0001-winebus.patch"
+        },
+        {
+          "name": "0002-winecoreaudio.patch",
+          "file": "engine/patches/wine-11.21/0002-winecoreaudio.patch",
+          "subject": "The pad's audio endpoints answer DEVPKEY_Device_ContainerId with the pad's container",
+          "modules": [
+            "winecoreaudio.drv"
+          ],
+          "commit": "a92dfd6395d01a24c6ff92758555d7c6b6af1fd2",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/a92dfd6395d01a24c6ff92758555d7c6b6af1fd2/engine/patches/wine-11.21/0002-winecoreaudio.patch"
+        },
+        {
+          "name": "0003-mmdevapi.patch",
+          "file": "engine/patches/wine-11.21/0003-mmdevapi.patch",
+          "subject": "An active endpoint's container is asked of the driver, not read from the registry",
+          "modules": [
+            "mmdevapi"
+          ],
+          "commit": "a92dfd6395d01a24c6ff92758555d7c6b6af1fd2",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/a92dfd6395d01a24c6ff92758555d7c6b6af1fd2/engine/patches/wine-11.21/0003-mmdevapi.patch"
+        },
+        {
+          "name": "0004-winebus-bluetooth.patch",
+          "file": "engine/patches/wine-11.21/0004-winebus-bluetooth.patch",
+          "subject": "A Bluetooth DualSense or Edge is shown to the game as the same pad on a cable",
+          "modules": [
+            "winebus.sys"
+          ],
+          "commit": "8193e7a8f72b132e6feaf17085969fee74c4c4a0",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/8193e7a8f72b132e6feaf17085969fee74c4c4a0/engine/patches/wine-11.21/0004-winebus-bluetooth.patch"
+        },
+        {
+          "name": "0005-winecoreaudio-bluetooth.patch",
+          "file": "engine/patches/wine-11.21/0005-winecoreaudio-bluetooth.patch",
+          "subject": "A Bluetooth pad gets the audio output its wired self would have, for its haptics",
+          "modules": [
+            "winecoreaudio.drv"
+          ],
+          "commit": "8193e7a8f72b132e6feaf17085969fee74c4c4a0",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/8193e7a8f72b132e6feaf17085969fee74c4c4a0/engine/patches/wine-11.21/0005-winecoreaudio-bluetooth.patch"
+        },
+        {
+          "name": "0006-winebus-xinput-and-triggers.patch",
+          "file": "engine/patches/wine-11.21/0006-winebus-xinput-and-triggers.patch",
+          "subject": "XInput's rumble on the pad's motors, trigger effects chosen in Game Feel, a steadier Bluetooth stream",
+          "modules": [
+            "winebus.sys"
+          ],
+          "commit": "8193e7a8f72b132e6feaf17085969fee74c4c4a0",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/8193e7a8f72b132e6feaf17085969fee74c4c4a0/engine/patches/wine-11.21/0006-winebus-xinput-and-triggers.patch"
+        },
+        {
+          "name": "0007-hidclass-xinput.patch",
+          "file": "engine/patches/wine-11.21/0007-hidclass-xinput.patch",
+          "subject": "A pad with a haptics collection is also offered to XInput",
+          "modules": [
+            "hidclass.sys"
+          ],
+          "commit": "a92dfd6395d01a24c6ff92758555d7c6b6af1fd2",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/a92dfd6395d01a24c6ff92758555d7c6b6af1fd2/engine/patches/wine-11.21/0007-hidclass-xinput.patch"
+        },
+        {
+          "name": "0008-xinput-sony-order.patch",
+          "file": "engine/patches/wine-11.21/0008-xinput-sony-order.patch",
+          "subject": "XInput reads a Sony pad's own descriptor in Sony's order",
+          "modules": [
+            "xinput1_3"
+          ],
+          "commit": "a92dfd6395d01a24c6ff92758555d7c6b6af1fd2",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/a92dfd6395d01a24c6ff92758555d7c6b6af1fd2/engine/patches/wine-11.21/0008-xinput-sony-order.patch"
+        },
+        {
+          "name": "0009-mmdevapi-setupapi-endpoints.patch",
+          "file": "engine/patches/wine-11.21/0009-mmdevapi-setupapi-endpoints.patch",
+          "subject": "Audio endpoints are listed through SetupAPI as Windows lists them, with the pad's container",
+          "modules": [
+            "mmdevapi"
+          ],
+          "commit": "335f3a07a5c101ab89339a213074435e7d166cb3",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/335f3a07a5c101ab89339a213074435e7d166cb3/engine/patches/wine-11.21/0009-mmdevapi-setupapi-endpoints.patch"
+        },
+        {
+          "name": "0010-setupapi-base-containerid-wchar.patch",
+          "file": "engine/patches/wine-11.21/0010-setupapi-base-containerid-wchar.patch",
+          "subject": "SetupDiGetDeviceRegistryPropertyA returns SPDRP_BASE_CONTAINERID as a WCHAR string, as Windows does",
+          "modules": [
+            "setupapi"
+          ],
+          "commit": "a92dfd6395d01a24c6ff92758555d7c6b6af1fd2",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/a92dfd6395d01a24c6ff92758555d7c6b6af1fd2/engine/patches/wine-11.21/0010-setupapi-base-containerid-wchar.patch"
+        },
+        {
+          "name": "0011-xaudio2-mastering-voice-device.patch",
+          "file": "engine/patches/wine-11.21/0011-xaudio2-mastering-voice-device.patch",
+          "subject": "An XAudio2 mastering voice opens the device the game names, not the default one",
+          "modules": [
+            "xaudio2_7"
+          ],
+          "commit": "a92dfd6395d01a24c6ff92758555d7c6b6af1fd2",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/a92dfd6395d01a24c6ff92758555d7c6b6af1fd2/engine/patches/wine-11.21/0011-xaudio2-mastering-voice-device.patch"
+        },
+        {
+          "name": "0012-winecoreaudio-edge-output-name.patch",
+          "file": "engine/patches/wine-11.21/0012-winecoreaudio-edge-output-name.patch",
+          "subject": "An Edge shown as a DualSense has the DualSense's audio device on a cable too",
+          "modules": [
+            "winecoreaudio.drv"
+          ],
+          "commit": "8193e7a8f72b132e6feaf17085969fee74c4c4a0",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/8193e7a8f72b132e6feaf17085969fee74c4c4a0/engine/patches/wine-11.21/0012-winecoreaudio-edge-output-name.patch"
+        },
+        {
+          "name": "0013-winebus-dualshock4.patch",
+          "file": "engine/patches/wine-11.21/0013-winebus-dualshock4.patch",
+          "subject": "The pad shown to a game as a USB DualShock 4 (pad_as=dualshock4)",
+          "modules": [
+            "winebus.sys"
+          ],
+          "commit": "8193e7a8f72b132e6feaf17085969fee74c4c4a0",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/8193e7a8f72b132e6feaf17085969fee74c4c4a0/engine/patches/wine-11.21/0013-winebus-dualshock4.patch"
+        },
+        {
+          "name": "0014-winebus-trigger-replace-and-live-settings.patch",
+          "file": "engine/patches/wine-11.21/0014-winebus-trigger-replace-and-live-settings.patch",
+          "subject": "A chosen trigger effect can replace the game's own, and Game Feel's changes reach a running game",
+          "modules": [
+            "winebus.sys"
+          ],
+          "commit": "8193e7a8f72b132e6feaf17085969fee74c4c4a0",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/8193e7a8f72b132e6feaf17085969fee74c4c4a0/engine/patches/wine-11.21/0014-winebus-trigger-replace-and-live-settings.patch"
+        },
+        {
+          "name": "0016-winebus-rumble-flag-0x02-keeps-the-motors.patch",
+          "file": "engine/patches/wine-11.21/0016-winebus-rumble-flag-0x02-keeps-the-motors.patch",
+          "subject": "Over Bluetooth a game report with the rumble flag 0x02 alone keeps the motors, as the pad does on a cable",
+          "modules": [
+            "winebus.sys"
+          ],
+          "commit": "8193e7a8f72b132e6feaf17085969fee74c4c4a0",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/8193e7a8f72b132e6feaf17085969fee74c4c4a0/engine/patches/wine-11.21/0016-winebus-rumble-flag-0x02-keeps-the-motors.patch"
+        },
+        {
+          "name": "0017-ntdll-rosetta-cpu-fidelity.patch",
+          "file": "engine/patches/wine-11.21/0017-ntdll-rosetta-cpu-fidelity.patch",
+          "subject": "Under Rosetta the CPU looks more like the x86 one copy protection checks for: CPUID leaf 7 bits on request, CLWB and RDPID, debug-register breakpoints, non-canonical faults",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "a92dfd6395d01a24c6ff92758555d7c6b6af1fd2",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/a92dfd6395d01a24c6ff92758555d7c6b6af1fd2/engine/patches/wine-11.21/0017-ntdll-rosetta-cpu-fidelity.patch"
+        },
+        {
+          "name": "0018-ntdll-d3dmetal-fallback.patch",
+          "file": "engine/patches/wine-11.21/0018-ntdll-d3dmetal-fallback.patch",
+          "subject": "A 64-bit process with CX_GRAPHICS_BACKEND=d3dmetal finds D3DMetal's DLLs first, even when CrossOver did not route it",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "a92dfd6395d01a24c6ff92758555d7c6b6af1fd2",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/a92dfd6395d01a24c6ff92758555d7c6b6af1fd2/engine/patches/wine-11.21/0018-ntdll-d3dmetal-fallback.patch"
+        },
+        {
+          "name": "0019-ntdll-rosetta-smc-cpuid.patch",
+          "file": "engine/patches/wine-11.21/0019-ntdll-rosetta-smc-cpuid.patch",
+          "subject": "Under Rosetta, a cpuid that self-modifying code wrote right before running it, which Rosetta skips and faults after, is run by ntdll",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "a92dfd6395d01a24c6ff92758555d7c6b6af1fd2",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/a92dfd6395d01a24c6ff92758555d7c6b6af1fd2/engine/patches/wine-11.21/0019-ntdll-rosetta-smc-cpuid.patch"
+        },
+        {
+          "name": "0020-ntdll-rosetta-cpuid-by-default.patch",
+          "file": "engine/patches/wine-11.21/0020-ntdll-rosetta-cpuid-by-default.patch",
+          "subject": "Rosetta's CPUID bits are on for every process unless WINE_ROSETTA_CPUID7_OR=0, and each emulated CLWB or RDPID is counted in the log",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "a92dfd6395d01a24c6ff92758555d7c6b6af1fd2",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/a92dfd6395d01a24c6ff92758555d7c6b6af1fd2/engine/patches/wine-11.21/0020-ntdll-rosetta-cpuid-by-default.patch"
+        },
+        {
+          "name": "0021-ntdll-timer-relative-overflow.patch",
+          "file": "engine/patches/wine-11.21/0021-ntdll-timer-relative-overflow.patch",
+          "subject": "A relative timer expiry near -MAXLONGLONG, which wineserver's deadline overflows on, is sent as 2^62: the threadpool's timer thread no longer spins",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "a92dfd6395d01a24c6ff92758555d7c6b6af1fd2",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/a92dfd6395d01a24c6ff92758555d7c6b6af1fd2/engine/patches/wine-11.21/0021-ntdll-timer-relative-overflow.patch"
+        },
+        {
+          "name": "0022-ntdll-aarch64-unaligned-iosb-status.patch",
+          "file": "engine/patches/wine-11.21/0022-ntdll-aarch64-unaligned-iosb-status.patch",
+          "subject": "On the FEX side, an async I/O status is stored with a barrier and a plain store instead of stlr, which faults on an OVERLAPPED that crosses 16 bytes",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "a92dfd6395d01a24c6ff92758555d7c6b6af1fd2",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/a92dfd6395d01a24c6ff92758555d7c6b6af1fd2/engine/patches/wine-11.21/0022-ntdll-aarch64-unaligned-iosb-status.patch"
+        },
+        {
+          "name": "0023-ntdll-fh6-exception-dispatcher.patch",
+          "file": "engine/patches/wine-11.21/0023-ntdll-fh6-exception-dispatcher.patch",
+          "subject": "Forza Horizon 6's opt-in, build-guarded exception dispatcher and NotProton's Steam client bridge in ntdll, ported from the 41073 pair; Intel side, with ntdll.dll",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "45958e9f6c8ea019979491d07429249808a274e4",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/45958e9f6c8ea019979491d07429249808a274e4/engine/patches/wine-11.21/0023-ntdll-fh6-exception-dispatcher.patch"
+        },
+        {
+          "name": "0024-ntdll-fh6-bridge-lea-inc-mul.patch",
+          "file": "engine/patches/wine-11.21/0024-ntdll-fh6-bridge-lea-inc-mul.patch",
+          "subject": "FH6's register bridge also stages LEA, INC, byte XOR and TEST and register MUL, committing both MUL results only after the jump checks pass; Intel side, ntdll.dll only",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "6e08bff2ce080164fa70002f11d295aceed5b4df",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/6e08bff2ce080164fa70002f11d295aceed5b4df/engine/patches/wine-11.21/0024-ntdll-fh6-bridge-lea-inc-mul.patch"
+        },
+        {
+          "name": "0025-ntdll-fh6-chain-on-by-default.patch",
+          "file": "engine/patches/wine-11.21/0025-ntdll-fh6-chain-on-by-default.patch",
+          "subject": "For the build-guarded FH6 executable the exception chain and the ALU bridge are on by default, so its launch options no longer need them; =0 still turns either off; Intel side, ntdll.dll only",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "5e74061b6f33cdfdc719860e3035d77f0d89523a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/5e74061b6f33cdfdc719860e3035d77f0d89523a/engine/patches/wine-11.21/0025-ntdll-fh6-chain-on-by-default.patch"
+        },
+        {
+          "name": "0026-ntdll-dualstack-ipv4-options.patch",
+          "file": "engine/patches/wine-11.21/0026-ntdll-dualstack-ipv4-options.patch",
+          "subject": "An IPv4 option macOS refuses on an IPv6 socket (IP_DONTFRAGMENT, IP_TTL, IP_MULTICAST_TTL, IP_MULTICAST_LOOP) is set as its IPv6 counterpart, which reaches the socket's IPv4-mapped traffic: FH6 keeps its dual-stack UDP game socket and joins online sessions; both sides, ntdll.so",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "e4d2a2c67288b796922061ad5c2530b7fd59d1d2",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/e4d2a2c67288b796922061ad5c2530b7fd59d1d2/engine/patches/wine-11.21/0026-ntdll-dualstack-ipv4-options.patch"
+        },
+        {
+          "name": "0027-ntdll-dualstack-ipv4-options-switch.patch",
+          "file": "engine/patches/wine-11.21/0027-ntdll-dualstack-ipv4-options-switch.patch",
+          "subject": "WINE_DUALSTACK_IPV4_OPTIONS=0 turns 0026 off for a program, which then sees macOS's refusal as before; on by default; both sides, ntdll.so",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "ebcdf7ae76a2074d9df2165f799041831a84b852",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/ebcdf7ae76a2074d9df2165f799041831a84b852/engine/patches/wine-11.21/0027-ntdll-dualstack-ipv4-options-switch.patch"
+        },
+        {
+          "name": "0028-ntdll-direct-syscall-under-suspend.patch",
+          "file": "engine/patches/wine-11.21/0028-ntdll-direct-syscall-under-suspend.patch",
+          "subject": "Under Rosetta, a thread that makes a system call with a syscall instruction of its own while another thread suspends it is no longer lost and no longer skips the call: a SIGSYS that lands on top of the suspend handler, or never arrives, is entered when that handler is done; WINE_DIRECT_SYSCALL_DEFERRAL=0 turns it off; Intel side, ntdll.so",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "9a372d5302a9757ecfb7ef2da09adf22d67e9132",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/9a372d5302a9757ecfb7ef2da09adf22d67e9132/engine/patches/wine-11.21/0028-ntdll-direct-syscall-under-suspend.patch"
+        },
+        {
+          "name": "0029-ntdll-exception-ahead-of-suspend.patch",
+          "file": "engine/patches/wine-11.21/0029-ntdll-exception-ahead-of-suspend.patch",
+          "subject": "Under Rosetta, an exception raised by a thread that another thread is suspending no longer ends it with 'nested exception on signal stack': a fault delivered ahead of the suspend handler is left to happen again, and a breakpoint is replayed; under 0028's switch; Intel side, ntdll.so",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "0037103a8c4e1fdbf8beb9d5b6db28416ba1b07d",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/0037103a8c4e1fdbf8beb9d5b6db28416ba1b07d/engine/patches/wine-11.21/0029-ntdll-exception-ahead-of-suspend.patch"
+        },
+        {
+          "name": "0030-winebus-bluetooth-pad-usb-again.patch",
+          "file": "engine/patches/wine-11.21/0030-winebus-bluetooth-pad-usb-again.patch",
+          "subject": "A Bluetooth pad shown as wired is a USB device with its location's container again, as its haptics output has: Wine 11.21 took the USB bus type back from it and answers a container only for devices with several interfaces",
+          "modules": [
+            "winebus.sys"
+          ],
+          "commit": "8193e7a8f72b132e6feaf17085969fee74c4c4a0",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/8193e7a8f72b132e6feaf17085969fee74c4c4a0/engine/patches/wine-11.21/0030-winebus-bluetooth-pad-usb-again.patch"
+        },
+        {
+          "name": "0031-ntdll-diagnostic-stores-on-demand.patch",
+          "file": "engine/patches/wine-11.21/0031-ntdll-diagnostic-stores-on-demand.patch",
+          "subject": "FH6's diagnostic stores are allocated when a capture is switched on instead of sitting in ntdll.dll: 40 MB of static storage gave the file a shape copy protection that reads system32\\ntdll.dll from disk (2XKO's) refuses",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "545bc09decbb496923416fbcfca83a87766e5ebb",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/545bc09decbb496923416fbcfca83a87766e5ebb/engine/patches/wine-11.21/0031-ntdll-diagnostic-stores-on-demand.patch"
+        },
+        {
+          "name": "0032-ntdll-writecopy-pagefile-views-on-macos.patch",
+          "file": "engine/patches/wine-11.21/0032-ntdll-writecopy-pagefile-views-on-macos.patch",
+          "subject": "A copy-on-write view of a page-file section is mapped writable and shared outside Linux; 2XKO's copy protection needs it. From NotProton's creator",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "3c6f6810e4b3dc2c7fda299be7870a059690285a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/3c6f6810e4b3dc2c7fda299be7870a059690285a/engine/patches/wine-11.21/0032-ntdll-writecopy-pagefile-views-on-macos.patch"
+        },
+        {
+          "name": "0033-win32u-draw-into-other-process-top-level-windows.patch",
+          "file": "engine/patches/wine-11.21/0033-win32u-draw-into-other-process-top-level-windows.patch",
+          "subject": "A window surface flushed to another process's top-level window is drawn at the window's visible origin, for the Riot Client's Electron window. From NotProton's creator",
+          "modules": [
+            "win32u"
+          ],
+          "commit": "3c6f6810e4b3dc2c7fda299be7870a059690285a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/3c6f6810e4b3dc2c7fda299be7870a059690285a/engine/patches/wine-11.21/0033-win32u-draw-into-other-process-top-level-windows.patch"
+        },
+        {
+          "name": "0034-kernelbase-device-paths-from-GetMappedFileNameW.patch",
+          "file": "engine/patches/wine-11.21/0034-kernelbase-device-paths-from-GetMappedFileNameW.patch",
+          "subject": "GetMappedFileNameW answers with a device path (\\Device\\HarddiskVolume1\\...), as Windows does, which copy protection checks. From NotProton's creator",
+          "modules": [
+            "kernelbase"
+          ],
+          "commit": "3c6f6810e4b3dc2c7fda299be7870a059690285a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/3c6f6810e4b3dc2c7fda299be7870a059690285a/engine/patches/wine-11.21/0034-kernelbase-device-paths-from-GetMappedFileNameW.patch"
+        },
+        {
+          "name": "0035-user32-GetPointerDevice-stub.patch",
+          "file": "engine/patches/wine-11.21/0035-user32-GetPointerDevice-stub.patch",
+          "subject": "GetPointerDevice exists and fails with ERROR_INVALID_PARAMETER, for games that import it (2XKO). From NotProton's creator",
+          "modules": [
+            "user32"
+          ],
+          "commit": "3c6f6810e4b3dc2c7fda299be7870a059690285a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/3c6f6810e4b3dc2c7fda299be7870a059690285a/engine/patches/wine-11.21/0035-user32-GetPointerDevice-stub.patch"
+        },
+        {
+          "name": "0036-ntdll-writecopy-shared-only-for-riot.patch",
+          "file": "engine/patches/wine-11.21/0036-ntdll-writecopy-shared-only-for-riot.patch",
+          "subject": "0032's shared copy-on-write views only in the Riot Client's and 2XKO's processes (Lion.exe, Lion-Win64-Shipping.exe, RiotClient*.exe, Riot Client.exe): every other program keeps its own writes to such a view, as on Windows. WINE_WRITECOPY_SHARED=1 or 0 turns it on or off",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "600cca1dd94ce31c26a765b715f96c3f4d751655",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/600cca1dd94ce31c26a765b715f96c3f4d751655/engine/patches/wine-11.21/0036-ntdll-writecopy-shared-only-for-riot.patch"
+        },
+        {
+          "name": "0037-ntdll-tcp-noopt-on-request.patch",
+          "file": "engine/patches/wine-11.21/0037-ntdll-tcp-noopt-on-request.patch",
+          "subject": "WINE_TCP_NOOPT=1, or NotProton's notproton-tcp-noopt file beside the prefix, connects the process's TCP sockets with macOS's TCP_NOOPT (no MSS, window scale, SACK or timestamps), which Red Dead Online needs; from NotProton's creator's wineserver patch, set from ntdll on the same socket; off by default; both sides, ntdll.so",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "ffd991717cdbbacafe2c4c5b6ab207b8d71cf585",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/ffd991717cdbbacafe2c4c5b6ab207b8d71cf585/engine/patches/wine-11.21/0037-ntdll-tcp-noopt-on-request.patch"
+        },
+        {
+          "name": "0038-ntdll-low-allocations-first.patch",
+          "file": "engine/patches/wine-11.21/0038-ntdll-low-allocations-first.patch",
+          "subject": "An allocation with no address stays below the area Wine 11.21 reserves at 0x7ff000000000 while there is room elsewhere, as Wine 11.0 and Windows give it: F1 25, a 6.5 GB image, filled the low reserved area, got its objects at 0x7ff0.. and crashed on a pointer with bit 47 set; WINE_LOW_ALLOCATIONS_FIRST=0 gives the old order back; the Intel side, ntdll.so",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "aa64c0274d9b8c6b70f3791ebdcdeb7fe953f9e6",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/aa64c0274d9b8c6b70f3791ebdcdeb7fe953f9e6/engine/patches/wine-11.21/0038-ntdll-low-allocations-first.patch"
+        },
+        {
+          "name": "0039-dwrite-fontset-matching-fonts-by-family.patch",
+          "file": "engine/patches/wine-11.21/0039-dwrite-fontset-matching-fonts-by-family.patch",
+          "subject": "IDWriteFontSet::GetMatchingFonts by family, weight, stretch and style, which was a stub: it returns the family's fonts, the closest first, so a program built on GPUI (Swofty Launcher) finds its fonts instead of stopping with \"failed to resolve font\"; both sides, dwrite.dll",
+          "modules": [
+            "dwrite"
+          ],
+          "commit": "67141ff6a756f4b2bebde086a226d2954969f7e9",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/67141ff6a756f4b2bebde086a226d2954969f7e9/engine/patches/wine-11.21/0039-dwrite-fontset-matching-fonts-by-family.patch"
+        },
+        {
+          "name": "0040-directmanipulation-viewport-set-up.patch",
+          "file": "engine/patches/wine-11.21/0040-directmanipulation-viewport-set-up.patch",
+          "subject": "A Direct Manipulation viewport can be set up (event handler, Enable, the manager's Activate, the update manager's Update) and never gets a contact, as nothing in Wine routes a pointer to it, so a program that needs the set-up to succeed opens its window; both sides, directmanipulation.dll",
+          "modules": [
+            "directmanipulation"
+          ],
+          "commit": "67141ff6a756f4b2bebde086a226d2954969f7e9",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/67141ff6a756f4b2bebde086a226d2954969f7e9/engine/patches/wine-11.21/0040-directmanipulation-viewport-set-up.patch"
+        },
+        {
+          "name": "0041-kernelbase-FindPackagesByPackageFamily.patch",
+          "file": "engine/patches/wine-11.21/0041-kernelbase-FindPackagesByPackageFamily.patch",
+          "subject": "FindPackagesByPackageFamily, which Wine 11.21 does not have, exists in kernelbase.dll, and kernel32.dll forwards to it. It reports no packages (count 0, ERROR_SUCCESS), as GetPackagesByPackageFamily does. EA SPORTS FC 27's activation looks it up in KERNEL32.dll, and without it the game ends at \"There is a problem with your game's setup. Please reinstall your game.\"; both sides, kernelbase.dll and kernel32.dll",
+          "modules": [
+            "kernelbase",
+            "kernel32"
+          ],
+          "commit": "ee81464a6fea353d28cb4a945c985b910789c60e",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/ee81464a6fea353d28cb4a945c985b910789c60e/engine/patches/wine-11.21/0041-kernelbase-FindPackagesByPackageFamily.patch"
+        },
+        {
+          "name": "0042-controls-diagnostics.patch",
+          "file": "engine/patches/wine-11.21/0042-controls-diagnostics.patch",
+          "subject": "What only diagnostics on writes to the pad's log, kept apart from the controls' patches",
+          "modules": [
+            "winebus.sys",
+            "winecoreaudio.drv"
+          ],
+          "commit": "8193e7a8f72b132e6feaf17085969fee74c4c4a0",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/8193e7a8f72b132e6feaf17085969fee74c4c4a0/engine/patches/wine-11.21/0042-controls-diagnostics.patch"
+        },
+        {
+          "name": "0043-win32u-shm-surface-flush-without-the-user-lock.patch",
+          "file": "engine/patches/wine-11.21/0043-win32u-shm-surface-flush-without-the-user-lock.patch",
+          "subject": "A window drawn from another process is not flushed while Wine's USER lock is held. Forza Horizon 5's Xbox sign-in page (WebView2) stopped on Wine's lock check there, and the game closed with it",
+          "modules": [
+            "win32u"
+          ],
+          "commit": "8a9097d6f11e6c9ba14daafaf222dcfaa147f86e",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/8a9097d6f11e6c9ba14daafaf222dcfaa147f86e/engine/patches/wine-11.21/0043-win32u-shm-surface-flush-without-the-user-lock.patch"
+        },
+        {
+          "name": "0044-ntdll-fh6-chain-build-498592.patch",
+          "file": "engine/patches/wine-11.21/0044-ntdll-fh6-chain-build-498592.patch",
+          "subject": "FH6's exception chain also turns on for build 498592, the game's 30 November update, whose executable header is not the first build's; without it that build stuttered under Rosetta. Intel side, ntdll.dll only",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "6d765728555000f7a4fbf0548a9decfc26cac810",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/6d765728555000f7a4fbf0548a9decfc26cac810/engine/patches/wine-11.21/0044-ntdll-fh6-chain-build-498592.patch"
+        }
+      ]
+    },
+    {
+      "wine": "11.23",
+      "patches": [
+        {
+          "name": "0001-winebus.patch",
+          "file": "engine/patches/wine-11.23/0001-winebus.patch",
+          "subject": "A USB pad's container comes from its location ID, so a game can pair it with its audio",
+          "modules": [
+            "winebus.sys"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0001-winebus.patch"
+        },
+        {
+          "name": "0002-winecoreaudio.patch",
+          "file": "engine/patches/wine-11.23/0002-winecoreaudio.patch",
+          "subject": "The pad's audio endpoints answer DEVPKEY_Device_ContainerId with the pad's container",
+          "modules": [
+            "winecoreaudio.drv"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0002-winecoreaudio.patch"
+        },
+        {
+          "name": "0003-mmdevapi.patch",
+          "file": "engine/patches/wine-11.23/0003-mmdevapi.patch",
+          "subject": "An active endpoint's container is asked of the driver, not read from the registry",
+          "modules": [
+            "mmdevapi"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0003-mmdevapi.patch"
+        },
+        {
+          "name": "0004-winebus-bluetooth.patch",
+          "file": "engine/patches/wine-11.23/0004-winebus-bluetooth.patch",
+          "subject": "A Bluetooth DualSense or Edge is shown to the game as the same pad on a cable",
+          "modules": [
+            "winebus.sys"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0004-winebus-bluetooth.patch"
+        },
+        {
+          "name": "0005-winecoreaudio-bluetooth.patch",
+          "file": "engine/patches/wine-11.23/0005-winecoreaudio-bluetooth.patch",
+          "subject": "A Bluetooth pad gets the audio output its wired self would have, for its haptics",
+          "modules": [
+            "winecoreaudio.drv"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0005-winecoreaudio-bluetooth.patch"
+        },
+        {
+          "name": "0006-winebus-xinput-and-triggers.patch",
+          "file": "engine/patches/wine-11.23/0006-winebus-xinput-and-triggers.patch",
+          "subject": "XInput's rumble on the pad's motors, trigger effects chosen in Game Feel, a steadier Bluetooth stream",
+          "modules": [
+            "winebus.sys"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0006-winebus-xinput-and-triggers.patch"
+        },
+        {
+          "name": "0007-hidclass-xinput.patch",
+          "file": "engine/patches/wine-11.23/0007-hidclass-xinput.patch",
+          "subject": "A pad with a haptics collection is also offered to XInput",
+          "modules": [
+            "hidclass.sys"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0007-hidclass-xinput.patch"
+        },
+        {
+          "name": "0008-xinput-sony-order.patch",
+          "file": "engine/patches/wine-11.23/0008-xinput-sony-order.patch",
+          "subject": "XInput reads a Sony pad's own descriptor in Sony's order",
+          "modules": [
+            "xinput1_3"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0008-xinput-sony-order.patch"
+        },
+        {
+          "name": "0009-mmdevapi-setupapi-endpoints.patch",
+          "file": "engine/patches/wine-11.23/0009-mmdevapi-setupapi-endpoints.patch",
+          "subject": "Audio endpoints are listed through SetupAPI as Windows lists them, with the pad's container",
+          "modules": [
+            "mmdevapi"
+          ],
+          "commit": "335f3a07a5c101ab89339a213074435e7d166cb3",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/335f3a07a5c101ab89339a213074435e7d166cb3/engine/patches/wine-11.23/0009-mmdevapi-setupapi-endpoints.patch"
+        },
+        {
+          "name": "0011-xaudio2-mastering-voice-device.patch",
+          "file": "engine/patches/wine-11.23/0011-xaudio2-mastering-voice-device.patch",
+          "subject": "An XAudio2 mastering voice opens the device the game names, not the default one",
+          "modules": [
+            "xaudio2_7"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0011-xaudio2-mastering-voice-device.patch"
+        },
+        {
+          "name": "0012-winecoreaudio-edge-output-name.patch",
+          "file": "engine/patches/wine-11.23/0012-winecoreaudio-edge-output-name.patch",
+          "subject": "An Edge shown as a DualSense has the DualSense's audio device on a cable too",
+          "modules": [
+            "winecoreaudio.drv"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0012-winecoreaudio-edge-output-name.patch"
+        },
+        {
+          "name": "0013-winebus-dualshock4.patch",
+          "file": "engine/patches/wine-11.23/0013-winebus-dualshock4.patch",
+          "subject": "The pad shown to a game as a USB DualShock 4 (pad_as=dualshock4)",
+          "modules": [
+            "winebus.sys"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0013-winebus-dualshock4.patch"
+        },
+        {
+          "name": "0014-winebus-trigger-replace-and-live-settings.patch",
+          "file": "engine/patches/wine-11.23/0014-winebus-trigger-replace-and-live-settings.patch",
+          "subject": "A chosen trigger effect can replace the game's own, and Game Feel's changes reach a running game",
+          "modules": [
+            "winebus.sys"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0014-winebus-trigger-replace-and-live-settings.patch"
+        },
+        {
+          "name": "0016-winebus-rumble-flag-0x02-keeps-the-motors.patch",
+          "file": "engine/patches/wine-11.23/0016-winebus-rumble-flag-0x02-keeps-the-motors.patch",
+          "subject": "Over Bluetooth a game report with the rumble flag 0x02 alone keeps the motors, as the pad does on a cable",
+          "modules": [
+            "winebus.sys"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0016-winebus-rumble-flag-0x02-keeps-the-motors.patch"
+        },
+        {
+          "name": "0017-ntdll-rosetta-cpu-fidelity.patch",
+          "file": "engine/patches/wine-11.23/0017-ntdll-rosetta-cpu-fidelity.patch",
+          "subject": "Under Rosetta the CPU looks more like the x86 one copy protection checks for: CPUID leaf 7 bits on request, CLWB and RDPID, debug-register breakpoints, non-canonical faults",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0017-ntdll-rosetta-cpu-fidelity.patch"
+        },
+        {
+          "name": "0018-ntdll-d3dmetal-fallback.patch",
+          "file": "engine/patches/wine-11.23/0018-ntdll-d3dmetal-fallback.patch",
+          "subject": "A 64-bit process with CX_GRAPHICS_BACKEND=d3dmetal finds D3DMetal's DLLs first, even when CrossOver did not route it",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0018-ntdll-d3dmetal-fallback.patch"
+        },
+        {
+          "name": "0019-ntdll-rosetta-smc-cpuid.patch",
+          "file": "engine/patches/wine-11.23/0019-ntdll-rosetta-smc-cpuid.patch",
+          "subject": "Under Rosetta, a cpuid that self-modifying code wrote right before running it, which Rosetta skips and faults after, is run by ntdll",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0019-ntdll-rosetta-smc-cpuid.patch"
+        },
+        {
+          "name": "0020-ntdll-rosetta-cpuid-by-default.patch",
+          "file": "engine/patches/wine-11.23/0020-ntdll-rosetta-cpuid-by-default.patch",
+          "subject": "Rosetta's CPUID bits are on for every process unless WINE_ROSETTA_CPUID7_OR=0, and each emulated CLWB or RDPID is counted in the log",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0020-ntdll-rosetta-cpuid-by-default.patch"
+        },
+        {
+          "name": "0021-ntdll-timer-relative-overflow.patch",
+          "file": "engine/patches/wine-11.23/0021-ntdll-timer-relative-overflow.patch",
+          "subject": "A relative timer expiry near -MAXLONGLONG, which wineserver's deadline overflows on, is sent as 2^62: the threadpool's timer thread no longer spins",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0021-ntdll-timer-relative-overflow.patch"
+        },
+        {
+          "name": "0022-ntdll-aarch64-unaligned-iosb-status.patch",
+          "file": "engine/patches/wine-11.23/0022-ntdll-aarch64-unaligned-iosb-status.patch",
+          "subject": "On the FEX side, an async I/O status is stored with a barrier and a plain store instead of stlr, which faults on an OVERLAPPED that crosses 16 bytes",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0022-ntdll-aarch64-unaligned-iosb-status.patch"
+        },
+        {
+          "name": "0023-ntdll-fh6-exception-dispatcher.patch",
+          "file": "engine/patches/wine-11.23/0023-ntdll-fh6-exception-dispatcher.patch",
+          "subject": "Forza Horizon 6's opt-in, build-guarded exception dispatcher and NotProton's Steam client bridge in ntdll, ported from the 41073 pair; Intel side, with ntdll.dll",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0023-ntdll-fh6-exception-dispatcher.patch"
+        },
+        {
+          "name": "0024-ntdll-fh6-bridge-lea-inc-mul.patch",
+          "file": "engine/patches/wine-11.23/0024-ntdll-fh6-bridge-lea-inc-mul.patch",
+          "subject": "FH6's register bridge also stages LEA, INC, byte XOR and TEST and register MUL, committing both MUL results only after the jump checks pass; Intel side, ntdll.dll only",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0024-ntdll-fh6-bridge-lea-inc-mul.patch"
+        },
+        {
+          "name": "0025-ntdll-fh6-chain-on-by-default.patch",
+          "file": "engine/patches/wine-11.23/0025-ntdll-fh6-chain-on-by-default.patch",
+          "subject": "For the build-guarded FH6 executable the exception chain and the ALU bridge are on by default, so its launch options no longer need them; =0 still turns either off; Intel side, ntdll.dll only",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0025-ntdll-fh6-chain-on-by-default.patch"
+        },
+        {
+          "name": "0026-ntdll-dualstack-ipv4-options.patch",
+          "file": "engine/patches/wine-11.23/0026-ntdll-dualstack-ipv4-options.patch",
+          "subject": "An IPv4 option macOS refuses on an IPv6 socket (IP_DONTFRAGMENT, IP_TTL, IP_MULTICAST_TTL, IP_MULTICAST_LOOP) is set as its IPv6 counterpart, which reaches the socket's IPv4-mapped traffic: FH6 keeps its dual-stack UDP game socket and joins online sessions; both sides, ntdll.so",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0026-ntdll-dualstack-ipv4-options.patch"
+        },
+        {
+          "name": "0027-ntdll-dualstack-ipv4-options-switch.patch",
+          "file": "engine/patches/wine-11.23/0027-ntdll-dualstack-ipv4-options-switch.patch",
+          "subject": "WINE_DUALSTACK_IPV4_OPTIONS=0 turns 0026 off for a program, which then sees macOS's refusal as before; on by default; both sides, ntdll.so",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0027-ntdll-dualstack-ipv4-options-switch.patch"
+        },
+        {
+          "name": "0028-ntdll-direct-syscall-under-suspend.patch",
+          "file": "engine/patches/wine-11.23/0028-ntdll-direct-syscall-under-suspend.patch",
+          "subject": "Under Rosetta, a thread that makes a system call with a syscall instruction of its own while another thread suspends it is no longer lost and no longer skips the call: a SIGSYS that lands on top of the suspend handler, or never arrives, is entered when that handler is done; WINE_DIRECT_SYSCALL_DEFERRAL=0 turns it off; Intel side, ntdll.so",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0028-ntdll-direct-syscall-under-suspend.patch"
+        },
+        {
+          "name": "0029-ntdll-exception-ahead-of-suspend.patch",
+          "file": "engine/patches/wine-11.23/0029-ntdll-exception-ahead-of-suspend.patch",
+          "subject": "Under Rosetta, an exception raised by a thread that another thread is suspending no longer ends it with 'nested exception on signal stack': a fault delivered ahead of the suspend handler is left to happen again, and a breakpoint is replayed; under 0028's switch; Intel side, ntdll.so",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0029-ntdll-exception-ahead-of-suspend.patch"
+        },
+        {
+          "name": "0030-winebus-bluetooth-pad-usb-again.patch",
+          "file": "engine/patches/wine-11.23/0030-winebus-bluetooth-pad-usb-again.patch",
+          "subject": "A Bluetooth pad shown as wired is a USB device with its location's container again, as its haptics output has: Wine 11.21 took the USB bus type back from it and answers a container only for devices with several interfaces",
+          "modules": [
+            "winebus.sys"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0030-winebus-bluetooth-pad-usb-again.patch"
+        },
+        {
+          "name": "0031-ntdll-diagnostic-stores-on-demand.patch",
+          "file": "engine/patches/wine-11.23/0031-ntdll-diagnostic-stores-on-demand.patch",
+          "subject": "FH6's diagnostic stores are allocated when a capture is switched on instead of sitting in ntdll.dll: 40 MB of static storage gave the file a shape copy protection that reads system32\\ntdll.dll from disk (2XKO's) refuses",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0031-ntdll-diagnostic-stores-on-demand.patch"
+        },
+        {
+          "name": "0032-ntdll-writecopy-pagefile-views-on-macos.patch",
+          "file": "engine/patches/wine-11.23/0032-ntdll-writecopy-pagefile-views-on-macos.patch",
+          "subject": "A copy-on-write view of a page-file section is mapped writable and shared outside Linux; 2XKO's copy protection needs it. From NotProton's creator",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0032-ntdll-writecopy-pagefile-views-on-macos.patch"
+        },
+        {
+          "name": "0033-win32u-draw-into-other-process-top-level-windows.patch",
+          "file": "engine/patches/wine-11.23/0033-win32u-draw-into-other-process-top-level-windows.patch",
+          "subject": "A window surface flushed to another process's top-level window is drawn at the window's visible origin, for the Riot Client's Electron window. From NotProton's creator",
+          "modules": [
+            "win32u"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0033-win32u-draw-into-other-process-top-level-windows.patch"
+        },
+        {
+          "name": "0034-kernelbase-device-paths-from-GetMappedFileNameW.patch",
+          "file": "engine/patches/wine-11.23/0034-kernelbase-device-paths-from-GetMappedFileNameW.patch",
+          "subject": "GetMappedFileNameW answers with a device path (\\Device\\HarddiskVolume1\\...), as Windows does, which copy protection checks. From NotProton's creator",
+          "modules": [
+            "kernelbase"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0034-kernelbase-device-paths-from-GetMappedFileNameW.patch"
+        },
+        {
+          "name": "0035-user32-GetPointerDevice-stub.patch",
+          "file": "engine/patches/wine-11.23/0035-user32-GetPointerDevice-stub.patch",
+          "subject": "GetPointerDevice exists and fails with ERROR_INVALID_PARAMETER, for games that import it (2XKO). From NotProton's creator",
+          "modules": [
+            "user32"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0035-user32-GetPointerDevice-stub.patch"
+        },
+        {
+          "name": "0036-ntdll-writecopy-shared-only-for-riot.patch",
+          "file": "engine/patches/wine-11.23/0036-ntdll-writecopy-shared-only-for-riot.patch",
+          "subject": "0032's shared copy-on-write views only in the Riot Client's and 2XKO's processes (Lion.exe, Lion-Win64-Shipping.exe, RiotClient*.exe, Riot Client.exe): every other program keeps its own writes to such a view, as on Windows. WINE_WRITECOPY_SHARED=1 or 0 turns it on or off",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0036-ntdll-writecopy-shared-only-for-riot.patch"
+        },
+        {
+          "name": "0037-ntdll-tcp-noopt-on-request.patch",
+          "file": "engine/patches/wine-11.23/0037-ntdll-tcp-noopt-on-request.patch",
+          "subject": "WINE_TCP_NOOPT=1, or NotProton's notproton-tcp-noopt file beside the prefix, connects the process's TCP sockets with macOS's TCP_NOOPT (no MSS, window scale, SACK or timestamps), which Red Dead Online needs; from NotProton's creator's wineserver patch, set from ntdll on the same socket; off by default; both sides, ntdll.so",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0037-ntdll-tcp-noopt-on-request.patch"
+        },
+        {
+          "name": "0039-dwrite-fontset-matching-fonts-by-family.patch",
+          "file": "engine/patches/wine-11.23/0039-dwrite-fontset-matching-fonts-by-family.patch",
+          "subject": "IDWriteFontSet::GetMatchingFonts by family, weight, stretch and style, which was a stub: it returns the family's fonts, the closest first, so a program built on GPUI (Swofty Launcher) finds its fonts instead of stopping with \"failed to resolve font\"; both sides, dwrite.dll",
+          "modules": [
+            "dwrite"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0039-dwrite-fontset-matching-fonts-by-family.patch"
+        },
+        {
+          "name": "0040-directmanipulation-viewport-set-up.patch",
+          "file": "engine/patches/wine-11.23/0040-directmanipulation-viewport-set-up.patch",
+          "subject": "A Direct Manipulation viewport can be set up (event handler, Enable, the manager's Activate, the update manager's Update) and never gets a contact, as nothing in Wine routes a pointer to it, so a program that needs the set-up to succeed opens its window; both sides, directmanipulation.dll",
+          "modules": [
+            "directmanipulation"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0040-directmanipulation-viewport-set-up.patch"
+        },
+        {
+          "name": "0041-kernelbase-FindPackagesByPackageFamily.patch",
+          "file": "engine/patches/wine-11.23/0041-kernelbase-FindPackagesByPackageFamily.patch",
+          "subject": "FindPackagesByPackageFamily, which Wine 11.21 does not have, exists in kernelbase.dll, and kernel32.dll forwards to it. It reports no packages (count 0, ERROR_SUCCESS), as GetPackagesByPackageFamily does. EA SPORTS FC 27's activation looks it up in KERNEL32.dll, and without it the game ends at \"There is a problem with your game's setup. Please reinstall your game.\"; both sides, kernelbase.dll and kernel32.dll",
+          "modules": [
+            "kernelbase",
+            "kernel32"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0041-kernelbase-FindPackagesByPackageFamily.patch"
+        },
+        {
+          "name": "0042-controls-diagnostics.patch",
+          "file": "engine/patches/wine-11.23/0042-controls-diagnostics.patch",
+          "subject": "What only diagnostics on writes to the pad's log, kept apart from the controls' patches",
+          "modules": [
+            "winebus.sys",
+            "winecoreaudio.drv"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0042-controls-diagnostics.patch"
+        },
+        {
+          "name": "0043-win32u-shm-surface-flush-without-the-user-lock.patch",
+          "file": "engine/patches/wine-11.23/0043-win32u-shm-surface-flush-without-the-user-lock.patch",
+          "subject": "A window drawn from another process is not flushed while Wine's USER lock is held. Forza Horizon 5's Xbox sign-in page (WebView2) stopped on Wine's lock check there, and the game closed with it",
+          "modules": [
+            "win32u"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0043-win32u-shm-surface-flush-without-the-user-lock.patch"
+        },
+        {
+          "name": "0044-ntdll-fh6-chain-build-498592.patch",
+          "file": "engine/patches/wine-11.23/0044-ntdll-fh6-chain-build-498592.patch",
+          "subject": "FH6's exception chain also turns on for build 498592, the game's 30 November update, whose executable header is not the first build's; without it that build stuttered under Rosetta. Intel side, ntdll.dll only",
+          "modules": [
+            "ntdll"
+          ],
+          "commit": "312036025c192a1b5bf5d0717b076df51c4cfc6a",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/312036025c192a1b5bf5d0717b076df51c4cfc6a/engine/patches/wine-11.23/0044-ntdll-fh6-chain-build-498592.patch"
+        },
+        {
+          "name": "0045-winecoreaudio-period-at-device-rate.patch",
+          "file": "engine/patches/wine-11.23/0045-winecoreaudio-period-at-device-rate.patch",
+          "subject": "The device's buffer size is counted at the device's own rate, so every game stream on one output gets the same period. At an output that does not run at 48 kHz, Horizon Forbidden West's spatial sound was about 8% silence, and it crackled",
+          "modules": [
+            "winecoreaudio.drv"
+          ],
+          "commit": "848f25d0495d1aca46b47df15dc04f890d24e8c0",
+          "url": "https://github.com/MathiasKowoll/MacGameFix/blob/848f25d0495d1aca46b47df15dc04f890d24e8c0/engine/patches/wine-11.23/0045-winecoreaudio-period-at-device-rate.patch"
+        }
+      ]
+    }
+  ],
+  "crossover": [
+    {
+      "build": "27.0.0.41073",
+      "name": "CrossOver Preview 20261015",
+      "wine": "11.17",
+      "series": "wine-11.17",
+      "support": "kept",
+      "keptSince": "2026-11-18",
+      "appSupport": "none"
+    },
+    {
+      "build": "27.0.0.41303",
+      "name": "CrossOver Preview 20261111",
+      "wine": "11.21",
+      "series": "wine-11.21",
+      "support": "kept",
+      "keptSince": "2026-12-12",
+      "appSupport": "none"
+    },
+    {
+      "build": "27.0.0.41428",
+      "name": "CrossOver Preview 20261211",
+      "wine": "11.23",
+      "series": "wine-11.23",
+      "support": "maintained",
+      "appSupport": "maintained",
+      "fixFiles": [
+        "x86_64-unix/ntdll.so",
+        "x86_64-windows/ntdll.dll",
+        "x86_64-unix/win32u.so",
+        "x86_64-windows/dwrite.dll",
+        "x86_64-windows/directmanipulation.dll"
+      ]
+    }
+  ],
+  "excerpts": {
+    "container": {
+      "file": "engine/patches/wine-11.17/0001-winebus.patch",
+      "symbol": "get_usb_container_id",
+      "language": "c",
+      "startLine": 9,
+      "endLine": 21,
+      "commit": "9ec59e2d6a58cd0f24483a0299b7e29993056644",
+      "url": "https://github.com/MathiasKowoll/MacGameFix/blob/9ec59e2d6a58cd0f24483a0299b7e29993056644/engine/patches/wine-11.17/0001-winebus.patch#L9-L21",
+      "code": "/* On macOS a USB device's uid is its location ID, which names the port it is plugged\n * into and is shared by all of its functions. winecoreaudio derives the same container\n * from it for the device's audio endpoints, so that games can pair a controller with\n * its audio output through DEVPKEY_Device_ContainerId, as they do on Windows. */\nstatic BOOL get_usb_container_id(const struct device_desc *desc, GUID *guid)\n{\n    static const GUID usb_location_base = {0, 0x27f2, 0x4948, {0x96, 0x54, 0x15, 0x28, 0x04, 0xaf, 0x63, 0x78}};\n\n    if (desc->bus_type != BUS_TYPE_USB || !desc->uid) return FALSE;\n    *guid = usb_location_base;\n    guid->Data1 = desc->uid;\n    return TRUE;\n}"
+    },
+    "bluetooth": {
+      "file": "engine/patches/wine-11.17/0004-winebus-bluetooth.patch",
+      "symbol": "bt_control",
+      "language": "c",
+      "startLine": 358,
+      "endLine": 386,
+      "commit": "c4a022ff0d81f1cdbbfca512b5058ad2bd1b4672",
+      "url": "https://github.com/MathiasKowoll/MacGameFix/blob/c4a022ff0d81f1cdbbfca512b5058ad2bd1b4672/engine/patches/wine-11.17/0004-winebus-bluetooth.patch#L358-L386",
+      "code": "/* Report 0x31. In audio mode the rumble bits are the writer's to clear, so that\n * a game's rumble or reset command cannot stop the haptics; out of it the pad\n * rumbles with the game's last motor values. */\nstatic void bt_control(struct bt_pad *pad, const BYTE *payload, BOOL audio)\n{\n    BYTE report[78] = {0x31};\n\n    report[1] = (pad->seq++ & 15) << 4;\n    report[2] = 0x10;\n    if (payload) memcpy(report + 3, payload, 47);\n    if (pad_option(\"motor_power=full\"))\n    {\n        report[4] |= 0x40;\n        report[39] = 0;\n    }\n    if (audio)\n    {\n        report[3] &= ~3;\n        report[5] = report[6] = 0;\n    }\n    else\n    {\n        report[3] |= 3;\n        report[5] = pad->motors[0];\n        report[6] = pad->motors[1];\n    }\n    report[41] &= ~4;\n    bt_write(pad, report, sizeof(report));\n}"
+    },
+    "motors": {
+      "file": "engine/patches/wine-11.17/0006-winebus-xinput-and-triggers.patch",
+      "symbol": "bt_synth",
+      "language": "c",
+      "startLine": 132,
+      "endLine": 160,
+      "commit": "da52127317df9958ff60856a06dee621cff900ba",
+      "url": "https://github.com/MathiasKowoll/MacGameFix/blob/da52127317df9958ff60856a06dee621cff900ba/engine/patches/wine-11.17/0006-winebus-xinput-and-triggers.patch#L132-L160",
+      "code": "/* rumble=haptics: the game's motor values played on the actuators instead of\n * the motors, for a game that rumbles and plays no haptics of its own (an XInput\n * title). The heavy motor becomes a 65 Hz tone on the left actuator and the\n * light one a 160 Hz tone on the right, 64 frames a block, the amplitude ramped\n * across the block from the last so a step does not click; as NotProton's\n * controller bridge did (fork/controllers, PCM.h DSBRumbleSynthBlock). A motor\n * value under 4 of 255 renders nothing. Real haptics from the game win. */\nstatic void bt_synth(struct bt_pad *pad, BYTE heavy, BYTE light, signed char out[128])\n{\n    static const double hz[2] = {65.0, 160.0};\n    /* The haptics' strength over Bluetooth applies to the tone as to the game's own haptics, up to full scale. */\n    const float target[2] = {heavy < 4 ? 0 : fminf(1, heavy / 255.f * pad->synth_gain),\n                             light < 4 ? 0 : fminf(1, light / 255.f * pad->synth_gain)};\n    unsigned int i, ch;\n    float amplitude;\n    double v;\n\n    for (i = 0; i < 64; i++)\n        for (ch = 0; ch < 2; ch++)\n        {\n            amplitude = pad->synth_level[ch] + (target[ch] - pad->synth_level[ch]) * (i + 1) / 64.f;\n            v = sin(pad->synth_phase[ch]) * amplitude * 127;\n            out[2 * i + ch] = (signed char)lrint(fmax(-127, fmin(127, v)));\n            pad->synth_phase[ch] += 2 * M_PI * hz[ch] / 3000;\n            if (pad->synth_phase[ch] >= 2 * M_PI) pad->synth_phase[ch] -= 2 * M_PI;\n        }\n    pad->synth_level[0] = target[0];\n    pad->synth_level[1] = target[1];\n}"
+    },
+    "dualshock4": {
+      "file": "engine/patches/wine-11.17/0013-winebus-dualshock4.patch",
+      "symbol": "ds4_input_from_dualsense",
+      "language": "c",
+      "startLine": 729,
+      "endLine": 811,
+      "commit": "2453f0ab264153df3d4ef9e20da23dd77d67346a",
+      "url": "https://github.com/MathiasKowoll/MacGameFix/blob/2453f0ab264153df3d4ef9e20da23dd77d67346a/engine/patches/wine-11.17/0013-winebus-dualshock4.patch#L729-L811",
+      "code": "/* The pad's input report 0x01 (64 bytes: on a cable as it comes, over\n * Bluetooth as patch 0004 makes it of 0x31) as a DualShock 4's 0x01 (64).\n * `counter` counts the reports; its low 6 bits are the DualShock 4's own\n * counter, under the PS and touchpad buttons.\n *\n *   DualSense                         DualShock 4\n *   1-4 LX LY RX RY                   1-4 the same\n *   5, 6 L2, R2 (analog)              8, 9\n *   8 hat and face buttons            5, the same bits\n *   9 L1 R1 L2 R2 Create Options L3 R3   6, the same bits (Create is Share)\n *   10 bit 0 PS, bit 1 touchpad       7, with the counter in bits 2-7; mute and\n *                                     the Edge's Fn and back buttons have nowhere to go\n *   16-21 gyro, 22-27 accelerometer   13-18, 19-24, the raw values unscaled\n *   28-31 timestamp, le32, 1/3 us     10-11, le16, 16/3 us: divided by 16\n *   32 (SDL: temperature)             12, sensor temperature\n *   33-36, 37-40 two touch points     33 one touch report, 34 its stamp, 35-42 the\n *                                     points, Y scaled from 1080 to 942\n *   53 battery level, charge state    30 level, bit 4 the cable\n *\n * The gyro and accelerometer values are copied as the sensors give them, not\n * rescaled. A reader turns them into degrees a second and g with the pad's\n * calibration, and the DualShock 4's feature report 0x02 carries the\n * DualSense's own 0x05 (see ds4_feature_reply), which Linux parses at the same\n * offsets for both pads (dualshock4_get_calibration_data,\n * dualsense_get_calibration_data). When that read failed, ViGEmBus's\n * DualShock 4 calibration stands in, and the raw DualSense values are read\n * with it.\n */\nstatic inline void ds4_input_from_dualsense(const uint8_t ds[64], uint8_t ds4[64], uint8_t counter)\n{\n    uint8_t level = ds[53] & 0x0f, charge = ds[53] >> 4;\n    uint32_t stamp;\n    unsigned int i, y;\n\n    memset(ds4, 0, DS4_INPUT_SIZE);\n    ds4[0] = DS4_INPUT_ID;\n    memcpy(ds4 + 1, ds + 1, 4);\n    ds4[5] = ds[8];\n    ds4[6] = ds[9];\n    ds4[7] = (ds[10] & 0x03) | (uint8_t)((counter & 0x3f) << 2);\n    ds4[8] = ds[5];\n    ds4[9] = ds[6];\n    stamp = (ds[28] | (ds[29] << 8) | (ds[30] << 16) | ((uint32_t)ds[31] << 24)) / 16;\n    ds4[10] = stamp & 0xff;\n    ds4[11] = (stamp >> 8) & 0xff;\n    ds4[12] = ds[32];\n    memcpy(ds4 + 13, ds + 16, 12);\n\n    /* The DualSense's charge state (hid-playstation.c, dualsense_parse_report):\n     * 0 on battery, 1 charging, 2 full, 0xa and 0xb a voltage or temperature\n     * error, 0xf a charge error. The DualShock 4's (dualshock4_parse_report):\n     * the level 0-10 alone on battery; with the cable bit, 0-10 charging, 11\n     * full, 14 not charging for voltage or temperature, 15 a charge error. */\n    if (level > 10) level = 10;\n    switch (charge)\n    {\n    case 0x0: ds4[30] = level; break;\n    case 0x1: ds4[30] = 0x10 | level; break;\n    case 0x2: ds4[30] = 0x10 | 11; break;\n    case 0xa:\n    case 0xb: ds4[30] = 0x10 | 14; break;\n    default:  ds4[30] = 0x10 | 15; break;\n    }\n    /* Byte 31 stays 0: its bit 2 says a wireless adapter lost its pad, and SDL\n     * drops a report that has it. */\n\n    ds4[33] = 1;\n    ds4[34] = counter;\n    for (i = 0; i < 2; i++)\n    {\n        const uint8_t *from = ds + 33 + 4 * i;\n        uint8_t *to = ds4 + 35 + 4 * i;\n\n        y = ((from[2] >> 4) | (from[3] << 4)) * DS4_TOUCHPAD_HEIGHT / DS_TOUCHPAD_HEIGHT;\n        to[0] = from[0];  /* the contact: bit 7 set when the finger is up, on both pads */\n        to[1] = from[1];\n        to[2] = (from[2] & 0x0f) | (uint8_t)((y & 0x0f) << 4);\n        to[3] = (uint8_t)(y >> 4);\n    }\n    /* The two touch reports not sent, their contacts up, as ViGEmBus's own\n     * empty report has them. */\n    ds4[44] = ds4[48] = ds4[53] = ds4[57] = 0x80;\n}"
+    },
+    "cap-haptics": {
+      "file": "engine/patches/wine-11.17/0002-winecoreaudio.patch",
+      "symbol": "get_usb_container_id",
+      "language": "c",
+      "startLine": 9,
+      "endLine": 32,
+      "commit": "9ec59e2d6a58cd0f24483a0299b7e29993056644",
+      "url": "https://github.com/MathiasKowoll/MacGameFix/blob/9ec59e2d6a58cd0f24483a0299b7e29993056644/engine/patches/wine-11.17/0002-winecoreaudio.patch#L9-L32",
+      "code": "/* Apple's USB audio driver puts the device's location ID in the endpoint's UID:\n * \"AppleUSBAudioEngine:<manufacturer>:<product>:<location ID in hex>:<interface>\".\n * winebus.sys builds the same container from that location ID for the device's HID\n * functions, so that games can pair a controller with its audio output; keep the\n * two in sync. */\nstatic BOOL get_usb_container_id(const char *device, GUID *guid)\n{\n    static const GUID usb_location_base = {0, 0x27f2, 0x4948, {0x96, 0x54, 0x15, 0x28, 0x04, 0xaf, 0x63, 0x78}};\n    static const char prefix[] = \"AppleUSBAudioEngine:\";\n    const char *start, *end;\n    unsigned long location;\n    char *parsed;\n\n    if(strncmp(device, prefix, strlen(prefix)) || !(end = strrchr(device, ':')))\n        return FALSE;\n    for(start = end; start > device && start[-1] != ':'; start--);\n    location = strtoul(start, &parsed, 16);\n    if(parsed != end || !location || location > 0xffffffff)\n        return FALSE;\n\n    *guid = usb_location_base;\n    guid->Data1 = location;\n    return TRUE;\n}"
+    },
+    "cap-bluetooth": {
+      "file": "engine/patches/wine-11.17/0004-winebus-bluetooth.patch",
+      "symbol": "bt_receiver",
+      "language": "c",
+      "startLine": 424,
+      "endLine": 454,
+      "commit": "c4a022ff0d81f1cdbbfca512b5058ad2bd1b4672",
+      "url": "https://github.com/MathiasKowoll/MacGameFix/blob/c4a022ff0d81f1cdbbfca512b5058ad2bd1b4672/engine/patches/wine-11.17/0004-winebus-bluetooth.patch#L424-L454",
+      "code": "static void *bt_receiver(void *arg)\n{\n    struct bt_pad *pad = arg;\n    struct { char magic[4]; signed char samples[2 * 256]; } packet;\n    ssize_t got;\n    unsigned int i, n;\n    BOOL nonzero;\n\n    while (!pad->quit)\n    {\n        if ((got = recv(pad->sock, &packet, sizeof(packet), 0)) < 6 || memcmp(packet.magic, \"MGFH\", 4)) continue;\n        n = (got - 4) / 2;\n        nonzero = FALSE;\n        pthread_mutex_lock(&pad->lock);\n        for (i = 0; i < n; i++)\n        {\n            if (pad->fifo_count == ARRAY_SIZE(pad->fifo))\n            {\n                pad->fifo_head = (pad->fifo_head + 1) % ARRAY_SIZE(pad->fifo);\n                pad->fifo_count--;\n            }\n            memcpy(pad->fifo[(pad->fifo_head + pad->fifo_count++) % ARRAY_SIZE(pad->fifo)], packet.samples + 2 * i, 2);\n            nonzero |= packet.samples[2 * i] || packet.samples[2 * i + 1];\n        }\n        pad->audio_at = mach_absolute_time();\n        if (nonzero) pad->nonzero_at = pad->audio_at;\n        pthread_mutex_unlock(&pad->lock);\n        semaphore_signal(pad->wake);\n    }\n    return NULL;\n}"
+    },
+    "cap-xinput": {
+      "file": "engine/patches/wine-11.17/0008-xinput-sony-order.patch",
+      "symbol": null,
+      "language": "diff",
+      "startLine": 14,
+      "endLine": 38,
+      "commit": "c2e5c0d2b1018a24447aa183846aa68e4a539dd8",
+      "url": "https://github.com/MathiasKowoll/MacGameFix/blob/c2e5c0d2b1018a24447aa183846aa68e4a539dd8/engine/patches/wine-11.17/0008-xinput-sony-order.patch#L14-L38",
+      "code": "@@ -123,10 +127,23 @@\n \n static void check_value_caps(struct xinput_controller *controller, USHORT usage, HIDP_VALUE_CAPS *caps)\n {\n-    switch (usage)\n+    if (usage == HID_USAGE_GENERIC_HATSWITCH) controller->hid.hat_caps = *caps;\n+    /* A Sony pad's own descriptor puts the right stick on Z and Rz and the\n+     * triggers on Rx and Ry, where this file's order, winexinput's, has the\n+     * triggers on Z and Rz. */\n+    if (controller->hid.sony_layout) switch (usage)\n     {\n     case HID_USAGE_GENERIC_X: controller->hid.lx_caps = *caps; break;\n     case HID_USAGE_GENERIC_Y: controller->hid.ly_caps = *caps; break;\n+    case HID_USAGE_GENERIC_Z: controller->hid.rx_caps = *caps; break;\n+    case HID_USAGE_GENERIC_RZ: controller->hid.ry_caps = *caps; break;\n+    case HID_USAGE_GENERIC_RX: controller->hid.lt_caps = *caps; break;\n+    case HID_USAGE_GENERIC_RY: controller->hid.rt_caps = *caps; break;\n+    }\n+    else switch (usage)\n+    {\n+    case HID_USAGE_GENERIC_X: controller->hid.lx_caps = *caps; break;\n+    case HID_USAGE_GENERIC_Y: controller->hid.ly_caps = *caps; break;\n     case HID_USAGE_GENERIC_Z: controller->hid.lt_caps = *caps; break;\n     case HID_USAGE_GENERIC_RX: controller->hid.rx_caps = *caps; break;\n     case HID_USAGE_GENERIC_RY: controller->hid.ry_caps = *caps; break;"
+    },
+    "cap-triggers": {
+      "file": "engine/patches/wine-11.17/0006-winebus-xinput-and-triggers.patch",
+      "symbol": "trigger_effect",
+      "language": "c",
+      "startLine": 549,
+      "endLine": 593,
+      "commit": "da52127317df9958ff60856a06dee621cff900ba",
+      "url": "https://github.com/MathiasKowoll/MacGameFix/blob/da52127317df9958ff60856a06dee621cff900ba/engine/patches/wine-11.17/0006-winebus-xinput-and-triggers.patch#L549-L593",
+      "code": "/* The 11 bytes of a trigger's effect; for rumble, at a step of 0 to 8. */\nstatic void trigger_effect(BYTE kind, BYTE strength, BYTE step, BYTE out[11])\n{\n    BYTE strengths[10] = {0};\n    unsigned int zone, top;\n\n    switch (kind)\n    {\n    case TRIGGER_RESIST:\n        for (zone = 3; zone < 10; zone++) strengths[zone] = strength ? strength : 4;\n        trigger_zones(strengths, out);\n        return;\n    case TRIGGER_WEAPON:\n        memset(out, 0, 11);\n        out[0] = 0x25;\n        out[1] = ((1u << 3) | (1u << 6)) & 0xff;\n        out[2] = ((1u << 3) | (1u << 6)) >> 8;\n        out[3] = (strength ? strength : 7) - 1;\n        return;\n    case TRIGGER_SLOPE:\n        top = strength ? strength : 8;\n        for (zone = 2; zone < 10; zone++) strengths[zone] = 1 + (top - 1) * (zone - 2) / 7;\n        trigger_zones(strengths, out);\n        return;\n    case TRIGGER_RECOIL:\n        top = (step * (strength ? strength : 8) + 7) / 8;\n        for (zone = 2; zone < 10 && top; zone++) strengths[zone] = top;\n        trigger_zones(strengths, out);\n        return;\n    case TRIGGER_VIBRATE:\n    case TRIGGER_RUMBLE:\n        top = kind == TRIGGER_VIBRATE ? (strength ? strength : 3) : (step * (strength ? strength : 8) + 7) / 8;\n        for (zone = 2; zone < 10 && top; zone++) strengths[zone] = top;\n        trigger_zones(strengths, out);\n        if (out[0] == 0x21)\n        {\n            out[0] = 0x26;\n            out[9] = kind == TRIGGER_VIBRATE ? 25 : 40;\n        }\n        return;\n    default:\n        memset(out, 0, 11);\n        out[0] = 0x05;\n    }\n}"
+    }
+  }
+}

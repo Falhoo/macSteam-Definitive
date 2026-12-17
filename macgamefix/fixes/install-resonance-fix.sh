@@ -148,6 +148,9 @@ status() {
 GFR_PARTS=("$HERE/notproton-plugins.sh" "$HERE/np-plugin-shared.conf" "$HERE/np-plugin-game-fix.conf"
            "$HERE/mgf-game-fixes.dll" "$HERE/steam-launch-options.pl")
 . "$HERE/game-fix-row.sh"
+# Its install by the row lays down files alone once the switches are in the launch options, so
+# the agent may run it with Steam open (np_files_only_gate; opted in, 2026-12-14).
+NP_FILES_WITH_STEAM_OPEN=1
 gfr_setup "$GAME" "Resonance.exe" "$PROXY"
 gfr_main "$0" "$ACTION" "${3:-}" "$GAME"
 if [ "$ACTION" = --install ]; then ACTION=install; fi
@@ -157,10 +160,9 @@ case "$ACTION" in
   --restore)
       [ -f "$REAL" ] || { echo "nothing to restore"; exit 0; }
       if [ -f "$CARRIER" ] && ! is_ours "$CARRIER"; then
-        # The game's own file is back in place, so the copy kept beside it is
-        # only a leftover: clearing it lets the fix go in again.
-        rm -f "$REAL"
-        echo "  cleared a leftover copy of the game's own file"
+        echo "error: $CARRIER is the game's own, not ours -- nothing was changed." >&2
+        echo "       $REAL is a leftover copy; remove it by hand if you want it gone." >&2
+        exit 1
       fi
       rm -f "$CARRIER"
       mv "$REAL" "$CARRIER"

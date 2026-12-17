@@ -5,25 +5,9 @@ enum MacCrab {
 
     static let supportedVersion = PinnedManifest.version
 
-    /// Builds macSteam can install on: the build the downgrade pins to, the build it shipped
-    /// with, and every build it has a signature profile for. `supportedVersion` stays the one
-    /// a repair or downgrade pins to; the rest are accepted where Steam already is.
-    static var compatibleVersions: Set<String> {
-        var set: Set<String> = [supportedVersion, "1794424036"]
-        let dirs = [
-            Bundle.main.resourceURL?.appendingPathComponent("signatures/macos.arm64"),
-            Paths.signaturesDir.appendingPathComponent("macos.arm64"),
-        ]
-        for dir in dirs {
-            guard let dir,
-                  let names = try? FileManager.default.contentsOfDirectory(atPath: dir.path)
-            else { continue }
-            for name in names where name.hasSuffix(".json") {
-                set.insert((name as NSString).deletingPathExtension)
-            }
-        }
-        return set
-    }
+    /// The only build macSteam installs on. macSteam owns the Steam build: a newer
+    /// client can break the hooks, and Steam's own updater is blocked so it stays put.
+    static let compatibleVersions: Set<String> = [supportedVersion]
 
     static let localServerURL = "http://localhost:1666"
 
@@ -98,8 +82,10 @@ enum MacCrab {
         progress?("Stopping Steam")
         killSteam()
 
+        // Only the launch-time check: BootStrapperInhibitAll would stop the forced
+        // update below from running. The full block goes back in once the build is right.
         progress?("Blocking update on launch")
-        try SteamInstaller.writeUpdateBlock()
+        try SteamInstaller.writeLaunchInhibitOnly()
 
         try PackageFetcher.stageFromValve(progress: progress)
 
@@ -134,6 +120,7 @@ enum MacCrab {
         }
 
         killSteam()
+        try SteamInstaller.writeUpdateBlock()
         progress?("Done")
     }
 
@@ -167,6 +154,11 @@ enum MacCrab {
 
         progress?("Clearing macSteam settings")
         try? SteamInstaller.disableUpdateBlock()
+        // The version markers are what tell the next launch macSteam used to be
+        // installed; without removing them the launch coordinator would put it back.
+        for name in ["dylib.version", "steam-release.version"] {
+            try? FileManager.default.removeItem(at: Paths.configDir.appendingPathComponent(name))
+        }
 
         progress?("macSteam has been removed")
     }

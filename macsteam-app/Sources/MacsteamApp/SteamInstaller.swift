@@ -245,6 +245,14 @@ enum SteamInstaller {
         guard fm.fileExists(atPath: sourceDylib.path) else {
             throw StepFailure(step: "Locate payload", detail: "Bundled macsteam.dylib is missing.")
         }
+        // macSteam is built against one client build. Installing on another one
+        // leaves Steam crashing on mismatched signatures, so refuse and say which.
+        if let version = MacCrab.detectedVersion(), version != MacCrab.supportedVersion {
+            throw StepFailure(step: "Check Steam version",
+                              detail: "Steam is on build \(version), but macSteam supports "
+                                  + "\(MacCrab.supportedVersion). Repair Steam to pin it to the "
+                                  + "supported build first.")
+        }
         ensureClientBridge()
         // App Management permission follows the app's signature, so a freshly built
         // macSteam loses it and cannot write the bundle at all. Root is not subject to
@@ -299,7 +307,20 @@ enum SteamInstaller {
     // MARK: - Update block (steam.cfg)
 
     static func writeUpdateBlock() throws {
-        let body = "BootStrapperInhibitUpdateOnLaunch=enable\n"
+        // InhibitAll stops the client updating itself from its own UI; the other two
+        // stop the bootstrapper's launch-time check and self-update.
+        try writeSteamCfg("BootStrapperInhibitAll=enable\n"
+            + "BootStrapperInhibitUpdateOnLaunch=enable\n"
+            + "BootStrapperForceSelfUpdate=disable\n")
+    }
+
+    /// Just the launch-time check, for a forced update (`-forcesteamupdate`) that
+    /// BootStrapperInhibitAll would otherwise stop.
+    static func writeLaunchInhibitOnly() throws {
+        try writeSteamCfg("BootStrapperInhibitUpdateOnLaunch=enable\n")
+    }
+
+    private static func writeSteamCfg(_ body: String) throws {
         for url in [Paths.steamCfgRoot, Paths.steamCfgInner] {
             do {
                 try Paths.ensureDir(url.deletingLastPathComponent())

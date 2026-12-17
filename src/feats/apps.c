@@ -1,6 +1,5 @@
 // Ownership spoofing
 #include "apps.h"
-#include "family.h"
 #include "../config/config.h"
 #include "../constants.h"
 #include "../util/log.h"
@@ -15,6 +14,42 @@ void sx_apps_force_ready(void) {
     }
 }
 
+// SLSsteam's Apps::unlockApp: an ownership answer that says this account holds
+// the licence outright. A title Steam already knows is family-shared keeps its
+// owner fields (the borrowed copy stays visibly borrowed in the Steam client),
+// but the licence itself is permanent, unlocked and owned — so the client does
+// not run the shared-copy path or the two-minute borrowed-licence timer.
+static void app_ownership_unlock(const sx_config_t *cfg, AppOwnershipInfo_t *info,
+                                 uint32_t ownerAccountId) {
+    if (!info) return;
+
+    if (!info->familyShared) {
+        info->owner = ownerAccountId ? ownerAccountId : 1;
+        info->realOwner = 0;
+        info->familyShared = 0;
+    }
+
+    info->subId = cfg->pkg_count > 0 ? cfg->package_ids[0] : 0;
+    info->releaseState = RELEASE_STATE_RELEASED;
+    info->purchaseTime = FAKE_PURCHASE_TIME;
+
+    info->licensePermanent = info->familyShared ? 0 : 1;
+    info->retailLicense = 0;
+    info->licenseExpired = 0;
+    info->licensePending = 0;
+    info->licenseLocked = 0;
+
+    info->ownsLicense = 1;
+    info->lowViolence = 0;
+    info->regionRestricted = 0;
+
+    info->autoGrant = 0;
+    info->trialTime = 0;
+    info->fromFreeWeekend = 0;
+    info->freeLicense = info->familyShared ? 1 : 0;
+    info->siteLicense = 0;
+}
+
 int sx_apps_spoof_ownership(uint32_t appId, int origResult,
                             AppOwnershipInfo_t *info, uint32_t ownerAccountId) {
     sx_config_t *g_cfg = sx_config_current;
@@ -25,41 +60,13 @@ int sx_apps_spoof_ownership(uint32_t appId, int origResult,
     if (!g_applist_requested)
         return origResult;
 
-    // An app the account has through Steam Families is already playable, so it is
-    // not added: a fake licence would make Steam treat the borrowed copy as one
-    // the account owns, and the family member who owns it loses the badge.
-    sx_family_observe(appId, info, origResult, ownerAccountId);
-    if (!sx_family_bypass_app(appId) && sx_family_skip_app(appId))
-        return origResult;
+    // SLSsteam unlocks every added app, whether or not Steam already answered
+    // yes: an owned family copy must not have its borrowed flag cleared, and a
+    // borrowed copy must not be timed out.
+    SX_LOG_ONCE_KEY(appId, "CheckAppOwnership: UNLOCKING appid %u (orig=%d, acctId=%u)",
+                    appId, origResult, ownerAccountId);
 
-    // Steam already answers for this app: it is a licence the account holds,
-    // whether its own or one it is borrowing. Replacing that answer with a fake
-    // licence that belongs to nobody makes Steam treat the user's own copy as
-    // somebody else's share, and it closes with "this game will close in 2
-    // minutes because of Family Sharing".
-    if (origResult)
-        return origResult;
-
-    if (sx_family_bypass_app(appId))
-        SX_LOG_ONCE_KEY(appId, "CheckAppOwnership: BYPASSING the family share for appid %u (orig=%d)",
-                        appId, origResult);
-    else
-        SX_LOG_ONCE_KEY(appId, "CheckAppOwnership: SPOOFING appid %u (orig=%d, acctId=%u)",
-                        appId, origResult, ownerAccountId);
-
-    if (info) {
-        info->subId = g_cfg->pkg_count > 0 ? g_cfg->package_ids[0] : 0;
-        info->releaseState = RELEASE_STATE_RELEASED;
-        info->owner = ownerAccountId ? ownerAccountId : 1;
-        info->purchaseTime = FAKE_PURCHASE_TIME;
-        info->ownsLicense = 1;
-        // The licence this replaces is a borrowed one. Leaving the borrowed flags
-        // on it makes Steam treat the session as a shared copy and time it out
-        // ("this game will close in 2 minutes because of family sharing").
-        info->licenseExpired = 0;
-        info->familyShared = 0;
-    }
-
+    app_ownership_unlock(g_cfg, info, ownerAccountId);
     return 1;
 }
 
@@ -70,9 +77,6 @@ int sx_apps_is_owned_for_depot(uint32_t appId, uint32_t depotCtxAppId, int origR
         return origResult;
 
     if (!g_applist_requested)
-        return origResult;
-
-    if (!sx_family_bypass_app(appId) && sx_family_skip_app(appId))
         return origResult;
 
     SX_LOG_ONCE_KEY(appId, "BIsAppOwnedForDepot: SPOOFING owned for appid %u (depotCtx=%u, orig=%d)",
@@ -87,7 +91,6 @@ uint32_t sx_apps_inject_subscribed(uint32_t *appids, uint32_t max_apps, uint32_t
     int to_inject = 0;
     for (int i = 0; i < g_cfg->app_count; i++) {
         uint32_t app = (uint32_t)g_cfg->app_ids[i];
-        if (!sx_family_bypass_app(app) && sx_family_skip_app(app)) continue;
         int found = 0;
         if (appids) {
             for (uint32_t j = 0; j < count && j < max_apps; j++) {
@@ -108,7 +111,6 @@ uint32_t sx_apps_inject_subscribed(uint32_t *appids, uint32_t max_apps, uint32_t
 
     for (int i = 0; i < g_cfg->app_count; i++) {
         uint32_t app = (uint32_t)g_cfg->app_ids[i];
-        if (!sx_family_bypass_app(app) && sx_family_skip_app(app)) continue;
         int found = 0;
         for (uint32_t j = 0; j < count; j++) {
             if (appids[j] == app) { found = 1; break; }
@@ -132,9 +134,6 @@ int sx_apps_is_subscribed(uint32_t appId, int origResult) {
     sx_config_t *g_cfg = sx_config_current;
 
     if (origResult || !g_cfg || !sx_config_has_app(g_cfg, (int)appId))
-        return origResult;
-
-    if (!sx_family_bypass_app(appId) && sx_family_skip_app(appId))
         return origResult;
 
     SX_LOG_ONCE_KEY(appId, "BIsSubscribedApp: SPOOFING subscribed for appid %u (orig=%d)",

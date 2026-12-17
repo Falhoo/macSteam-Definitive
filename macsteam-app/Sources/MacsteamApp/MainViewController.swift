@@ -125,6 +125,7 @@ final class PageControllers {
         case .status: .native(NotProtonEmbed.view(for: .status))
         case .prefixes: .native(NotProtonEmbed.view(for: .prefixes))
         case .prefixBackups: .native(NotProtonEmbed.view(for: .backups))
+        case .bridgeplay: .native(AnyView(BridgeplayView()))
         case .gameFixes: .native(Self.macGameFix(.games))
         case .improvements: .native(Self.macGameFix(.improvements))
         case .recomp: .native(Self.macGameFix(.recomp))

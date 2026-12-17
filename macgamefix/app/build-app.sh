@@ -52,19 +52,41 @@ APP="$HERE/MacGameFix.app"
 MACOS="$APP/Contents/MacOS"
 RES="$APP/Contents/Resources"
 CACHE="${TMPDIR:-/tmp}/mgf-swift-cache"
-VERSION="2.1.0"
+VERSION="2.1.1"
 PRERELEASE_TAG=""
-# The oldest app that can use the catalogs this build writes. 2.0.0 for both: from it on a
+# The oldest app that can use the catalogs this build writes. 2.0.0 for the fixes: from it on a
 # NotProton runner of 41303 keeps its own Wine files, and what the modules and the fixes put
 # there before comes from NotProton's plugins, which an older app cannot install. An older
 # app that took these catalogs would take MacGameFix's files out of that runner and have
 # nothing to give in their place; refused, it keeps the catalogs it has and says the new
 # ones need 2.0.0, and 1.6.4 and later bring themselves to it.
-CATALOG_MIN_APP="2.0.0"
-MODULES_MIN_APP="2.0.0"
+# From 2.1.0 the catalogs ask for 2.1.0 (the user, 2026-12-12): their installers are made for its
+# app (the Game fix row's way, the agent that adopts and waits for Steam), and their table asks for
+# NotProton 1.3.1 (notproton-versions.json). A 2.0.x app keeps the catalogs it has, for NotProton
+# 1.3.0, until it updates to 2.1.0, which it offers by itself; nothing it has is taken away.
+CATALOG_MIN_APP="2.1.0"
+# The modules' catalog asks for the app that knows a CrossOver MacGameFix no longer keeps up
+# (Engine.notKeptUp, "left" and Take Out): from 2026-12-08 the catalog has no modules for the stable
+# CrossOver 26.3 or the older Previews' apps (the user: CrossOver Preview alone), and a 2.0.2 app
+# would show such an app as "not available yet", say nothing and offer no Take Out. Refused, a 2.0.x
+# app keeps the modules' catalog it has, which still keeps 26.3 up, until it updates. 2.1.0, the
+# release that carries this code and the modules for CrossOver Preview 41428 (the user, 2026-12-12:
+# they come with 2.1.0).
+MODULES_MIN_APP="2.1.0"
 # The NotProton plugins' catalog (plugins.json): no app before the one that first reads it looks
 # for it, so this only has to rise when the definitions ask more of the app than their "schema" says.
-PLUGINS_MIN_APP="2.0.1"
+# 2.1.0 with the other two (the user, 2026-12-12): its plugins are for NotProton 1.3.1 and its app.
+# 2.1.1 from Audio at any output rate (2026-12-15): its variant lays a second file ("also"), which
+# 2.1.0 does not read, and its row goes on for every game only where RowsByGame.everyGame names it.
+# A 2.1.0 app that took these definitions would put the Rosetta side's file alone, show the plugin
+# in place, and leave the row off with notes that say it goes on by itself. Refused, it keeps the
+# plugins' catalog it has until it updates to 2.1.1, which carries this code. So this catalog goes
+# out with that app, not before: until VERSION is 2.1.1 no released app takes it.
+# The Pipeline cache plugin (2026-12-15) needs 2.1.1 too: an app before it asks only whether another
+# file has the plugin's id, so 2.1.0 would write the plugin's row beside Phantom Blade Zero's own
+# row for the same library from an earlier install, two switches for one cache on the game's page;
+# nor does it take up the plugins a game's fix asks for (notproton-plugins.wanted).
+PLUGINS_MIN_APP="2.1.1"
 # The private half of the key whose public half Automation.swift carries. It
 # never enters the repository; without it the build writes no release catalog.
 SIGNING_KEY="${MACGAMEFIX_SIGNING_KEY:-$HOME/.config/macgamefix/catalog-signing.key}"
@@ -147,6 +169,44 @@ for script in sorted((root / "fixes").glob("install-*.sh")):
     # the agent: one that works for minutes. It goes into games.json's "byHand" table,
     # which an app that would let it be kept never reads.
     by_hand = re.search(r"^# MGVF-BY-HAND: (.*)$", text, re.M)
+    # What taking such a fix out leaves behind (MGVF-BY-HAND-REMOVE: <sentence>): Games says it
+    # before Remove Fix… runs the installer with --restore.
+    by_hand_remove = re.search(r"^# MGVF-BY-HAND-REMOVE: (.*)$", text, re.M)
+    # The word its row shows when it must be done again by hand (MGVF-BY-HAND-BROKEN: <words>),
+    # where --status answers "broken": "Compile again", not the global "Needs repair".
+    by_hand_broken = re.search(r"^# MGVF-BY-HAND-BROKEN: (.*)$", text, re.M)
+    # What the row says under that word, in place of the installer's reason (MGVF-BY-HAND-BROKEN-LINE:
+    # <sentences>), and a page the person needs for it (MGVF-BY-HAND-PAGE: <button> | <url>): FC 27's
+    # "The game updated. Live Editor works only with…" and Live Editor's Page.
+    by_hand_broken_line = re.search(r"^# MGVF-BY-HAND-BROKEN-LINE: (.*)$", text, re.M)
+    by_hand_page = re.search(r"^# MGVF-BY-HAND-PAGE: (.*)$", text, re.M)
+    # What the window asks before such a fix is installed (MGVF-BY-HAND-ASK: <title> | <text> |
+    # <button>): how long it takes, what it will ask for. Its row's button verbs (MGVF-BY-HAND-BUTTONS:
+    # <not installed> | <installed> [| <to do again>]), and the grey line under a fix not installed
+    # yet (MGVF-BY-HAND-LINE: <sentence>).
+    by_hand_ask = re.search(r"^# MGVF-BY-HAND-ASK: (.*)$", text, re.M)
+    by_hand_buttons = re.search(r"^# MGVF-BY-HAND-BUTTONS: (.*)$", text, re.M)
+    by_hand_line = re.search(r"^# MGVF-BY-HAND-LINE: (.*)$", text, re.M)
+    # A folder of the person's that the window asks for with its own panel and checks before the
+    # installer runs (MGVF-BY-HAND-FOLDER: <variable> | <prompt> | <file>, <file>… [| <what the
+    # alert says of a wrong folder>]): each file non-empty, in the folder or in exactly one folder
+    # inside it. The variable gets the folder.
+    by_hand_folder = re.search(r"^# MGVF-BY-HAND-FOLDER: (.*)$", text, re.M)
+    # The last step a Stop ends cleanly (MGVF-BY-HAND-STOP: <n>): the window offers Stop until a
+    # "[n+1/m]" line. Without it there is no Stop.
+    by_hand_stop = re.search(r"^# MGVF-BY-HAND-STOP: (\d+)$", text, re.M)
+    # The free space the install needs, looked at before the window asks (MGVF-BY-HAND-SPACE:
+    # <GB> | <folder under the home>).
+    by_hand_space = re.search(r"^# MGVF-BY-HAND-SPACE: (.*)$", text, re.M)
+    # The title of the sheet that shows, after an install from the window that worked, the lines the
+    # installer wrote after "installed" (MGVF-BY-HAND-AFTER: Before you play). Read for any fix, not
+    # only one installed from the window alone: F1 25's warning too (the user, 2026-12-12).
+    by_hand_after = re.search(r"^# MGVF-BY-HAND-AFTER: (.*)$", text, re.M)
+    def fields(m, n):
+        parts = [x.strip() for x in m.group(1).split("|")]
+        if len(parts) not in n or not all(parts):
+            sys.exit(f"error: {script.name}: {m.group(0)!r} needs {' or '.join(map(str, n))} fields separated by |")
+        return parts
     for m in re.finditer(r"^# MGVF-GAME: (.*?) \| (.*?) \|(.*)$", text, re.M):
         # An optional fourth field names the other executables the title runs as
         # (MK11.exe beside MK11_DX12.exe), so the app knows it is running either way.
@@ -204,6 +264,21 @@ for script in sorted((root / "fixes").glob("install-*.sh")):
             **({"instructions": instructions_text} if instructions_text else {}),
             **({"testing": in_testing.group(1).strip()} if in_testing else {}),
             **({"byHand": by_hand.group(1).strip()} if by_hand else {}),
+            **({"byHandRemove": by_hand_remove.group(1).strip()} if by_hand and by_hand_remove else {}),
+            **({"byHandBroken": by_hand_broken.group(1).strip()} if by_hand and by_hand_broken else {}),
+            **({"byHandBrokenLine": by_hand_broken_line.group(1).strip()} if by_hand and by_hand_broken_line else {}),
+            **({"byHandPage": fields(by_hand_page, (2,))} if by_hand and by_hand_page else {}),
+            **({"byHandAsk": fields(by_hand_ask, (3,))} if by_hand and by_hand_ask else {}),
+            **({"byHandButtons": fields(by_hand_buttons, (2, 3))} if by_hand and by_hand_buttons else {}),
+            **({"byHandLine": by_hand_line.group(1).strip()} if by_hand and by_hand_line else {}),
+            **({"byHandFolder": (lambda f: {"variable": f[0], "prompt": f[1],
+                                            "files": [x.strip() for x in f[2].split(",") if x.strip()],
+                                            **({"wrong": f[3]} if len(f) > 3 else {})})(fields(by_hand_folder, (3, 4)))}
+               if by_hand and by_hand_folder else {}),
+            **({"byHandStop": int(by_hand_stop.group(1))} if by_hand and by_hand_stop else {}),
+            **({"byHandSpace": (lambda f: {"gb": float(f[0]), "under": f[1]})(fields(by_hand_space, (2,)))}
+               if by_hand and by_hand_space else {}),
+            **({"byHandAfter": by_hand_after.group(1).strip()} if by_hand_after else {}),
         })
 games.sort(key=lambda g: g["name"].lower())
 testing.sort(key=lambda g: g["name"].lower())
@@ -236,9 +311,19 @@ done
 # The rows kept for every game have no game's installer to name their script (NotProtonPlugins.swift
 # runs it); what it names is already what the games' installers name.
 PAYLOAD+=("notproton-every-game.sh")
+# The Pipeline cache plugin's library has kept classic pipelines only by default since 2026-12-15,
+# and nothing passes _CLASSIC_ONLY=1 for it: a build from before would run the full mode, with which
+# Phantom Blade Zero fell over twice on 41428 while compiling (2026-12-12). Neither catalog carries
+# one. The name of the variable that asks for the full mode is in every build with the new default
+# (check-builds.sh asks the same).
+if ! LC_ALL=C grep -aqF NOTPROTON_ROSETTA_PIPELINE_CACHE_FULL "$ROOT/fixes/notproton-rosetta-pipeline-cache.dylib"; then
+  echo "error: fixes/notproton-rosetta-pipeline-cache.dylib is from before classic only was its default; fixes/build-pbz-pipeline-cache.sh --sign builds it" >&2
+  exit 1
+fi
 # The game fixes laid down before their games (GameFixesAhead in NotProtonPlugins.swift): the script
-# and its table; the installers it runs are the games' own, carried above.
-PAYLOAD+=("notproton-game-fixes-ahead.sh" "game-fixes-ahead.txt")
+# and its tables (game-switches-ahead.txt: the games whose switch alone goes in ahead); the
+# installers it runs are the games' own, carried above.
+PAYLOAD+=("notproton-game-fixes-ahead.sh" "game-fixes-ahead.txt" "game-switches-ahead.txt")
 # The rows switched on per game (RowsByGame.swift): the table, and the program that writes them.
 PAYLOAD+=("notproton-rows.json" "steam-launch-options.pl")
 # The native ports that come with an installer of their own (NativeInstallers.swift): which file of each.
@@ -246,8 +331,10 @@ PAYLOAD+=("native-installers.json")
 # The NotProton versions MacGameFix was tested with (NotProtonVersion.swift).
 PAYLOAD+=("notproton-versions.json")
 # The NotProton plugins' libraries (NotProtonPlugins.swift), built and signed in fixes/ by
-# build-plugins.sh and tools/sign-payload.sh: part of the catalog, so a change to one needs no new app.
-PAYLOAD+=("d3dmetal-freeze.dylib" "d3dmetal-notifier.dylib" "tcp-noopt.dylib" "mgf-shaders.dylib" "mgf-controls.dylib")
+# build-plugins.sh (the pipeline cache's by build-pbz-pipeline-cache.sh) and tools/sign-payload.sh:
+# part of the catalog, so a change to one needs no new app.
+PAYLOAD+=("d3dmetal-freeze.dylib" "d3dmetal-notifier.dylib" "tcp-noopt.dylib" "mgf-shaders.dylib" "mgf-controls.dylib"
+  "notproton-rosetta-pipeline-cache.dylib")
 # The winedevice.exe the DualSense controllers plugin brings to a game on the FEX tool, as a runner
 # variant (fixes/controls/fex, build-controls.sh): a Windows program, so nothing signs it.
 PAYLOAD+=("mgf-winedevice-fex.exe")
@@ -272,7 +359,8 @@ while IFS= read -r n; do PLUGINS+=("$n"); done < <(/usr/bin/python3 -I - "$ROOT/
 import json, sys
 names = set()
 for p in json.load(open(sys.argv[1]))["plugins"]:
-    names.update(n for n in [p.get("library"), (p.get("companion") or {}).get("program")] if n)
+    c = p.get("companion") or {}
+    names.update(n for n in [p.get("library"), c.get("program")] + [f["program"] for f in c.get("also", [])] if n)
     names.update((p.get("codecs") or {}).get("files", []))
 print("\n".join(sorted(names)))
 PY
@@ -293,12 +381,14 @@ rm -rf "$APP"
 mkdir -p "$MACOS" "$RES" "$CACHE"
 
 echo "==> compiling"
-swiftc "$HERE/GamesReport.swift" "$HERE/Core.swift" "$HERE/Engine.swift" "$HERE/GameMode.swift" "$HERE/ShaderCache.swift" "$HERE/Fans.swift" "$HERE/PrefixRunner.swift" "$HERE/ProcessorsRow.swift" "$HERE/GeneralRows.swift" "$HERE/NotProtonPlugins.swift" "$HERE/NotProtonVersion.swift" "$HERE/RowsByGame.swift" "$HERE/Pad.swift" "$HERE/PadTester.swift" "$HERE/Probe.swift" "$HERE/Automation.swift" "$HERE/AppUpdate.swift" "$HERE/MenuBar.swift" "$HERE/Instructions.swift" "$HERE/NativePort.swift" "$HERE/NativeInstallers.swift" "$HERE/MacGameFix.swift" -O -parse-as-library \
+if [ "${MGF_RESOURCES_ONLY:-0}" != 1 ]; then
+swiftc "$HERE/GamesReport.swift" "$HERE/LibraryFolders.swift" "$HERE/Core.swift" "$HERE/Engine.swift" "$HERE/GameMode.swift" "$HERE/ShaderCache.swift" "$HERE/Fans.swift" "$HERE/PrefixRunner.swift" "$HERE/ProcessorsRow.swift" "$HERE/GeneralRows.swift" "$HERE/NotProtonPlugins.swift" "$HERE/NotProtonVersion.swift" "$HERE/RowsByGame.swift" "$HERE/Pad.swift" "$HERE/PadTester.swift" "$HERE/Probe.swift" "$HERE/Automation.swift" "$HERE/AppUpdate.swift" "$HERE/MenuBar.swift" "$HERE/Instructions.swift" "$HERE/NativePort.swift" "$HERE/NativeInstallers.swift" "$HERE/MacGameFix.swift" -O -parse-as-library \
   -o "$MACOS/MacGameFix" \
   -framework SwiftUI -framework AppKit -framework IOKit -framework UserNotifications -framework GameController \
   -framework AVFoundation -framework CoreAudio -framework AudioToolbox \
   -target arm64-apple-macos14.0 \
   -module-cache-path "$CACHE"
+fi
 
 # The fan helper (Fans.swift, fans/mgf-fans.c): Apple silicon's SMC keys, so arm64 only. It is
 # signed here, before the app, like every Mach-O the app carries.

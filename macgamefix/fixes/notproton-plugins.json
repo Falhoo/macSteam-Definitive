@@ -4,11 +4,13 @@
     {
       "id": "NOTPROTON_UNREAL_VIDEO",
       "name": "Unreal video",
-      "version": "1.0.0",
+      "version": "1.0.1",
+      "changes": "Also for CrossOver Preview 41428, where each of its patterns matches once.",
       "worksWith": {
         "crossover": [
           "26.3",
-          "27.0.0.41303"
+          "27.0.0.41303",
+          "27.0.0.41428"
         ]
       },
       "file": "40-unreal-video.conf",
@@ -82,7 +84,8 @@
     {
       "id": "NOTPROTON_MGF_CONTROLS",
       "name": "DualSense controllers",
-      "version": "1.0.0",
+      "version": "1.0.2",
+      "changes": "The pad's audio outputs carry their class, AudioEndpoint, which Ghost of Tsushima looks for before it plays the haptics (issue 380).",
       "file": "mgf-controls.conf",
       "group": "MacGameFix / Controllers",
       "label": "DualSense controllers",
@@ -93,7 +96,8 @@
         "on = 1",
         "inject = 1",
         "tools = notproton-fex-rosetta*",
-        "tools = notproton-fex-41303"
+        "tools = notproton-fex-41303",
+        "tools = notproton-fex-41428"
       ],
       "companion": {
         "folder": "controls-fex",
@@ -103,7 +107,8 @@
         "variant": "mgf-controls-fex",
         "variantLabel": "DualSense controllers on FEX",
         "builds": [
-          "27.0.0.41303-fex"
+          "27.0.0.41303-fex",
+          "27.0.0.41428-fex"
         ]
       }
     },
@@ -128,13 +133,40 @@
       ]
     },
     {
-      "id": "NOTPROTON_OPUS_VP9",
-      "name": "Video codecs",
-      "version": "1.1.0",
-      "changes": "Brings the Windows Media decoders too (VC-1, WMV 7/8/9, WMA), is called Video codecs, and goes on for every game.",
+      "id": "NOTPROTON_MGF_PIPELINE_CACHE",
+      "name": "Pipeline cache",
+      "version": "1.0.0",
       "worksWith": {
         "crossover": [
-          "27.0.0.41303"
+          "27.0.0.41303",
+          "27.0.0.41428"
+        ]
+      },
+      "file": "mgf-pipeline-cache.conf",
+      "group": "MacGameFix / Performance",
+      "label": "Pipeline cache",
+      "description": "Games on D3DMetal compile their shaders again at every start once Metal's own shader cache is full; games not on D3DMetal are not helped.",
+      "library": "notproton-rosetta-pipeline-cache.dylib",
+      "fields": [],
+      "rest": [
+        "on = 1",
+        "inject = 1",
+        "tools = notproton-fex-rosetta*",
+        "tools = notproton-preview*"
+      ],
+      "improves": [
+        "4115450 About 40% of the game's shaders are compiled again at every start."
+      ]
+    },
+    {
+      "id": "NOTPROTON_OPUS_VP9",
+      "name": "Video codecs",
+      "version": "1.1.1",
+      "changes": "Also for CrossOver Preview 41428, whose GStreamer 1.28.4 still lacks these decoders.",
+      "worksWith": {
+        "crossover": [
+          "27.0.0.41303",
+          "27.0.0.41428"
         ]
       },
       "file": "45-opus-vp9.conf",
@@ -156,6 +188,50 @@
           "libgstopus.dylib",
           "libgstvpx.dylib",
           "libgstlibav.dylib"
+        ]
+      }
+    },
+    {
+      "id": "NOTPROTON_MGF_AUDIO_RATE",
+      "name": "Audio at any output rate",
+      "version": "1.0.0",
+      "worksWith": {
+        "crossover": [
+          "27.0.0.41428"
+        ]
+      },
+      "file": "mgf-audio-rate.conf",
+      "group": "MacGameFix / Game fixes",
+      "label": "Audio at any output rate",
+      "description": "Game audio crackles when the Mac's sound output does not run at 48 kHz.",
+      "fields": [
+        "variants"
+      ],
+      "rest": [
+        "tools = notproton-fex-rosetta-41428",
+        "tools = notproton-fex-41428",
+        "tools = notproton-preview-41428"
+      ],
+      "improves": [
+        "2420110 The game's audio crackles when the Mac's output is not at 48 kHz.",
+        "1259420 The game's audio crackles when the Mac's output is not at 48 kHz."
+      ],
+      "companion": {
+        "folder": "audio-rate",
+        "lands": "x86_64-unix/winecoreaudio.so",
+        "program": "mgf-winecoreaudio-41428-x86_64.so",
+        "also": [
+          {
+            "lands": "aarch64-unix/winecoreaudio.so",
+            "program": "mgf-winecoreaudio-41428-aarch64.so"
+          }
+        ],
+        "slot": "Audio driver",
+        "variant": "mgf-audio-rate",
+        "variantLabel": "Audio at any output rate",
+        "builds": [
+          "27.0.0.41428",
+          "27.0.0.41428-fex"
         ]
       }
     },
