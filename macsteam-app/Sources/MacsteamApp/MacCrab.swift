@@ -85,6 +85,10 @@ enum MacCrab {
         progress?("Stopping Steam")
         killSteam()
 
+        // The forced update runs Steam's outer launcher. Keep it native so the
+        // pinned client is started as arm64 rather than under Rosetta.
+        try SteamInstaller.ensureNativeBootstrapper()
+
         // Only the launch-time check: BootStrapperInhibitAll would stop the forced
         // update below from running. Restore the complete block even if any later
         // download, server, updater, or verification step fails.

@@ -152,6 +152,24 @@ enum SteamInstaller {
         if let notproton { copies.append("cp -f \"\(notproton.path)\" /Applications/Steam.app/Contents/MacOS/notproton.dylib") }
         copies.append("for f in /Applications/Steam.app/Contents/MacOS/*.dylib; do /usr/bin/codesign -f -s - \"$f\"; done")
 
+        // The outer app's bootstrapper decides which slice of Steam runs. Put
+        // Valve's universal one in if the Intel-only 6.0 launcher is still there.
+        let tar = innerBootstrapperArchive.path
+        let bootstrapperLines = [
+            "if [ -f \"\(tar)\" ]; then",
+            "  BS_TMP=$(mktemp -d)",
+            "  if /usr/bin/tar -xzf \"\(tar)\" -C \"$BS_TMP\" Steam.app/Contents/MacOS/steam_osx Steam.app/Contents/Info.plist; then",
+            "    if ! /usr/bin/lipo -archs \"/Applications/Steam.app/Contents/MacOS/steam_osx\" | /usr/bin/grep -q arm64; then",
+            "      cp -f \"$BS_TMP/Steam.app/Contents/MacOS/steam_osx\" \"/Applications/Steam.app/Contents/MacOS/steam_osx\"",
+            "      chmod 755 \"/Applications/Steam.app/Contents/MacOS/steam_osx\"",
+            "    fi",
+            "    BS_VER=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' \"$BS_TMP/Steam.app/Contents/Info.plist\" 2>/dev/null || true)",
+            "    if [ -n \"$BS_VER\" ]; then /usr/libexec/PlistBuddy -c \"Set :CFBundleVersion $BS_VER\" \"/Applications/Steam.app/Contents/Info.plist\" >/dev/null 2>&1 || true; fi",
+            "  fi",
+            "  rm -rf \"$BS_TMP\"",
+            "fi",
+        ]
+
         let plist = Paths.steamAppInfoPlist.path
         let insert = (copyOrder(cloud: cloudSource != nil, onlinefix: onlinefixSource != nil,
                                 notproton: notproton != nil)).joined(separator: ":")
@@ -166,7 +184,7 @@ enum SteamInstaller {
         plistLines.append("/usr/bin/codesign -f -s - \"/Applications/Steam.app/Contents/MacOS/steam_osx\"")
         plistLines.append("/usr/bin/codesign -f -s - \"/Applications/Steam.app\"")
 
-        let script = (["#!/bin/sh", "set -e"] + copies + plistLines).joined(separator: "\n") + "\n"
+        let script = (["#!/bin/sh", "set -e"] + copies + bootstrapperLines + plistLines).joined(separator: "\n") + "\n"
         let file = FileManager.default.temporaryDirectory.appending(path: "macsteam-install-\(UUID().uuidString).sh")
         try script.write(to: file, atomically: true, encoding: .utf8)
         try? Paths.ensureDir(Paths.configDir)
@@ -266,6 +284,7 @@ enum SteamInstaller {
         }
 
         Subprocess.killSteam()
+        try ensureNativeBootstrapper()
         // A Steam update removes NotProton's dylib along with everything else; it
         // belongs in the injection list this install writes, so put it back first.
         restoreNotProtonDylib()
@@ -302,6 +321,83 @@ enum SteamInstaller {
         try writeUpdateBlock()
 
         registerBundle()
+    }
+
+    // MARK: - Native bootstrapper
+
+    private static var innerBootstrapperArchive: URL {
+        Paths.innerClientMacOS.appendingPathComponent("SteamMacBootstrapper.tar.gz")
+    }
+
+    private static func executableArchitectures(_ url: URL) -> String {
+        let out = Subprocess.run("/usr/bin/lipo", ["-archs", url.path])
+        guard out.code == 0 else { return "" }
+        return out.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func isNativeExecutable(_ url: URL) -> Bool {
+        executableArchitectures(url).split(separator: " ").contains("arm64")
+    }
+
+    /// Steam's outer app decides which slice of the client runs. Valve's 6.0
+    /// bootstrapper is Intel-only, so it starts Steam under Rosetta; the x86_64
+    /// slice of macsteam.dylib is a no-op stub, and every game added by macSteam
+    /// shows as unowned ("Purchase"). The inner bundle carries Valve's universal
+    /// bootstrapper (6.1); put that in the outer app so Steam runs natively.
+    @discardableResult
+    static func ensureNativeBootstrapper() throws -> Bool {
+        let fm = FileManager.default
+        let outer = Paths.steamAppExecutable
+        guard fm.fileExists(atPath: Paths.steamApp.path),
+              fm.fileExists(atPath: outer.path) else { return false }
+        let tar = innerBootstrapperArchive
+        guard fm.fileExists(atPath: tar.path) else { return false }
+
+        let versionFile = Paths.innerClientMacOS.appendingPathComponent("SteamMacBootstrapper.version")
+        let innerVersion = (try? String(contentsOf: versionFile, encoding: .utf8))?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let outerPlist = NSDictionary(contentsOf: Paths.steamAppInfoPlist)
+        let outerVersion = outerPlist?["CFBundleVersion"] as? String
+        if isNativeExecutable(outer),
+           innerVersion == nil || outerVersion == innerVersion { return false }
+
+        let work = fm.temporaryDirectory
+            .appendingPathComponent("macsteam-bootstrapper-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: work, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: work) }
+        let untar = Subprocess.run("/usr/bin/tar", [
+            "-xzf", tar.path, "-C", work.path,
+            "Steam.app/Contents/MacOS/steam_osx",
+            "Steam.app/Contents/Info.plist",
+        ])
+        guard untar.code == 0 else {
+            throw StepFailure(step: "Update Steam launcher",
+                              detail: untar.stderr.isEmpty
+                                  ? "Could not unpack Valve's universal bootstrapper." : untar.stderr)
+        }
+        let extractedExe = work.appendingPathComponent("Steam.app/Contents/MacOS/steam_osx")
+        let extractedPlist = work.appendingPathComponent("Steam.app/Contents/Info.plist")
+        guard isNativeExecutable(extractedExe) else {
+            throw StepFailure(step: "Update Steam launcher",
+                              detail: "Steam's bundled bootstrapper cannot run natively on Apple silicon.")
+        }
+        if fm.fileExists(atPath: outer.path) {
+            try fm.removeItem(at: outer)
+        }
+        try fm.copyItem(at: extractedExe, to: outer)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: outer.path)
+
+        if let info = NSDictionary(contentsOf: extractedPlist),
+           let version = info["CFBundleVersion"] as? String {
+            _ = Subprocess.run("/usr/libexec/PlistBuddy",
+                               ["-c", "Set :CFBundleVersion \(version)", Paths.steamAppInfoPlist.path])
+        }
+        try adhocSign(outer)
+        try adhocSign(Paths.steamApp)
+        AppLog.write("Updated Steam's Intel-only bootstrapper to Valve's universal one"
+                     + (innerVersion.map { " (\($0))" } ?? "")
+                     + "; Steam now runs natively for macSteam.", category: "install")
+        return true
     }
 
     // MARK: - Update block (steam.cfg)

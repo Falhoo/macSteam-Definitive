@@ -13,6 +13,11 @@ enum SteamReleaseCoordinator {
         // Never install into Steam on a first launch, or undo an intentional uninstall.
         guard hasPriorInstall(deployedVersion: SteamInstaller.deployedDylibVersion()),
               FileManager.default.fileExists(atPath: Paths.steamApp.path) else { return }
+        // Before Steam is started or repaired: Valve's 6.0 outer launcher is
+        // Intel-only and would run Steam under Rosetta, where macSteam's stub
+        // x86_64 slice does nothing and added games show as unowned. The inner
+        // bundle carries the universal bootstrapper; put it in place first.
+        try SteamInstaller.ensureNativeBootstrapper()
 
         let marker = Paths.configDir.appendingPathComponent("steam-release.version")
         let bundled = SteamInstaller.bundledDylibVersion() ?? "development"

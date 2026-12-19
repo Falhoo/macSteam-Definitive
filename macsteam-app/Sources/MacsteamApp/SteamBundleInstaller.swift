@@ -41,6 +41,10 @@ enum SteamBundleInstaller {
         try replaceInstalled(with: source, asideDir: work)
 
         try verifyValveSigned(Paths.steamApp)
+        // The clean image carries Valve's Intel-only 6.0 outer launcher. Switch
+        // it to the universal bootstrapper the inner bundle ships so Steam runs
+        // natively and macSteam's arm64 hooks load.
+        try SteamInstaller.ensureNativeBootstrapper()
     }
 
     // MARK: - Download
