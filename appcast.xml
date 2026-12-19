@@ -6,11 +6,15 @@
     <language>en</language>
     <item>
       <title>Version 0.8.48</title>
-      <pubDate>Sat, 19 Dec 2026 11:01:12 GMT</pubDate>
+      <pubDate>Sat, 19 Dec 2026 11:36:39 GMT</pubDate>
       <sparkle:version>0.8.48</sparkle:version>
       <sparkle:shortVersionString>0.8.48</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
       <description><![CDATA[<div style="white-space: pre-wrap">macSteam 0.8.48
+
+**Settings**
+- Added a Hubcap API key slot under Settings → Lua Source, next to the LuaTools/Discord sign-in, with Connect, Remove and a link to get an API key.
+- Removed the MacGameFix Updates section from Settings.
 
 **UI fixes**
 - Library and OnlineFix pages are now left-aligned.
@@ -34,8 +38,8 @@
 - OnlineFix, Steam compatibility, CloudRedirect and sign-in/credential updates.</div>]]></description>
       <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.48/macSteam-0.8.48.dmg"
                  type="application/octet-stream"
-                 sparkle:edSignature="NLzgskFf8k38+fdHqiMBvM/hM543N/h2N9+PKIW56KGc9k4LOn9iBpwhwqJ7wLxJPttPDbk06c1ovMwC6GanCQ=="
-                 length="105630103" />
+                 sparkle:edSignature="vLhh7AdprQHCHb6aLCaswE2RRD8OByx3B+ytBOFi537x224AbwtIETOGSOZApsBtkCVgf/YmCe1hXjVQ4h81BQ=="
+                 length="105652294" />
     </item>
     <item>
       <title>Version 0.8.36</title>
