@@ -5,6 +5,38 @@
     <description>Combined macSteam + NotProton releases. Add each one with scripts/appcast-add.sh.</description>
     <language>en</language>
     <item>
+      <title>Version 0.8.48</title>
+      <pubDate>Sat, 19 Dec 2026 10:54:11 GMT</pubDate>
+      <sparkle:version>0.8.48</sparkle:version>
+      <sparkle:shortVersionString>0.8.48</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<div style="white-space: pre-wrap">macSteam 0.8.48
+
+**UI fixes**
+- Library and OnlineFix pages are now left-aligned.
+- Game Fixes now opens on the first click instead of needing a second click.
+- Restored smooth page transitions, sidebar selection spring, and hover timing while keeping the UI responsive.
+
+**Faster, smoother UI**
+- Removed the lag when opening MacGameFix and switching between pages.
+- Replaced live Liquid Glass on scrolling rows and cards with lightweight translucent surfaces so large libraries scroll smoothly.
+- Batched MacGameFix scans and art/name updates off the main thread, reducing SwiftUI hitch storms and redundant redraws.
+- Simplified the remaining list containers and optimized page-switch updates.
+
+**MacGameFix**
+- Removed the “Run from the menu bar” setting and permanently disabled MacGameFix’s background agent; old launch agents are removed automatically.
+- Background scans and fix checks now run off the main thread and publish results in one update.
+- Build packaging now verifies bundled MacGameFix payload hashes.
+
+**Other updates since 0.8.40**
+- Includes the latest Definitive merge updates: MacGameFix 2.1.1 improvements, Bridgeplay, pinned Steam build updates, and SLSsteam family fixes.
+- OnlineFix, Steam compatibility, CloudRedirect and sign-in/credential updates.</div>]]></description>
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.48/macSteam-0.8.48.dmg"
+                 type="application/octet-stream"
+                 sparkle:edSignature="ICiw6DHCqTDeV41tW1np3RjiS/nXWCQ3TMDAyD5PhAVANvl/yL7o/mdOBD83LIDFY7RsomzOXy7ZTQqplEWmAQ=="
+                 length="105632425" />
+    </item>
+    <item>
       <title>Version 0.8.36</title>
       <pubDate>Mon, 14 Dec 2026 13:11:42 GMT</pubDate>
       <sparkle:version>0.8.36</sparkle:version>
