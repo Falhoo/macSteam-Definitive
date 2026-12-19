@@ -1,9 +1,8 @@
-// Settings page: Lua source, LuaTools sign-in, Steam UI toggles and updates.
+// Settings page: Lua source, LuaTools sign-in, Hubcap API key, Steam UI toggles and updates.
 // Logic ported from the Settings section of ConfigViewController.
 import AppKit
 import Combine
 import GlassUI
-import MacGameFixKit
 import SwiftUI
 
 @MainActor
@@ -20,13 +19,13 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var accountText = "Not signed in"
     @Published private(set) var isSignedIn = false
     @Published private(set) var isAuthBusy = false
-    @Published private(set) var mgf = MacGameFixEmbed.UpdateSettings()
-    let mgfModes = MacGameFixEmbed.updateModeChoices
+    @Published var hubcapKeyInput = ""
+    @Published private(set) var hubcapConnected = false
+    @Published private(set) var hubcapBusy = false
+    @Published private(set) var hubcapMessage = ""
+    @Published private(set) var hubcapError = false
 
     private var subscriptions: Set<AnyCancellable> = []
-    /// The MacGameFix model is only made once the Settings page is looked at
-    /// (MacGameFixEmbed), so a launch does not read MacGameFix's state.
-    private var mgfWatching = false
 
     init(store: ConfigStore) {
         self.store = store
@@ -52,40 +51,7 @@ final class SettingsModel: ObservableObject {
         hideCloudErrors = store.config.hideCloudErrors
         autoCheckForUpdates = UpdaterManager.shared.automaticallyChecksForUpdates
         autoDownloadUpdates = UpdaterManager.shared.automaticallyDownloadsUpdates
-        if mgfWatching { refreshMacGameFix() }
         refreshLuaToolsAuth()
-    }
-
-    // MARK: MacGameFix
-
-    /// Called when the Settings page appears: reads MacGameFix's state and follows
-    /// it while the page is open (the agent's checks, an update taken, a switch).
-    func watchMacGameFix() {
-        mgf = MacGameFixEmbed.updateSettings()
-        guard !mgfWatching else { return }
-        mgfWatching = true
-        MacGameFixEmbed.settingsChanged
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.refreshMacGameFix() }
-            .store(in: &subscriptions)
-    }
-
-    func refreshMacGameFix() {
-        guard mgfWatching else { return }
-        mgf = MacGameFixEmbed.updateSettings()
-    }
-
-    func setMacGameFixUpdateMode(_ id: String) {
-        MacGameFixEmbed.setUpdateMode(id)
-        refreshMacGameFix()
-    }
-
-    var macGameFixModeDetail: String {
-        switch mgf.modeID {
-        case "off": "MacGameFix does not look for new fixes, Wine modules or plugins."
-        case "ask": "New fixes, Wine modules and plugins are offered first, \(mgf.looksEvery)."
-        default: "New fixes, Wine modules and plugins are taken as they come, \(mgf.looksEvery)."
-        }
     }
 
     // MARK: Lua source
@@ -121,6 +87,69 @@ final class SettingsModel: ObservableObject {
             let label = await LuaToolsAuth.shared.accountLabel()
             self?.isSignedIn = signedIn
             self?.accountText = label.map { "Signed in as \($0)" } ?? "Not signed in"
+        }
+    }
+
+    // MARK: Hubcap API key
+
+    /// Reads the Keychain off the main thread; called when Settings appears, not at
+    /// launch, so an ad-hoc rebuild's keychain prompt can never block startup.
+    func refreshHubcapStatus() {
+        guard !hubcapBusy else { return }
+        Task { [weak self] in
+            let connected = await Task.detached(priority: .utility) {
+                HubcapCredentialStore.apiKey != nil
+            }.value
+            guard let self, !self.hubcapBusy else { return }
+            self.hubcapConnected = connected
+        }
+    }
+
+    func openHubcapAPIKeys() {
+        NSWorkspace.shared.open(HubcapClient.apiKeysURL)
+    }
+
+    func connectHubcapKey() {
+        guard !hubcapBusy else { return }
+        let raw = hubcapKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let key = HubcapCredentialStore.validatedKey(raw) else {
+            hubcapMessage = "That is not a Hubcap API key. Keys start with smm_ and are 96 hex digits."
+            hubcapError = true
+            return
+        }
+        hubcapBusy = true
+        hubcapMessage = "Checking API key…"
+        hubcapError = false
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                _ = try await HubcapClient().userStats(apiKey: key)
+                try HubcapCredentialStore.save(key)
+                self.hubcapBusy = false
+                self.hubcapConnected = true
+                self.hubcapKeyInput = ""
+                self.hubcapMessage = "Connected to Hubcap."
+                self.hubcapError = false
+            } catch {
+                self.hubcapBusy = false
+                self.hubcapConnected = HubcapCredentialStore.apiKey != nil
+                self.hubcapMessage = error.localizedDescription
+                self.hubcapError = true
+            }
+        }
+    }
+
+    func removeHubcapKey() {
+        guard !hubcapBusy else { return }
+        do {
+            try HubcapCredentialStore.remove()
+            hubcapConnected = false
+            hubcapKeyInput = ""
+            hubcapMessage = "Hubcap API key removed."
+            hubcapError = false
+        } catch {
+            hubcapMessage = "Could not remove the Hubcap API key: \(error.localizedDescription)"
+            hubcapError = true
         }
     }
 
@@ -202,7 +231,7 @@ struct SettingsPage: View {
             GlassSection(title: "Lua Source") {
                 GlassRow(
                     title: "Lua source",
-                    subtitle: "Where the Steam store button gets Lua and manifests. Applies immediately. Hubcap uses the API key from the Hubcap tab."
+                    subtitle: "Where the Steam store button gets Lua and manifests. Applies immediately. LuaTools uses Discord sign-in; Hubcap uses the API key below."
                 ) {
                     Picker("Lua source", selection: Binding(get: { model.provider },
                                                             set: { model.setProvider($0) })) {
@@ -239,6 +268,47 @@ struct SettingsPage: View {
                     .animation(.snappy, value: model.isSignedIn)
                     .animation(.snappy, value: model.isAuthBusy)
                 }
+                RowDivider()
+                GlassRow(
+                    title: "Hubcap / API key",
+                    subtitle: model.hubcapConnected
+                        ? "Connected. Your Hubcap API key is stored in the Keychain."
+                        : "Required when Hubcap is the Lua source. Paste your smm_ API key here.",
+                    status: model.hubcapConnected ? .ok : nil
+                ) {
+                    VStack(alignment: .trailing, spacing: 6) {
+                        HStack(spacing: 8) {
+                            InsetSecureField(prompt: "Hubcap API key", text: $model.hubcapKeyInput) {
+                                model.connectHubcapKey()
+                            }
+                            .frame(width: 170)
+                            Button(model.hubcapBusy ? "Checking…" : (model.hubcapConnected ? "Save Key" : "Connect")) {
+                                model.connectHubcapKey()
+                            }
+                            .buttonStyle(.glassProminent)
+                            .disabled(model.hubcapBusy
+                                      || model.hubcapKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            if model.hubcapConnected {
+                                Button("Remove") { model.removeHubcapKey() }
+                                    .buttonStyle(.glass)
+                                    .disabled(model.hubcapBusy)
+                            }
+                        }
+                        HStack(spacing: 10) {
+                            Button("Get API key…") { model.openHubcapAPIKeys() }
+                                .buttonStyle(.link)
+                                .font(.caption)
+                            if !model.hubcapMessage.isEmpty {
+                                Text(model.hubcapMessage)
+                                    .font(.caption)
+                                    .foregroundStyle(model.hubcapError ? Color.orange : Color.secondary)
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.trailing)
+                            }
+                        }
+                        .frame(maxWidth: 330, alignment: .trailing)
+                    }
+                }
             }
 
             GlassSection(title: "General") {
@@ -258,22 +328,10 @@ struct SettingsPage: View {
                 }
             }
 
-            GlassSection(title: "MacGameFix") {
-                GlassRow(title: "Updates", subtitle: model.macGameFixModeDetail) {
-                    Picker("Updates", selection: Binding(get: { model.mgf.modeID },
-                                                         set: { model.setMacGameFixUpdateMode($0) })) {
-                        ForEach(model.mgfModes) { Text($0.label).tag($0.id) }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .fixedSize()
-                }
-            }
-
             GlassSection(title: "macSteam Updates") {
                 GlassRow(title: "Automatically check for updates",
                          subtitle: "macSteam itself, and with it the NotProton build it ships. "
-                             + "MacGameFix's fixes and plugins update in the MacGameFix section above.") {
+                             + "MacGameFix's fixes, Wine modules and plugins keep themselves up to date.") {
                     Toggle("Automatically check for updates",
                            isOn: Binding(get: { model.autoCheckForUpdates },
                                          set: { model.setAutoCheckForUpdates($0) }))
@@ -299,7 +357,7 @@ struct SettingsPage: View {
         .toggleStyle(.switch)
         .onAppear {
             model.reload()
-            model.watchMacGameFix()
+            model.refreshHubcapStatus()
         }
     }
 }

@@ -380,6 +380,38 @@ public struct InsetField: View {
     }
 }
 
+/// Hidden text field for secrets inside a glass card.
+public struct InsetSecureField: View {
+    public let prompt: String
+    @Binding public var text: String
+    public var onSubmit: () -> Void
+
+    @FocusState private var isFocused: Bool
+
+    public init(prompt: String, text: Binding<String>, onSubmit: @escaping () -> Void = {}) {
+        self.prompt = prompt
+        self._text = text
+        self.onSubmit = onSubmit
+    }
+
+    public var body: some View {
+        SecureField(prompt, text: $text)
+            .textFieldStyle(.plain)
+            .focused($isFocused)
+            .onSubmit(onSubmit)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(.primary.opacity(isFocused ? 0.09 : 0.06), in: .capsule)
+            .overlay(
+                Capsule().strokeBorder(
+                    isFocused ? AnyShapeStyle(Color.accentColor.opacity(0.6)) : AnyShapeStyle(.primary.opacity(0.08)),
+                    lineWidth: isFocused ? 1.2 : 1
+                )
+            )
+            .animation(.smooth(duration: 0.2), value: isFocused)
+    }
+}
+
 // MARK: - Empty states & heroes
 
 public struct GlassEmptyState<Actions: View>: View {
