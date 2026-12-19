@@ -6,13 +6,13 @@
     <language>en</language>
     <item>
       <title>Version 0.8.48</title>
-      <pubDate>Sat, 19 Dec 2026 13:07:43 GMT</pubDate>
+      <pubDate>Sat, 19 Dec 2026 16:28:30 GMT</pubDate>
       <sparkle:version>0.8.48</sparkle:version>
       <sparkle:shortVersionString>0.8.48</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
       <description><![CDATA[<div style="white-space: pre-wrap">So some like big ass changes going on here
 
- bridge play support, brought in by @skillzNoLogic, which allows you to use something else besides crossover if you dont wanna use our cough cough crossover cough cough cough crack cough (no access to MacGameFix tho)
+ bridge play support, brought in by @skillzNoLogic, which allows you to use something else besides crossover if you dont wanna use our cough cough crossover cough cough cough crack cough (no access to MacGameFix tho) idk why this was added but dont use it cuz we got crossover crack
 
 Family bypass should be working now! You should be able to play at the same times as your friends from your steam family, go try it!
 
@@ -28,8 +28,8 @@ Achievements should appear on the library cards now too, should be working great
 Generally just a lot of hotfixes which are really good</div>]]></description>
       <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.48/macSteam-0.8.48.dmg"
                  type="application/octet-stream"
-                 sparkle:edSignature="Bdgd6m2A0Lsa70rl/3H8sbfGTv5rjUUjn7sEiBkjiTeumo38x3sjejytHTt5P4sN2s0fQSgxYc8n8pfeoOEUCw=="
-                 length="105672398" />
+                 sparkle:edSignature="bbVwzLMM4CBYrkghcXUMs+FHM42ooXa3rjqGltetBuI3VQOfamRHRV/pqWcSqMs9HayU4C9hDBvzj6o5XLS/DA=="
+                 length="105687700" />
     </item>
     <item>
       <title>Version 0.8.36</title>
