@@ -97,7 +97,6 @@ final class AppsPropertiesModel: ObservableObject {
     @Published private(set) var onlineStateTone: AppsPropertiesTone = .secondary
     @Published private(set) var onlineMessage = ""
     @Published private(set) var onlineMessageTone: AppsPropertiesTone = .secondary
-    @Published private(set) var onlineRecommendation: String?
     @Published private(set) var onlineInstallTitle = "Install OnlineFix"
     @Published private(set) var canInstallOnlineFix = false
     @Published private(set) var canUninstallOnlineFix = false
@@ -317,13 +316,11 @@ final class AppsPropertiesModel: ObservableObject {
             luaStateTone = .secondary
             luaState = "No LuaTools fixes: Steam has a native macOS build of this "
                 + "game, so LuaTools' Windows fixes do not apply."
-            updateOnlineRecommendation([])
             return
         }
         gameInstalled = reply["gameInstalled"] as? Bool ?? false
         manifestInstalled = reply["manifestInstalled"] as? Bool ?? false
         let raw = reply["fixes"] as? [[String: Any]] ?? []
-        updateOnlineRecommendation(raw)
         luaStateTone = .secondary
         if raw.isEmpty {
             luaState = "No LuaTools fixes for this game."
@@ -334,19 +331,6 @@ final class AppsPropertiesModel: ObservableObject {
             : "\(raw.count) available — install the game in Steam first"
         luaStateTone = gameInstalled ? .secondary : .warning
         fixes = raw.enumerated().map { AppsLuaFix($0.element, index: $0.offset) }
-    }
-
-    /// LuaTools' own OnlineFix is the same fix, installed and tracked by LuaTools, so
-    /// the OnlineFix tab recommends it instead of installing a second copy.
-    private func updateOnlineRecommendation(_ fixes: [[String: Any]]) {
-        guard let online = fixes.first(where: { $0["onlineFix"] as? Bool == true }) else {
-            onlineRecommendation = nil
-            return
-        }
-        let applied = online["applied"] as? Bool ?? false
-        onlineRecommendation = "LuaTools has a version of OnlineFix for this game"
-            + (applied ? " (installed)" : "") + ". we recommend using that one instead of this "
-            + "OnlineFix. It is the same fix, but our OnlineFix isn't always stable/working."
     }
 
     func installManifest(_ fix: AppsLuaFix) { runLua("fix-manifest", fixID: fix.fixIDForActions) }
@@ -523,7 +507,7 @@ struct AppsPropertiesView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if fix.includesOnlineFix {
-                    Text("Includes the OnlineFix — we recommend this one over the OnlineFix tab.")
+                    Text("Includes the OnlineFix")
                         .font(.system(size: 10))
                         .foregroundStyle(.green)
                         .fixedSize(horizontal: false, vertical: true)
@@ -601,12 +585,6 @@ struct AppsPropertiesView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(model.onlineMessageTone.style)
                     .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let recommendation = model.onlineRecommendation {
-                Text(recommendation)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.green)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text("Install downloads the game's fix from online-fix.me and installs it. "

@@ -12,8 +12,7 @@ final class HubcapStoreFixes {
         self.store = store
     }
 
-    /// A LuaTools fix that carries the OnlineFix (its "Online Fix" tag). It is the same
-    /// fix macSteam's OnlineFix card would install, so that card recommends this one.
+    /// A LuaTools fix that carries the OnlineFix (its "Online Fix" tag).
     static func isOnlineFix(_ fix: LuaToolsFix) -> Bool {
         if fix.id.hasPrefix("online-fix:") { return true }
         return fix.tags.contains {

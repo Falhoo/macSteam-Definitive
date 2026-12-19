@@ -13,6 +13,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if enforceSingleInstance() { return }
+        // Initialise the shared gate on the main thread before the background Steam
+        // sync can enqueue a MainActor refresh; touching it lazily during window
+        // construction can otherwise re-enter its dispatch_once initializer.
+        _ = InstallGate.shared
 
         store.load()
         installOnlineFixRouting()

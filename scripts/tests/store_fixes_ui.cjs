@@ -107,22 +107,23 @@ const oneFix = flags => ({ gameInstalled: true, manifestInstalled: false,
     p.buttons().find(b => b.children[0].textContent === 'Open Full Disk Access').listeners.click();
     assert.deepEqual([p.sent.at(-1).action, p.sent.at(-1).fixID], ['fix-permissions', 'Privacy_AllFiles']);
 
-    // A LuaTools fix carrying the OnlineFix (its "Online Fix" tag) is the one to use, so the
-    // OnlineFix card says so and makes its own install a deliberate "Install anyway".
+    // A LuaTools fix carrying the OnlineFix is left to the OnlineFix card, which
+    // stays a normal Install with no recommendation text.
     const rec = page();
     await rec.answer('fixes', { gameInstalled: true, manifestInstalled: false,
         fixes: [{ id: 'online-fix:1', title: 'Online Fix', onlineFix: true,
-            hasFix: true, hasManifest: false, applied: false }] });
+            hasFix: true, hasManifest: false, applied: false },
+        { id: 'f1', title: 'Denuvo fix', hasFix: true, hasManifest: false, applied: false }] });
     await rec.answer('onlinefix-status', { inList: false, fixInstalled: false, gameInstalled: true });
     const text = el => (el.textContent ?? '') + (el.children || []).map(text).join('');
     const online = rec.host.children.find(c => c.id === 'macsteam-onlinefix');
     assert.ok(online, 'the OnlineFix card is shown');
-    assert.match(text(online), /we recommend using that one instead/,
-        'the OnlineFix card recommends the LuaTools fix');
-    assert.ok(online.querySelectorAll('button').some(b => b.children[0].textContent === 'Install anyway'),
-        'the OnlineFix card installs only deliberately');
-    assert.match(text(rec.host.children.find(c => c.id === 'macsteam-fixes')),
-        /Includes the OnlineFix/, 'the LuaTools row says it carries the OnlineFix');
+    assert.doesNotMatch(text(online), /recommend|Online Fix for this game|Install anyway/i,
+        'the OnlineFix card carries no recommendation text');
+    assert.ok(online.querySelectorAll('button').some(b => b.children[0].textContent === 'Install'),
+        'the OnlineFix card is a plain Install');
+    assert.ok(rec.host.children.find(c => c.id === 'macsteam-fixes'),
+        'the LuaTools card still shows the game\'s regular fixes');
 
     // A re-check that comes back with the same data must leave the card alone:
     // rebuilding it replaces the button under the pointer and the click is lost.
@@ -131,7 +132,8 @@ const oneFix = flags => ({ gameInstalled: true, manifestInstalled: false,
     rec.focus();
     await rec.answer('fixes', { gameInstalled: true, manifestInstalled: false,
         fixes: [{ id: 'online-fix:1', title: 'Online Fix', onlineFix: true,
-            hasFix: true, hasManifest: false, applied: false }] });
+            hasFix: true, hasManifest: false, applied: false },
+        { id: 'f1', title: 'Denuvo fix', hasFix: true, hasManifest: false, applied: false }] });
     assert.equal(fixesCard(), before, 'an unchanged re-check keeps the same card and buttons');
 
     // Clicks are claimed from Steam's purchase handlers, or the first one goes nowhere.
@@ -157,6 +159,6 @@ const oneFix = flags => ({ gameInstalled: true, manifestInstalled: false,
         'no OnlineFix in LuaTools: the card installs normally');
     assert.doesNotMatch(text(plainOnline), /recommend/, 'no recommendation without a LuaTools OnlineFix');
 
-    console.log('Store fixes UI: passed (install outcome, undo/reinstall states, stale Undo gone, privacy button, OnlineFix recommendation)');
+    console.log('Store fixes UI: passed (install outcome, undo/reinstall states, stale Undo gone, privacy button, OnlineFix tag)');
     process.exit(0);   // unanswered bridge requests keep timers alive
 })().catch(error => { console.error(error); process.exit(1); });

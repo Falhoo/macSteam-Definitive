@@ -62,10 +62,6 @@
     let onlineSignature = '';
     let fixLoading = false;
     let onlineLoading = false;
-    // The LuaTools fix for this game that carries an OnlineFix (its "Online Fix"
-    // tag), if any. It is the same fix, built for LuaTools, so the OnlineFix card
-    // recommends it instead of installing its own copy.
-    let luaOnlineFix = null;
     let onlineFixInstalled = false;
     let onlineGameInstalled = true;
     // Whether this game's online play uses Steam's relay network (SDR), and
@@ -339,7 +335,6 @@
         // offering a LuaTools patch for it would contradict that. Once the player
         // ticks "Show me anyway" both patches are on offer, so the card comes back.
         if (onlineGdk && !onlineConfirmed) {
-            luaOnlineFix = null;
             removeFixes();
             return;
         }
@@ -364,17 +359,11 @@
         if (fixesRoot?.isConnected && signature === fixesSignature) return;
         removeFixes();
         fixesSignature = signature;
-        // A LuaTools fix carrying the OnlineFix means the OnlineFix card should point
-        // at it rather than install its own copy — but only while its rows are on
-        // offer, since the fix cannot patch a native Mac build.
-        luaOnlineFix = (result.error || !result.fixes?.length || !showRows)
-            ? null
-            : ((result.fixes || []).find(f => f.onlineFix) || null);
         // An OnlineFix-carrying fix is the OnlineFix card's business: it is not a
         // LuaTools fix, and listing it here as one says the game has a fix it does
         // not have. A game whose only fix is that one gets no LuaTools card at all.
         const luatoolsFixes = (result.fixes || []).filter(f => !f.onlineFix);
-        if (result.error || !luatoolsFixes.length) { applyOnlineRecommendation(); return; }
+        if (result.error || !luatoolsFixes.length) { applyOnlineCard(); return; }
         fixesRoot = document.createElement('div');
         fixesRoot.id = 'macsteam-fixes';
         fixesRoot.className = 'game_area_purchase_game';
@@ -544,7 +533,7 @@
             rows.appendChild(warning);
         }
         root.after(fixesRoot);
-        applyOnlineRecommendation();
+        applyOnlineCard();
     }
     async function loadFixes() {
         // One at a time: two overlapping answers would rebuild the card twice.
@@ -635,9 +624,8 @@
                 if (onlineConfirmed) {
                     void loadFixes();
                 } else {
-                    luaOnlineFix = null;
                     removeFixes();
-                    applyOnlineRecommendation();
+                    applyOnlineCard();
                 }
             }
         });
@@ -733,12 +721,9 @@
         onlineButton.disabled = !onlineGameInstalled
             || (!onlineConfirmed && (!!onlineGdk || !!onlineFree));
     }
-    // When LuaTools carries an Online Fix for the game, this card says to use that
-    // one and leaves its own Install as a deliberate "Install anyway" (that is what
-    // sets up macSteam's AppID 480 routing).
-    function applyOnlineRecommendation() {
+    // Keeps the card's description and action in sync with the current state.
+    function applyOnlineCard() {
         if (!onlineRoot) return;
-        const fix = luaOnlineFix;
         if (onlineDesc) {
             onlineDesc.textContent = onlineNative
                 ? (onlineRouteInstalled
@@ -750,10 +735,7 @@
                     ? (onlineKeepID
                         ? 'Installed. Launch the game from Steam, it runs as its own AppID.'
                         : 'Installed. Launch the game from Steam, it runs as AppID 480.')
-                    : (fix
-                        ? 'LuaTools has an Online Fix for this game; we recommend using that '
-                          + 'one instead. This card can still install its own copy.'
-                        : onlineKeepID
+                    : (onlineKeepID
                         ? 'Installs the game\'s fix and keeps its own Steam AppID, so Steam can '
                           + 'grant its relay network.'
                         : 'Installs the game\'s fix and runs its Steam session as AppID 480 '
@@ -770,8 +752,7 @@
                 ? '#a4d007' : '#e8a54b';
         }
         if (onlineButton) {
-            const label = onlineFixInstalled ? 'Reinstall'
-                : fix ? 'Install anyway' : 'Install';
+            const label = onlineFixInstalled ? 'Reinstall' : 'Install';
             onlineButton.querySelector('span').textContent = label;
             refreshOnlineButton();
         }
@@ -798,7 +779,7 @@
             macAlso: !!result.macBuildInstalled,
         });
         if (onlineRoot?.isConnected && signature === onlineSignature) {
-            applyOnlineRecommendation();
+            applyOnlineCard();
             if (onlineNative) scheduleWindowsPoll();
             return;
         }
@@ -849,7 +830,6 @@
         if (onlineGdk) {
             if (onlineConfirmed) void loadFixes();
             else {
-                luaOnlineFix = null;
                 removeFixes();
             }
         }
@@ -1058,7 +1038,7 @@
         onlineNote.hidden = true;
         onlineRoot.appendChild(onlineNote);
         (fixesRoot?.isConnected ? fixesRoot : root).after(onlineRoot);
-        applyOnlineRecommendation();
+        applyOnlineCard();
         if (onlineNative) scheduleWindowsPoll();
     }
     async function loadOnlineFix() {
@@ -1657,7 +1637,6 @@
             removeMacGameFix();
             mgfBusy = false;
             mgfLoading = false;
-            luaOnlineFix = null;
             onlineFixInstalled = false;
             fixBusy = false;
             onlineBusy = false;
