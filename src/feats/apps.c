@@ -24,24 +24,27 @@ static void app_ownership_unlock(const sx_config_t *cfg, AppOwnershipInfo_t *inf
                                  uint32_t ownerAccountId) {
     if (!info) return;
 
-    if (!info->familyShared) {
+    const int borrowed = info->familyShared;
+
+    if (!borrowed) {
         info->owner = ownerAccountId ? ownerAccountId : 1;
-        info->realOwner = 0;
         info->familyShared = 0;
         info->subId = cfg->pkg_count > 0 ? cfg->package_ids[0] : 0;
         info->purchaseTime = FAKE_PURCHASE_TIME;
     }
 
+    // SLSsteam's Apps::unlockApp, matched field-for-field against the actual
+    // CAppOwnershipInfo layout (verified against CUser::CheckAppOwnership in the
+    // arm64 steamclient):
+    //   permanent = !borrowed, expireTime = 0, expired/recurring/canceled = false,
+    //   releaseState = Released, owns = true, lowViolence/regionRestricted = false,
+    //   trialTime = 0, freeWeekend = false, freeLicense = borrowed.
+    // expireTime before this port actually held what was mislabelled `realOwner`,
+    // so borrowed copies kept their native expiry and still hit the timer.
     info->releaseState = RELEASE_STATE_RELEASED;
-
-    info->licensePermanent = info->familyShared ? 0 : 1;
-    info->retailLicense = 0;
+    info->licensePermanent = borrowed ? 0 : 1;
     info->licenseExpired = 0;
-    info->licensePending = 0;
-    info->licenseLocked = 0;
-    // SLSsteam's unlockApp also clears the borrowed-licence recurrence and
-    // cancellation flags; left set, the client keeps treating a shared title
-    // as a recurring/cancelled loan.
+    info->expireTime = 0;
     info->recurring = 0;
     info->canceled = 0;
 
@@ -49,11 +52,9 @@ static void app_ownership_unlock(const sx_config_t *cfg, AppOwnershipInfo_t *inf
     info->lowViolence = 0;
     info->regionRestricted = 0;
 
-    info->autoGrant = 0;
     info->trialTime = 0;
     info->fromFreeWeekend = 0;
-    info->freeLicense = info->familyShared ? 1 : 0;
-    info->siteLicense = 0;
+    info->freeLicense = borrowed ? 1 : 0;
 }
 
 int sx_apps_spoof_ownership(uint32_t appId, int origResult,

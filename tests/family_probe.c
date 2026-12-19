@@ -87,49 +87,50 @@ static void test_unlock(void) {
     assert(list[1] == sharedApp && list[2] == bareApp);
     assert(sx_apps_inject_subscribed(NULL, 0, 7) == 9);
 
-    // A maintained or manifested game: own licence.
+    // A borrowed family-shared title: keeps borrower provenance, but the
+    // borrowed timer/expiry and outage flags are cleared so it plays as owned.
     memset(&info, 0, sizeof(info));
     info.owner = 1;
-    info.realOwner = 999;
-    info.familyShared = 1;   // what the overwritten state left behind
+    info.familyShared = 1;
     info.subId = 77;
     info.purchaseTime = 1234;
+    info.expireTime = 4321;   // native borrowed-licence expiry
     info.licenseExpired = 1;
-    info.licenseLocked = 1;
-    info.licensePending = 1;
+    info.recurring = 1;
+    info.canceled = 1;
     info.retailLicense = 1;
     info.lowViolence = 1;
     info.regionRestricted = 1;
     info.autoGrant = 1;
     info.trialTime = 30;
     info.fromFreeWeekend = 1;
-    info.freeLicense = 1;
+    info.freeLicense = 0;
+    info.pendingGift = 1;
     info.siteLicense = 1;
     info.ownsLicense = 0;
-    info.licensePermanent = 0;
-    info.recurring = 1;
-    info.canceled = 1;
+    info.licensePermanent = 1;
     assert(sx_apps_spoof_ownership(bareApp, 0, &info, myAccount) == 1);
-    assert(info.owner == 1 && info.realOwner == 999 && info.familyShared == 1); // untouched when shared
+    assert(info.owner == 1 && info.familyShared == 1); // untouched when shared
     assert(info.subId == 77); // preserve the borrowed licence's package provenance
     assert(info.releaseState == RELEASE_STATE_RELEASED);
     assert(info.purchaseTime == 1234); // preserve the borrowed licence's purchase time
     assert(info.ownsLicense == 1);
-    assert(info.licensePermanent == 0);
+    assert(info.licensePermanent == 0); // SLSsteam: permanent = !borrowed
+    assert(info.expireTime == 0);       // SLSsteam: clears borrowed expiry
     assert(info.freeLicense == 1);
-    assert(info.licenseExpired == 0 && info.licenseLocked == 0 && info.licensePending == 0);
-    assert(info.retailLicense == 0 && info.lowViolence == 0 && info.regionRestricted == 0);
-    assert(info.autoGrant == 0 && info.trialTime == 0 && info.fromFreeWeekend == 0);
-    assert(info.siteLicense == 0);
-    // SLSsteam's unlockApp clears recurrence/cancellation flags too.
-    assert(info.recurring == 0 && info.canceled == 0);
+    assert(info.licenseExpired == 0 && info.recurring == 0 && info.canceled == 0);
+    assert(info.lowViolence == 0 && info.regionRestricted == 0);
+    assert(info.trialTime == 0 && info.fromFreeWeekend == 0);
+    // SLSsteam leaves these native fields alone.
+    assert(info.retailLicense == 1 && info.autoGrant == 1);
+    assert(info.pendingGift == 1 && info.siteLicense == 1);
 
     // A title Steam does not know: owner becomes this account, permanent.
     memset(&info, 0, sizeof(info));
-    info.realOwner = 999;
+    info.expireTime = 999;
     assert(sx_apps_spoof_ownership(bareApp, 0, &info, myAccount) == 1);
     assert(info.owner == myAccount);
-    assert(info.realOwner == 0);
+    assert(info.expireTime == 0);
     assert(info.familyShared == 0);
     assert(info.ownsLicense == 1);
     assert(info.licensePermanent == 1);

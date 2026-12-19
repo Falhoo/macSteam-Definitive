@@ -15,24 +15,23 @@ typedef struct __attribute__((packed)) {
     uint32_t trialTime;         // 0x10
     uint8_t  _pad14[0x1C - 0x14];
     uint32_t purchaseTime;      // 0x1C
-    uint32_t realOwner;         // 0x20
+    uint32_t expireTime;        // 0x20  borrowed-licence expiry / timer
     uint8_t  ownsLicense;       // 0x24
     uint8_t  licenseExpired;    // 0x25
-    uint8_t  _pad26;            // 0x26
+    uint8_t  licensePermanent;  // 0x26
     uint8_t  lowViolence;       // 0x27
     uint8_t  freeLicense;       // 0x28
     uint8_t  regionRestricted;  // 0x29
     uint8_t  fromFreeWeekend;   // 0x2A
-    uint8_t  licenseLocked;     // 0x2B
-    uint8_t  licensePending;    // 0x2C
+    uint8_t  recurring;         // 0x2B
+    uint8_t  canceled;          // 0x2C
     uint8_t  retailLicense;     // 0x2D
     uint8_t  autoGrant;         // 0x2E
-    uint8_t  licensePermanent;  // 0x2F
-    uint8_t  _pad30;            // 0x30
-    uint8_t  _pad31;            // 0x31
+    uint8_t  pendingGift;       // 0x2F
+    uint8_t  _pad30;            // 0x30  (unknown)
+    uint8_t  _pad31;            // 0x31  (unknown)
     uint8_t  siteLicense;       // 0x32
-    uint8_t  recurring;         // 0x33  SLSsteam: cleared on unlock
-    uint8_t  canceled;          // 0x34  SLSsteam: cleared on unlock
+    uint8_t  _pad33[0x35 - 0x33]; // 0x33-0x34 (unknown, locked)
     uint8_t  familyShared;      // 0x35  (SLSsteam calls this `borrowed`)
     uint8_t  _pad36[0x38 - 0x36];
 } AppOwnershipInfo_t;
@@ -44,21 +43,20 @@ _Static_assert(offsetof(AppOwnershipInfo_t, owner)            == 0x08, "owner");
 _Static_assert(offsetof(AppOwnershipInfo_t, masterSubApp)     == 0x0C, "masterSubApp");
 _Static_assert(offsetof(AppOwnershipInfo_t, trialTime)        == 0x10, "trialTime");
 _Static_assert(offsetof(AppOwnershipInfo_t, purchaseTime)     == 0x1C, "purchaseTime");
-_Static_assert(offsetof(AppOwnershipInfo_t, realOwner)        == 0x20, "realOwner");
+_Static_assert(offsetof(AppOwnershipInfo_t, expireTime)       == 0x20, "expireTime");
 _Static_assert(offsetof(AppOwnershipInfo_t, ownsLicense)      == 0x24, "ownsLicense");
 _Static_assert(offsetof(AppOwnershipInfo_t, licenseExpired)   == 0x25, "licenseExpired");
+_Static_assert(offsetof(AppOwnershipInfo_t, licensePermanent) == 0x26, "licensePermanent");
 _Static_assert(offsetof(AppOwnershipInfo_t, lowViolence)      == 0x27, "lowViolence");
 _Static_assert(offsetof(AppOwnershipInfo_t, freeLicense)      == 0x28, "freeLicense");
 _Static_assert(offsetof(AppOwnershipInfo_t, regionRestricted) == 0x29, "regionRestricted");
 _Static_assert(offsetof(AppOwnershipInfo_t, fromFreeWeekend)  == 0x2A, "fromFreeWeekend");
-_Static_assert(offsetof(AppOwnershipInfo_t, licenseLocked)    == 0x2B, "licenseLocked");
-_Static_assert(offsetof(AppOwnershipInfo_t, licensePending)   == 0x2C, "licensePending");
+_Static_assert(offsetof(AppOwnershipInfo_t, recurring)        == 0x2B, "recurring");
+_Static_assert(offsetof(AppOwnershipInfo_t, canceled)         == 0x2C, "canceled");
 _Static_assert(offsetof(AppOwnershipInfo_t, retailLicense)    == 0x2D, "retailLicense");
 _Static_assert(offsetof(AppOwnershipInfo_t, autoGrant)        == 0x2E, "autoGrant");
-_Static_assert(offsetof(AppOwnershipInfo_t, licensePermanent) == 0x2F, "licensePermanent");
+_Static_assert(offsetof(AppOwnershipInfo_t, pendingGift)      == 0x2F, "pendingGift");
 _Static_assert(offsetof(AppOwnershipInfo_t, siteLicense)      == 0x32, "siteLicense");
-_Static_assert(offsetof(AppOwnershipInfo_t, recurring)        == 0x33, "recurring");
-_Static_assert(offsetof(AppOwnershipInfo_t, canceled)         == 0x34, "canceled");
 _Static_assert(offsetof(AppOwnershipInfo_t, familyShared)     == 0x35, "familyShared");
 
 // CLicense
