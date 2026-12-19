@@ -17,6 +17,8 @@ for cloud redirect just go in app and set it up, kinda simple, google drive migh
 
 steam family bypass should just work no issues
 
+MacGameFix - will allow you to patch some games that have some issues (like buckshot roullete having cracking audio and black screen glitches)
+
 and there may or may not be a crossover crack, MAY (wink wink ;) )
 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
