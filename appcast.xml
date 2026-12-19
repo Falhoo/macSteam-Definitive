@@ -6,40 +6,30 @@
     <language>en</language>
     <item>
       <title>Version 0.8.48</title>
-      <pubDate>Sat, 19 Dec 2026 11:36:39 GMT</pubDate>
+      <pubDate>Sat, 19 Dec 2026 13:07:43 GMT</pubDate>
       <sparkle:version>0.8.48</sparkle:version>
       <sparkle:shortVersionString>0.8.48</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-      <description><![CDATA[<div style="white-space: pre-wrap">macSteam 0.8.48
+      <description><![CDATA[<div style="white-space: pre-wrap">So some like big ass changes going on here
 
-**Settings**
-- Added a Hubcap API key slot under Settings → Lua Source, next to the LuaTools/Discord sign-in, with Connect, Remove and a link to get an API key.
-- Removed the MacGameFix Updates section from Settings.
+ bridge play support, brought in by @skillzNoLogic, which allows you to use something else besides crossover if you dont wanna use our cough cough crossover cough cough cough crack cough (no access to MacGameFix tho)
 
-**UI fixes**
-- Library and OnlineFix pages are now left-aligned.
-- Game Fixes now opens on the first click instead of needing a second click.
-- Removed the OnlineFix/LuaTools recommendation prompts from the Steam store card and the app.
-- Restored smooth page transitions, sidebar selection spring, and hover timing while keeping the UI responsive.
+Family bypass should be working now! You should be able to play at the same times as your friends from your steam family, go try it!
 
-**Faster, smoother UI**
-- Removed the lag when opening MacGameFix and switching between pages.
-- Replaced live Liquid Glass on scrolling rows and cards with lightweight translucent surfaces so large libraries scroll smoothly.
-- Batched MacGameFix scans and art/name updates off the main thread, reducing SwiftUI hitch storms and redundant redraws.
-- Simplified the remaining list containers and optimized page-switch updates.
+MacGameFix was updated! New notproton plugins got added like audio patches and red.. dead…  online?? What?
 
-**MacGameFix**
-- Removed the “Run from the menu bar” setting and permanently disabled MacGameFix’s background agent; old launch agents are removed automatically.
-- Background scans and fix checks now run off the main thread and publish results in one update.
-- Build packaging now verifies bundled MacGameFix payload hashes.
 
-**Other updates since 0.8.40**
-- Includes the latest Definitive merge updates: MacGameFix 2.1.1 improvements, Bridgeplay, pinned Steam build updates, and SLSsteam family fixes.
-- OnlineFix, Steam compatibility, CloudRedirect and sign-in/credential updates.</div>]]></description>
+New first time sign in screen, makes it easier to sign in to luatools and/or hubcap for the first time you open macSteam
+
+General lag around the app should be gone aswell, especially around the onlinefix tabs
+
+Achievements should appear on the library cards now too, should be working great
+
+Generally just a lot of hotfixes which are really good</div>]]></description>
       <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.48/macSteam-0.8.48.dmg"
                  type="application/octet-stream"
-                 sparkle:edSignature="vLhh7AdprQHCHb6aLCaswE2RRD8OByx3B+ytBOFi537x224AbwtIETOGSOZApsBtkCVgf/YmCe1hXjVQ4h81BQ=="
-                 length="105652294" />
+                 sparkle:edSignature="Bdgd6m2A0Lsa70rl/3H8sbfGTv5rjUUjn7sEiBkjiTeumo38x3sjejytHTt5P4sN2s0fQSgxYc8n8pfeoOEUCw=="
+                 length="105672398" />
     </item>
     <item>
       <title>Version 0.8.36</title>
