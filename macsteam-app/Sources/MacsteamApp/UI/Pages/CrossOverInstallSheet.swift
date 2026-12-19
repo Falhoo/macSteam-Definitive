@@ -6,6 +6,7 @@
 // sits above the buttons and is not something to click through by habit.
 import AppKit
 import GlassUI
+import NotProtonApp
 import SwiftUI
 
 /// What the sheet is asked: the Install page's offer to download CrossOver.
@@ -43,13 +44,10 @@ struct CrossOverInstallSheet: View {
                 Label("About buying CrossOver", systemImage: "heart.text.square.fill")
                     .font(.callout.weight(.semibold))
                     .foregroundStyle(.orange)
-                Text("macSteam activates CrossOver without a licence so that fixes for games "
-                     + "Steam no longer runs work out of the box. We do not condone piracy, and "
-                     + "we are not pretending this is a purchase: if you can, buy CrossOver "
-                     + "from CodeWeavers. It is the one company shipping this, and buying it is "
-                     + "what keeps CrossOver coming.")
+                Text(CrossOverInstaller.purchaseMessage)
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                 Link(destination: URL(string: "https://www.codeweavers.com/store")!) {
                     Label("codeweavers.com/store", systemImage: "arrow.up.right.square")
@@ -85,6 +83,7 @@ struct CrossOverInstallSheet: View {
             }
         }
         .padding(24)
-        .frame(width: 560, height: 420)
+        .frame(width: 560)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }

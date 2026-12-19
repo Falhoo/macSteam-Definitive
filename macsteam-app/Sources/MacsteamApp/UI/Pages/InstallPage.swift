@@ -146,7 +146,7 @@ final class InstallModel: ObservableObject {
         case .installed:
             installNotProton(dylib: dylib, pinFirst: pinFirst)
         case .unactivated:
-            activateCrossOver()
+            await activateCrossOver()
             guard CrossOverCrack.isInstalled(CrossOverCrack.locate()) else {
                 refresh()
                 if confirm("CrossOver could not be activated",
@@ -164,7 +164,7 @@ final class InstallModel: ObservableObject {
                     + "installs vanilla CrossOver beside it and leaves that copy alone."
             }
             guard await askCrossOver(nearby: nearby) else { return }
-            runCrossOverDownload()
+            await runCrossOverDownload()
             guard CrossOverCrack.isInstalled(CrossOverCrack.locate()) else {
                 refresh()
                 if confirm("CrossOver could not be installed",
@@ -201,31 +201,79 @@ final class InstallModel: ObservableObject {
     /// CrossOver's own steps are async: the download is a progress-reporting wait, and
     /// activation shells out to the bundled script. Both run in a Task that reports
     /// stages into the page's detail line.
-    private func activateCrossOver() {
+    private func activateCrossOver() async {
         setWorking("Activating CrossOver…")
-        Task { @MainActor in
-            do {
-                try await CrossOverCrack.install { message in
-                    Task { @MainActor in self.detail = message }
-                }
-            } catch {
-                presentAlert("CrossOver could not be activated", error.localizedDescription, style: .warning)
+        do {
+            try await CrossOverCrack.install { message in
+                Task { @MainActor in self.detail = message }
             }
-            isBusy = false
-            refresh()
+        } catch {
+            presentAlert("CrossOver could not be activated", error.localizedDescription, style: .warning)
         }
+        isBusy = false
+        refresh()
     }
 
-    private func runCrossOverDownload() {
+    private func runCrossOverDownload() async {
         setWorking("Downloading CrossOver…",
                    detail: "About 700 MB from CodeWeavers. This takes a few minutes.")
+        do {
+            try await CrossOverCrack.install { message in
+                Task { @MainActor in self.detail = message }
+            }
+        } catch {
+            presentAlert("CrossOver could not be installed", error.localizedDescription, style: .warning)
+        }
+        isBusy = false
+        refresh()
+    }
+
+    /// Installs or activates CrossOver on its own, from the Install page. The prompt
+    /// matches the one NotProton's Status page shows.
+    func installCrossOver() {
+        guard !isBusy else { return }
+        let present = FileManager.default.fileExists(
+            atPath: CrossOverInstaller.target.path(percentEncoded: false))
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = present
+            ? "Install CrossOver \(CrossOverInstaller.defaultVersion) again?"
+            : "Install CrossOver?"
+        alert.informativeText = CrossOverInstaller.purchaseMessage
+        alert.addButton(withTitle: present ? "Install Again…" : "Download CrossOver…")
+        alert.addButton(withTitle: "Buy CrossOver…")
+        alert.addButton(withTitle: "Cancel")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            break
+        case .alertSecondButtonReturn:
+            NSWorkspace.shared.open(URL(string: "https://www.codeweavers.com/store")!)
+            return
+        default:
+            return
+        }
+
         Task { @MainActor in
-            do {
-                try await CrossOverCrack.install { message in
-                    Task { @MainActor in self.detail = message }
+            switch CrossOverCrack.locate() {
+            case .unactivated(let app):
+                setWorking("Activating CrossOver…")
+                do {
+                    try await CrossOverInstaller.crack(target: app) { message in
+                        Task { @MainActor in self.detail = message }
+                    }
+                } catch {
+                    presentAlert("CrossOver could not be activated", error.localizedDescription, style: .warning)
                 }
-            } catch {
-                presentAlert("CrossOver could not be installed", error.localizedDescription, style: .warning)
+            case .installed, .missing:
+                setWorking("Installing CrossOver…",
+                           detail: "About 700 MB from CodeWeavers. This takes a few minutes.")
+                do {
+                    _ = try await CrossOverInstaller.install { message in
+                        Task { @MainActor in self.detail = message }
+                    }
+                } catch {
+                    presentAlert("CrossOver could not be installed", error.localizedDescription, style: .warning)
+                }
             }
             isBusy = false
             refresh()
@@ -351,6 +399,9 @@ struct InstallPage: View {
             Button("Uninstall", role: .destructive) { model.uninstall() }
                 .buttonStyle(.glass)
                 .disabled(model.isBusy || !model.canUninstall)
+            Button("Install CrossOver…") { model.installCrossOver() }
+                .buttonStyle(.glass)
+                .disabled(model.isBusy)
             Button(model.installTitle) { model.install() }
                 .buttonStyle(.glassProminent)
                 .keyboardShortcut(.defaultAction)

@@ -16,6 +16,17 @@ public enum CrossOverInstaller {
 
     public static let target = URL(filePath: "/Applications/CrossOver.app", directoryHint: .isDirectory)
 
+    /// The notice shown before CrossOver is downloaded: it says the licence is
+    /// activated without buying one, asks the player to buy CrossOver if they
+    /// can, and points at CodeWeavers' store.
+    public static let purchaseMessage = """
+    this will allow you to download crossover, then crack its licence, although you can do this, please dont, if it wasnt for codeweavers, this probably wouldnt be a thing, hell, gaming on macos and linux wouldnt be a thing, if you can please pay for crossover insted of pirating it, we have thing option here for people who cant afford it but want to still be able to play games, if you're not gonna pirate anything, make it this one thing
+
+    buy crossover:
+
+    https://www.codeweavers.com/store
+    """
+
     private static let resourceName = "crossover-install"
     private static let sealKey = Array("macSteam-crossmac-2026".utf8)
     private static let sealHeader = "macSteam-sealed-1"

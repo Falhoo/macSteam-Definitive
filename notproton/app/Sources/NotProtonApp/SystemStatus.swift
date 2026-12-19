@@ -342,13 +342,7 @@ final class SystemStatus {
         alert.messageText = present
             ? String(localized: "Install CrossOver \(CrossOverInstaller.defaultVersion) again?")
             : String(localized: "Install CrossOver?")
-        alert.informativeText = [
-            present
-                ? String(localized: "The copy in /Applications is replaced. The download is close to a gigabyte, from CodeWeavers.")
-                : String(localized: "The download is close to a gigabyte, from CodeWeavers, and macOS asks for your administrator password."),
-            String(localized: "macSteam activates CrossOver without a licence so that games Steam no longer runs work out of the box. We do not condone piracy: if you can, buy CrossOver from CodeWeavers. It is the one company shipping this, and buying it is what keeps CrossOver coming."),
-            String(localized: "Buy it at https://www.codeweavers.com/store"),
-        ].joined(separator: "\n\n")
+        alert.informativeText = CrossOverInstaller.purchaseMessage
         alert.addButton(withTitle: present
             ? String(localized: "Install Again…")
             : String(localized: "Download CrossOver…"))
