@@ -241,20 +241,10 @@ private struct CloudRedirectCard: View {
 
     var body: some View {
         ZStack(alignment: .trailing) {
-            // Two blobs, blurred: the glass has something to refract or it reads as
-            // a plain grey box.
-            GeometryReader { size in
-                Circle()
-                    .fill(Color.cyan.opacity(0.55))
-                    .frame(width: size.size.width * 0.55)
-                    .offset(x: size.size.width * 0.05, y: -size.size.height * 0.55)
-                    .blur(radius: 60)
-                Circle()
-                    .fill(Color.blue.opacity(0.45))
-                    .frame(width: size.size.width * 0.45)
-                    .offset(x: size.size.width * 0.55, y: size.size.height * 0.35)
-                    .blur(radius: 70)
-            }
+            Rectangle()
+                .fill(LinearGradient(
+                    colors: [Color.cyan.opacity(0.12), Color.blue.opacity(0.08), .clear],
+                    startPoint: .topLeading, endPoint: .bottomTrailing))
             .clipShape(.rect(cornerRadius: 30))
             .allowsHitTesting(false)
 

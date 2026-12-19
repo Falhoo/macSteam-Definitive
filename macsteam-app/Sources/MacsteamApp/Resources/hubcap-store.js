@@ -987,11 +987,10 @@
             let run;
             if (!result.inList) {
                 identity.style.color = '#acb2b8';
-                text.textContent = 'Not in My Games yet. macSteam can still start this game as '
-                    + 'Spacewar (480), the identity an OnlineFix runs with, without writing '
-                    + 'any game files.';
-                label = 'Route through 480';
-                run = () => setOnlineRoute(true);
+                text.textContent = 'Not in My Games yet. Add it with its real AppID by default; '
+                    + 'you can switch to Spacewar (480) later if the fix needs it.';
+                label = 'Add with real AppID';
+                run = () => setOnlineKeepID(true);
             } else if (result.keepRealAppID) {
                 identity.style.color = '#e8a54b';
                 text.textContent = 'Starts as its own AppID ('

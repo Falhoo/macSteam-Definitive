@@ -17,6 +17,7 @@
 //      point where the client parses every incoming message, before its job is
 //      dispatched.
 #include "family.h"
+#include "../constants.h"
 #include "../util/log.h"
 
 #include <stddef.h>
@@ -58,13 +59,23 @@ static int family_packet_data(const void *netPacket, const uint8_t **data, size_
     return 1;
 }
 
-int sx_family_drop_packet(const void *netPacket) {
+int sx_family_drop_packet(uint32_t eMsg, const void *netPacket) {
+    // SLSsteam only suppresses service-method messages. CProtoBufMsg exposes the
+    // parsed EMsg after the original parser returns, so avoid searching unrelated
+    // protobuf message bodies for the method name.
+    if ((eMsg & EMSG_MASK) != EMSG_SERVICE_METHOD) return 0;
+
     const uint8_t *data = NULL;
     size_t len = 0;
     if (!family_packet_data(netPacket, &data, &len)) return 0;
 
     if (len > FAMILY_PACKET_SCAN_MAX) len = FAMILY_PACKET_SCAN_MAX;
-    if (!family_packet_holds(data, len, "NotifyRunningApps")) return 0;
+    // Match the complete method name SLSsteam checks in the decoded protobuf
+    // header. Scanning raw packet bytes is the macOS fallback because this
+    // build profile has no validated CCMInterface::RecvPkt hook.
+    if (!family_packet_holds(data, len,
+                             "FamilyGroupsClient.NotifyRunningApps#1"))
+        return 0;
 
     SX_LOG_ONCE_KEY(0xF1, "family: dropped a group running-apps notification");
     return 1;

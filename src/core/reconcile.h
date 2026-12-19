@@ -15,6 +15,8 @@ void sx_reconcile_set_library_refresh_fns(uintptr_t markdirty_fn,
 void sx_reconcile_set_library_refresh_apps(const int *app_ids, int app_count);
 
 void sx_reconcile_arm_library_refresh(void);
+void sx_reconcile_arm_library_refresh_app(int app_id);
+void sx_reconcile_publish_runtime_state(void);
 
 void sx_reconcile_set_login_observed(void);
 int  sx_reconcile_login_observed(void);

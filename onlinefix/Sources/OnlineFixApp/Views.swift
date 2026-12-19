@@ -1,5 +1,6 @@
 import AppKit
 import GlassUI
+import ImageIO
 import SwiftUI
 
 // MARK: - Sidebar model
@@ -259,7 +260,112 @@ private struct GroupTitle: View {
 
 private func headerArtURL(for game: ManagedGame) -> URL? {
     if let raw = game.imageURL, let url = URL(string: raw) { return url }
-    return SteamCatalog.headerImageURL(for: game.id)
+    return nil
+}
+
+private actor OnlineFixArtworkCache {
+    static let shared = OnlineFixArtworkCache()
+    private struct Key: Hashable {
+        let url: URL
+        let pixelSize: Int
+    }
+    private var images: [Key: CGImage] = [:]
+    private var insertionOrder: [Key] = []
+    private var cachedBytes = 0
+    private var inFlight: [Key: (id: UUID, task: Task<CGImage?, Never>)] = [:]
+    private let maxCacheBytes = 24 * 1024 * 1024
+    private let maxImageBytes = 8 * 1024 * 1024
+
+    func image(for candidates: [URL], pixelSize: Int) async -> CGImage? {
+        for url in candidates {
+            if Task.isCancelled { return nil }
+            guard url.scheme?.lowercased() == "https", url.host != nil,
+                  url.user == nil, url.password == nil else { continue }
+            let key = Key(url: url, pixelSize: pixelSize)
+            if let cached = images[key] { return cached }
+            let request: Task<CGImage?, Never>
+            let requestID: UUID
+            if let existing = inFlight[key] {
+                requestID = existing.id
+                request = existing.task
+            } else {
+                requestID = UUID()
+                request = Task {
+                    guard let (data, response) = try? await URLSession.shared.data(from: url),
+                          let http = response as? HTTPURLResponse,
+                          (200..<300).contains(http.statusCode),
+                          !data.isEmpty, data.count <= self.maxImageBytes,
+                          let source = CGImageSourceCreateWithData(data as CFData, nil),
+                          let image = CGImageSourceCreateThumbnailAtIndex(
+                            source, 0,
+                            [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                             kCGImageSourceThumbnailMaxPixelSize: pixelSize,
+                             kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+                    else { return nil }
+                    return image
+                }
+                inFlight[key] = (requestID, request)
+            }
+            let image = await request.value
+            if inFlight[key]?.id == requestID { inFlight[key] = nil }
+            if let image, Task.isCancelled == false {
+                let cost = image.bytesPerRow * image.height
+                if cost <= maxCacheBytes, images[key] == nil {
+                    while cachedBytes + cost > maxCacheBytes, let oldest = insertionOrder.first {
+                        insertionOrder.removeFirst()
+                        if let removed = images.removeValue(forKey: oldest) {
+                            cachedBytes -= removed.bytesPerRow * removed.height
+                        }
+                    }
+                    images[key] = image
+                    insertionOrder.append(key)
+                    cachedBytes += cost
+                }
+                return image
+            }
+        }
+        return nil
+    }
+}
+
+private struct OnlineFixArtwork: View {
+    let urls: [URL]
+    let width: CGFloat
+    let cornerRadius: CGFloat
+    @State private var image: CGImage?
+
+    var body: some View {
+        ZStack {
+            Rectangle().fill(.primary.opacity(0.07))
+            if let image {
+                Image(decorative: image, scale: 2)
+                    .resizable().aspectRatio(contentMode: .fill)
+            } else {
+                Image(systemName: "gamecontroller")
+                    .font(.system(size: width * 0.16))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .frame(width: width, height: width * 215 / 460)
+        .clipShape(.rect(cornerRadius: cornerRadius))
+        .overlay(RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(.primary.opacity(0.08)))
+        .task(id: urls) {
+            image = nil
+            let pixels = Int((width * 2).rounded())
+            let loaded = await OnlineFixArtworkCache.shared.image(for: urls, pixelSize: pixels)
+            guard !Task.isCancelled else { return }
+            image = loaded
+        }
+    }
+}
+
+private func artworkURLs(primary: URL?, appID: Int) -> [URL] {
+    var urls: [URL] = []
+    if let primary { urls.append(primary) }
+    if let header = SteamCatalog.headerImageURL(for: appID), !urls.contains(header) {
+        urls.append(header)
+    }
+    return urls
 }
 
 // MARK: - Add Games
@@ -379,7 +485,7 @@ struct AddGamesView: View {
     private func resultRow(name: String, appID: Int, art: URL?, added: Bool,
                            action: @escaping () -> Void) -> some View {
         HStack(spacing: 16) {
-            Artwork(url: art, width: 120)
+             OnlineFixArtwork(urls: artworkURLs(primary: art, appID: appID), width: 120, cornerRadius: 14)
             VStack(alignment: .leading, spacing: 3) {
                 Text(name)
                     .font(.headline)
@@ -404,7 +510,7 @@ struct AddGamesView: View {
             .transition(.blurReplace)
         }
         .padding(12)
-        .glassEffect(.regular, in: .rect(cornerRadius: 24))
+        .glassSurface(cornerRadius: 24)
         .hoverLift()
         .animation(.snappy, value: added)
     }
@@ -429,6 +535,15 @@ struct AddGamesView: View {
 
 struct MyGamesView: View {
     @EnvironmentObject private var model: AppModel
+    @State private var searchQuery = ""
+
+    private var filteredGames: [ManagedGame] {
+        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return model.games }
+        return model.games.filter {
+            $0.name.localizedCaseInsensitiveContains(query) || String($0.id).contains(query)
+        }
+    }
 
     var body: some View {
         Group {
@@ -437,28 +552,68 @@ struct MyGamesView: View {
                     header
                         .padding(.horizontal, 32)
                         .padding(.top, 28)
+                    searchField
+                        .padding(.horizontal, 32)
+                        .padding(.top, 14)
                     GlassEmptyState(
                         symbol: "gamecontroller",
-                        title: "No games yet",
-                        message: "Add a game from the Add Games page — search it by name."
+                        title: model.isRefreshing ? "Checking your library" : "No games yet",
+                        message: model.isRefreshing
+                            ? "Reading your Steam games and installed fixes."
+                            : "Add a game from Store by searching its name."
                     )
                 }
                 .transition(.blurReplace)
             } else {
-                PageScroll(maxWidth: 860) {
-                    header
-                    LazyVStack(spacing: 12) {
-                        ForEach(model.games) { game in
-                            gameRow(game)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 28) {
+                        header
+                        searchField
+                        LazyVStack(spacing: 12) {
+                            ForEach(filteredGames) { game in
+                                gameRow(game)
+                                    .transition(.blurReplace)
+                            }
+                        }
+                        if filteredGames.isEmpty {
+                            GlassEmptyState(symbol: "magnifyingglass", title: "No matching games",
+                                            message: "Try another name or AppID.")
+                                .frame(height: 180)
                                 .transition(.blurReplace)
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 32)
+                    .padding(.vertical, 28)
                 }
+                .scrollContentBackground(.hidden)
                 .transition(.blurReplace)
             }
         }
         .animation(.smooth(duration: 0.3), value: model.games.isEmpty)
+        .animation(.snappy, value: filteredGames.map(\.id))
         .animation(.snappy, value: model.games.map(\.id))
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+            TextField("Search games by name or AppID", text: $searchQuery)
+                .textFieldStyle(.plain)
+            if !searchQuery.isEmpty {
+                Button { searchQuery = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.tertiary)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .glassEffect(.regular, in: .capsule)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var header: some View {
@@ -466,6 +621,11 @@ struct MyGamesView: View {
             title: "My Games",
             subtitle: "Games OnlineFix routes on launch. Patches apply per game."
         ) {
+            if model.isRefreshing {
+                ProgressView().controlSize(.small)
+                    .accessibilityLabel("Refreshing games")
+                    .transition(.opacity)
+            }
             if !model.games.isEmpty {
                 Text(model.games.count == 1 ? "1 game" : "\(model.games.count) games")
                     .font(.callout.weight(.medium))
@@ -486,7 +646,7 @@ struct MyGamesView: View {
                 model.openPatch(game.id)
             } label: {
                 HStack(spacing: 18) {
-                    Artwork(url: headerArtURL(for: game), width: 160, cornerRadius: 16)
+                    OnlineFixArtwork(urls: artworkURLs(primary: headerArtURL(for: game), appID: game.id), width: 160, cornerRadius: 16)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(game.name)
                             .font(.headline)
@@ -529,8 +689,11 @@ struct MyGamesView: View {
             }
         }
         .padding(14)
-        .glassEffect(.regular, in: .rect(cornerRadius: 28))
+        .glassSurface(cornerRadius: 28)
         .hoverLift()
+        .task(id: "\(game.id):\(model.warningRevision)") {
+            await model.loadFixWarning(game.id)
+        }
         .contextMenu {
             Button("Game settings…") { model.openPatch(game.id) }
             if model.fixes.contains(where: { $0.id == game.id }) {
@@ -546,14 +709,7 @@ struct MyGamesView: View {
 
     @ViewBuilder
     private func fixWarning(_ game: ManagedGame) -> some View {
-        if let state = model.fixState(game.id), case .missing = state {
-            Label("Fix files are missing or were replaced, reinstall it",
-                  systemImage: "exclamationmark.triangle.fill")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.orange)
-                .lineLimit(1)
-                .padding(.top, 2)
-        } else if let issue = model.fixIssue(game.id) {
+        if let issue = model.fixIssue(game.id) {
             Label(issue, systemImage: "exclamationmark.triangle.fill")
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.orange)
@@ -689,7 +845,7 @@ struct PatchSheetView: View {
 
     private func header(_ game: ManagedGame) -> some View {
         HStack(spacing: 16) {
-            Artwork(url: headerArtURL(for: game), width: 150, cornerRadius: 14)
+            OnlineFixArtwork(urls: artworkURLs(primary: headerArtURL(for: game), appID: game.id), width: 150, cornerRadius: 14)
             VStack(alignment: .leading, spacing: 4) {
                 Text(game.name)
                     .font(.title3.weight(.semibold))
@@ -1241,7 +1397,7 @@ struct FolderChoiceView: View {
                             .padding(.vertical, 11)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(.rect)
-                            .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 18))
+                            .glassSurface(cornerRadius: 18)
                         }
                         .buttonStyle(.plain)
                         .hoverLift()

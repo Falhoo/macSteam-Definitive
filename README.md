@@ -81,7 +81,7 @@ Every module runs **in process** inside the unified SwiftUI shell. Each project 
 | Area | Capabilities |
 | --- | --- |
 | **Install & repair** | Deploys `macsteam.dylib`, its signatures, the OnlineFix runtime and CloudRedirect's runtime into `Steam.app`, restores them after a Steam update replaces the bundle, blocks Steam client updates, uninstalls cleanly and rebuilds a clean Valve client with **Repair Steam**. Also keeps Wine's `steamclient.dylib` bridge in place. |
-| **Steam build pinning** | One client build is supported (currently `1792618285`). Install pins Steam to it, and every launch puts the client and the injected dylib back in step. |
+| **Steam build pinning** | One client build is supported (currently `1794536281`). Install pins Steam to it, and every launch puts the client and the injected dylib back in step. |
 | **Store** | Browse **LuaTools** and **Hubcap** behind one toolbar picker. Search Steam by game name or App ID with LuaTools (Discord sign-in, daily quota shown), or connect a Hubcap access key and load the library in pages of 100 to install Lua manifests directly. |
 | **Games hub** | One **Games** page with **Library**, **OnlineFix**, **Add** and **Fixes** tabs. Library shows unlocked games and nested DLC with double-click **Properties**, right-click actions, removal and row-size controls. Add searches Steam by name, takes a raw App ID, or imports a `.zip`, folder or `.lua` file. |
 | **Properties** | Three per-game tabs: **LuaTools Fixes** (install, reinstall, manifest install, drift warning, Uninstall, OnlineFix recommendation), **OnlineFix** (install, test, cancel test, uninstall, open in manager) and **Compatibility** (NotProton's per-game options, read live from its plugin declarations and written into the game's Steam launch options). |
@@ -172,7 +172,7 @@ OnlineFix Manager's pages live in the **Games** hub through the **OnlineFix** an
 
 ## Installation
 
-1. Download **macSteam-0.8.40.dmg** from the [latest release](https://github.com/Falhoo/macSteam-Definitive/releases/latest).
+1. Download **macSteam-0.8.48.dmg** from the [latest release](https://github.com/Falhoo/macSteam-Definitive/releases/latest).
 2. Open the DMG and drag **macSteam.app** to **Applications**.
 3. Eject the disk image, then launch the app from Applications. Do not run installation tasks from the mounted DMG.
 4. If macOS blocks the ad hoc-signed build, approve it in **System Settings → Privacy & Security**.

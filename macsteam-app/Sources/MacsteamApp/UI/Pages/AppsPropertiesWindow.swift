@@ -157,7 +157,14 @@ final class AppsPropertiesModel: ObservableObject {
     // MARK: OnlineFix
 
     func refreshOnlineFix() {
-        let status = OnlineFixEmbed.storeStatus(appID: appID)
+        let appID = appID
+        Task { @MainActor [weak self] in
+            let status = await OnlineFixEmbed.storeStatus(appID: appID)
+            self?.applyOnlineFixStatus(status)
+        }
+    }
+
+    private func applyOnlineFixStatus(_ status: OnlineFixStoreStatus) {
         var text: String
         if status.fixInstalled {
             text = "OnlineFix is installed."
@@ -258,10 +265,19 @@ final class AppsPropertiesModel: ObservableObject {
     }
 
     func uninstallOnlineFix() {
-        let outcome = OnlineFixEmbed.storeUninstall(appID: appID)
-        onlineMessageTone = outcome.error == nil ? .good : .warning
-        onlineMessage = outcome.message ?? outcome.error ?? ""
-        refreshOnlineFix()
+        guard !onlineBusy else { return }
+        onlineBusy = true
+        onlineMessageTone = .secondary
+        onlineMessage = "Removing OnlineFix…"
+        let appID = appID
+        Task { @MainActor [weak self] in
+            let outcome = await OnlineFixEmbed.storeUninstall(appID: appID)
+            guard let self else { return }
+            self.onlineBusy = false
+            self.onlineMessageTone = outcome.error == nil ? .good : .warning
+            self.onlineMessage = outcome.message ?? outcome.error ?? ""
+            self.refreshOnlineFix()
+        }
     }
 
     func openInManager() {

@@ -9,7 +9,8 @@
 // rewritten when its contents change.
 int sx_achiev_cache_sync_app(int app_id);
 
-/// Retry an app whose schema was not on disk yet when its sync ran.
+/// Queue an app for background cache sync. Apps whose schema is not on disk yet
+/// remain queued for another attempt.
 void sx_achiev_cache_sync_later(int app_id);
 
 // The same for every app in the config.

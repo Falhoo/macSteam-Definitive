@@ -163,13 +163,11 @@ enum SteamRestarter {
     /// second instead of the four the fixed waits used to take.
     private static func show(appID: Int, name: String, phase: String) async -> Bool {
         let deadline = Date().addingTimeInterval(90)
-        var before = ""
         var ready = false
         while Date() < deadline {
             let text = await SteamUICompat.windowText()
             // The library's own furniture: the window is drawn and the UI mounted.
             if text.contains("LIBRARY") || text.contains("Home | Games and Software") {
-                before = text
                 ready = true
                 break
             }
@@ -179,15 +177,25 @@ enum SteamRestarter {
             note("app \(appID): the client's window never came up; the game is in the library")
             return false
         }
-        for attempt in 0..<3 {
+        for _ in 0..<3 {
             _ = await SteamUICompat.openAppPage(appID: appID)
-            if attempt == 2 { break }
-            try? await Task.sleep(for: .milliseconds(350))
-            // Anything else on screen now means the ask landed.
-            if await SteamUICompat.windowText() != before { break }
+            let navigationDeadline = Date().addingTimeInterval(4)
+            var consecutiveMatches = 0
+            while Date() < navigationDeadline {
+                if await SteamUICompat.visibleLibraryAppID() == appID {
+                    consecutiveMatches += 1
+                    if consecutiveMatches == 2 {
+                        note("app \(appID)\(name.isEmpty ? "" : " (\(name))"): library page rendered (\(phase) the restart)")
+                        return true
+                    }
+                } else {
+                    consecutiveMatches = 0
+                }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
         }
-        note("app \(appID)\(name.isEmpty ? "" : " (\(name))"): the game's page was asked for (\(phase) the restart)")
-        return true
+        note("app \(appID)\(name.isEmpty ? "" : " (\(name))"): library page was requested but not confirmed (\(phase) the restart)")
+        return false
     }
 
     private static func steamIsRunning() -> Bool {

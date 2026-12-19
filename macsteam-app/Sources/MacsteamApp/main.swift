@@ -87,11 +87,12 @@ if let index = CommandLine.arguments.firstIndex(of: "--onlinefix-uninstall"),
        CommandLine.arguments.count > nameIndex + 1 {
         name = CommandLine.arguments[nameIndex + 1]
     }
-    let removed = MainActor.assumeIsolated {
-        OnlineFixCommand.uninstallGame(appID: appID, name: name)
+    Task { @MainActor in
+        let removed = await OnlineFixCommand.uninstallGame(appID: appID, name: name)
+        guard removed == 0 else { exit(removed) }
+        exit(OnlineFixSync.run())
     }
-    guard removed == 0 else { exit(removed) }
-    exit(OnlineFixSync.run())
+    dispatchMain()
 }
 
 // Keeps a game's own Steam API and relies on the routing, for a game whose fix loader
@@ -302,6 +303,9 @@ if CommandLine.arguments.contains("--install") {
         do {
             try SteamInstaller.install(sourceDylib: dylib)
             print("Installed macSteam into /Applications/Steam.app")
+            let plugins = MacGameFixEmbed.installAllNotProtonPlugins()
+            print("NotProton: \(plugins.message)")
+            guard plugins.succeeded else { exit(EXIT_FAILURE) }
             exit(EXIT_SUCCESS)
         } catch {
             FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
@@ -311,14 +315,12 @@ if CommandLine.arguments.contains("--install") {
     dispatchMain()
 }
 
-// MacGameFix's background agent: its own app runs it from a LaunchAgent to keep
-// fixes up to date without a window. Inside macSteam the same code runs from here,
-// for --mgf-agent. It never returns.
+// The MacGameFix menu-bar background agent is never used by macSteam. An old
+// LaunchAgent from an earlier version may still launch this binary with
+// --mgf-agent; leave at once instead of running the agent. The next normal app
+// launch removes that job.
 if CommandLine.arguments.contains("--mgf-agent") {
-    // Run it here on the main thread: the agent's work (Agent.pass) hops back to the
-    // main actor between steps, and under dispatchMain() the main queue is drained
-    // inside NSApplication.run(), so the tasks it starts would never run.
-    MainActor.assumeIsolated { MacGameFixEmbed.runAgent() }
+    exit(EXIT_SUCCESS)
 }
 
 if CommandLine.arguments.contains("--hubcap-store-bridge") {

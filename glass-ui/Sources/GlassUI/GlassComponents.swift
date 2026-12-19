@@ -142,6 +142,41 @@ public struct GlassSection<Content: View>: View {
     }
 }
 
+/// A light card surface for lists and scrolling pages. Live Liquid Glass on every
+/// row is expensive to recompose and render while scrolling; this keeps the subtle
+/// translucent panel and border without a backdrop blur per card.
+public struct GlassSurface: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    public var cornerRadius: CGFloat
+    public var tint: Color?
+
+    public init(cornerRadius: CGFloat, tint: Color? = nil) {
+        self.cornerRadius = cornerRadius
+        self.tint = tint
+    }
+
+    public func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        content
+            .background {
+                ZStack {
+                    shape.fill(scheme == .dark ? Color.white.opacity(0.055) : Color.white.opacity(0.55))
+                    if let tint { shape.fill(tint) }
+                }
+            }
+            .overlay {
+                shape.strokeBorder(scheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.07),
+                                   lineWidth: 0.75)
+            }
+    }
+}
+
+public extension View {
+    @MainActor func glassSurface(cornerRadius: CGFloat, tint: Color? = nil) -> some View {
+        modifier(GlassSurface(cornerRadius: cornerRadius, tint: tint))
+    }
+}
+
 public struct GlassCard<Content: View>: View {
     public var cornerRadius: CGFloat
     public var content: Content
@@ -154,7 +189,7 @@ public struct GlassCard<Content: View>: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) { content }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
+            .glassSurface(cornerRadius: cornerRadius)
     }
 }
 
@@ -224,6 +259,7 @@ public enum StatusKind: Sendable {
 
 public struct StatusDot: View {
     public let kind: StatusKind
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(kind: StatusKind) {
         self.kind = kind
@@ -235,7 +271,7 @@ public struct StatusDot: View {
             .frame(width: 8, height: 8)
             .shadow(color: kind.color.opacity(0.7), radius: 4)
             .background {
-                if kind == .ok {
+                if kind == .ok && !reduceMotion {
                     Circle()
                         .fill(kind.color.opacity(0.5))
                         .phaseAnimator([false, true]) { halo, expanded in
@@ -245,7 +281,7 @@ public struct StatusDot: View {
                         }
                 }
             }
-            .animation(.smooth, value: kind)
+            .animation(reduceMotion ? nil : .smooth, value: kind)
     }
 }
 
@@ -275,6 +311,7 @@ public struct GlassSearchField: View {
     public var onSubmit: () -> Void
 
     @FocusState private var isFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(prompt: String, text: Binding<String>, large: Bool = false,
                 onSubmit: @escaping () -> Void = {}) {
@@ -299,6 +336,7 @@ public struct GlassSearchField: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.tertiary)
+                .accessibilityLabel("Clear search")
                 .transition(.scale.combined(with: .opacity))
             }
         }
@@ -308,8 +346,8 @@ public struct GlassSearchField: View {
         .glassEffect(.regular.tint(isFocused ? Color.accentColor.opacity(0.12) : nil).interactive(), in: .capsule)
         .overlay(Capsule().strokeBorder(Color.accentColor.opacity(isFocused ? 0.45 : 0), lineWidth: 1))
         .scaleEffect(isFocused ? 1.005 : 1)
-        .animation(.smooth(duration: 0.25), value: isFocused)
-        .animation(.snappy(duration: 0.2), value: text.isEmpty)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: isFocused)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: text.isEmpty)
     }
 }
 
@@ -351,6 +389,7 @@ public struct GlassEmptyState<Actions: View>: View {
     public var actions: Actions
 
     @State private var appeared = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(symbol: String, title: String, message: String? = nil,
                 @ViewBuilder actions: () -> Actions) {
@@ -380,7 +419,9 @@ public struct GlassEmptyState<Actions: View>: View {
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
-            withAnimation(.spring(duration: 0.5, bounce: 0.35).delay(0.08)) { appeared = true }
+            withAnimation(reduceMotion ? nil : .spring(duration: 0.5, bounce: 0.35).delay(0.08)) {
+                appeared = true
+            }
         }
     }
 }
@@ -437,6 +478,7 @@ public struct GlassActionBar<Content: View>: View {
 
 /// Centered status hero with a floating action bar (Install, Repair Steam).
 public struct HeroPage<Actions: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     public let symbol: String
     public let tint: Color?
     public let title: String
@@ -460,7 +502,7 @@ public struct HeroPage<Actions: View>: View {
     public var body: some View {
         VStack(spacing: 18) {
             GlassIcon(symbol: symbol, size: 112, tint: tint)
-                .symbolEffect(.rotate, options: .repeat(.continuous), isActive: isBusy)
+                .symbolEffect(.rotate, options: .repeat(.continuous), isActive: isBusy && !reduceMotion)
             VStack(spacing: 8) {
                 Text(title)
                     .font(.system(size: 30, weight: .semibold, design: .rounded))
@@ -547,30 +589,29 @@ public struct Artwork: View {
 
 // MARK: - Motion
 
-/// Page change: the new page rises in from a soft blur while the old one dissolves.
+/// Page change: the new page rises slightly while the old one dissolves.
 public struct PageTransition: Transition {
     public init() {}
 
     public func body(content: Content, phase: TransitionPhase) -> some View {
         content
             .opacity(phase.isIdentity ? 1 : 0)
-            .blur(radius: phase.isIdentity ? 0 : 10)
             .scaleEffect(phase == .willAppear ? 0.985 : (phase == .didDisappear ? 1.01 : 1))
-            .offset(y: phase == .willAppear ? 12 : 0)
+            .offset(y: phase == .willAppear ? 6 : 0)
     }
 }
 
 /// Subtle lift on hover for clickable cards and list rows.
 public struct HoverLift: ViewModifier {
     @State private var isHovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init() {}
 
     public func body(content: Content) -> some View {
         content
-            .scaleEffect(isHovering ? 1.008 : 1)
-            .shadow(color: .black.opacity(isHovering ? 0.16 : 0), radius: isHovering ? 14 : 0, y: isHovering ? 6 : 0)
-            .animation(.smooth(duration: 0.22), value: isHovering)
+            .offset(y: isHovering && !reduceMotion ? -1 : 0)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isHovering)
             .onHover { isHovering = $0 }
     }
 }

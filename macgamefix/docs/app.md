@@ -360,26 +360,21 @@ that *Run from the menu bar*, in Settings, starts.
   - *Quit MacGameFix* stops the agent, and closes the window if it is open
     (a window installing a fix asks first), until you log in again or open the app. If it crashes, it starts again by
     itself.
-- **Updates: one for everything.** A release brings three things: MacGameFix
-  itself, the game fixes (the installers and every file they use) and the Wine
-  modules. The fixes and the modules are two catalogs, each signed and
-  versioned on its own, so new modules for a new CrossOver build come without
-  touching the fixes and neither needs a new app. To you they are one update,
-  with one choice in Settings, *Updates*, and one *Check Now*:
+- **Catalog updates.** The game fixes (the installers and every file they use),
+  Wine modules, and NotProton plugins are signed catalogs. The choice in
+  Settings, *Updates*, applies to all three:
   - *Automatic*: the agent looks once an hour and takes the fixes and the
-    modules as they come. A new MacGameFix is downloaded and checked while the
-    window is open, and starts when you choose *Relaunch*.
+    modules and plugins as they come.
   - *Ask first*: the agent checks what is new and tells you, and takes
-    nothing. *Update*, above the tabs, or *Install the Update* in the menu bar
-    takes it.
+    nothing until you choose *Update* above the tabs or *Install the Update* in
+    the menu bar.
   - *Off*: nothing is looked for.
 
   What waits shows above the tabs as one notice with one button, and the menu
   bar has one line and one command for it. The notice and the agent's
-  notification say what the update brings, in a few short lines: a catalog
-  carries them under its signature (`fixes/WHATS-NEW.txt` and
-  `engine/WHATS-NEW.txt` when it was built), and a new MacGameFix's come from
-  its release notes.
+  notification say what the catalog update brings. App releases are installed
+  by downloading and opening the new release; an embedded MacGameFix comes
+  with its macSteam release.
 
   Improvements lists, under each improvement, every CrossOver app by its release
   ("CrossOver Preview 20261015"), with a switch, and *All* and *None*. NotProton's
@@ -421,26 +416,10 @@ that *Run from the menu bar*, in Settings, starts.
     says that a game whose Keep is on gets the newer build by itself while
     *Run from the menu bar* is on. A game on this Mac that gets its first fix
     is named in a notification too.
-- **A new MacGameFix.** A new tab, an option or a fix an older app cannot
-  install needs a new app, and it comes with the same update. The agent says so
-  in a notification, the menu bar carries *Update to MacGameFix …*, and the
-  window shows it above the tabs:
-  - *What's New* opens the release's page.
-  - *Update* downloads the new app and checks it; nothing is replaced yet.
-    *Relaunch* then puts it where this one is and opens it, and the menu bar
-    item starts again from the new one. On *Automatic* it is downloaded
-    already, and only *Relaunch* is left.
-  - The download is taken only when it is signed with the same Developer ID
-    and identifier as the MacGameFix asking, every file in it is what the
-    signature sealed, and its version is the one offered and newer than this
-    one. Anything else is refused and the app stays as it was.
-  - A copy that cannot replace itself says why and sends you to the release's
-    page: one macOS runs from a read-only place (move it to Applications), one
-    in a folder your account cannot change, and a build signed ad hoc.
-  - The question goes to MacGameFix's service, which keeps a table of the
-    versions and where each one's zip is on GitHub, and to GitHub's own API when
-    the service does not answer. The app sends its version and nothing about
-    you or your Mac. A build of your own asks GitHub only.
+- **A newer MacGameFix.** App releases are installed by downloading and opening
+  the new release. When MacGameFix is embedded in macSteam, its app code comes
+  with the macSteam release; game fixes, Wine modules and NotProton plugins
+  continue to update through MacGameFix's catalog settings and agent.
 - **Reporting.** When a fix fails to install, the agent says so in a
   notification with a *Report on GitHub* button. It opens a new issue, already
   filled in with the game, the versions and the installer's last lines. Your

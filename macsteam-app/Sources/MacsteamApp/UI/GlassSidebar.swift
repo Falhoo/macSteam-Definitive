@@ -4,6 +4,7 @@ import SwiftUI
 // MARK: - Sidebar
 
 struct Sidebar: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var selection: Page?
     /// macSteam's dylib is in Steam: until it is, only the macSteam pages are shown,
     /// since the rest have nothing to list.
@@ -61,7 +62,7 @@ struct Sidebar: View {
         } label: {
             HStack(spacing: 10) {
                 SidebarIconTile(symbol: page.symbol, tint: page.tint, size: 22)
-                    .symbolEffect(.bounce, value: isSelected)
+                    .symbolEffect(.bounce, value: isSelected && !reduceMotion)
                 Text(page.title)
                     .font(.body.weight(.medium))
                     .lineLimit(1)
@@ -73,9 +74,13 @@ struct Sidebar: View {
             .contentShape(.rect(cornerRadius: 12))
             .background {
                 if isSelected {
-                    // One shared glass pill that slides between rows.
-                    Color.clear
-                        .glassEffect(.regular.tint(page.tint.opacity(0.18)).interactive(), in: .rect(cornerRadius: 12))
+                    // One shared pill that slides between rows.
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(page.tint.opacity(0.20))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(page.tint.opacity(0.28), lineWidth: 0.75)
+                        }
                         .matchedGeometryEffect(id: "selection", in: selectionNamespace)
                 } else if isHovered {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -85,15 +90,16 @@ struct Sidebar: View {
             }
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .onHover { inside in
-            withAnimation(.easeOut(duration: 0.15)) {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
                 if inside { hovered = page } else if hovered == page { hovered = nil }
             }
         }
     }
 
     private func select(_ page: Page) {
-        withAnimation(.spring(duration: 0.4, bounce: 0.22)) { selection = page }
+        withAnimation(reduceMotion ? nil : .spring(duration: 0.38, bounce: 0.18)) { selection = page }
     }
 
     private func step(_ delta: Int) {
@@ -105,6 +111,7 @@ struct Sidebar: View {
 
 /// "macSteam" title. Clicking it shows the fork credits in a popover.
 struct BrandHeader: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showingCredits = false
     @State private var isHovering = false
 
@@ -114,7 +121,7 @@ struct BrandHeader: View {
         } label: {
             HStack(spacing: 10) {
                 SidebarIconTile(symbol: "smoke.fill", tint: .teal, size: 28)
-                    .symbolEffect(.bounce, value: showingCredits)
+                    .symbolEffect(.bounce, value: showingCredits && !reduceMotion)
                 Text("macSteam")
                     .font(.system(.headline, design: .rounded))
                     .lineLimit(1)
@@ -130,7 +137,7 @@ struct BrandHeader: View {
         }
         .buttonStyle(.plain)
         .onHover { inside in
-            withAnimation(.easeOut(duration: 0.15)) { isHovering = inside }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { isHovering = inside }
         }
         .popover(isPresented: $showingCredits, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 6) {

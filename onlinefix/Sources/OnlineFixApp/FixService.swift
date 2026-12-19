@@ -609,7 +609,7 @@ enum FixService {
         recordPhotonPatch(&recipe, folder: folder)
         repatchMacBuild(recipe, folder: folder, outcome: &outcome)
         ensurePhotonMaster(&recipe, folder: folder, outcome: &outcome)
-        repatchPhotonAuth(recipe, folder: folder, outcome: &outcome)
+        _ = repatchPhotonAuth(recipe, folder: folder, outcome: &outcome)
         ensureWine(recipe, appID: appID)
         prepareLaunchOverrides(recipe: recipe, folder: folder)
         clearLaunchWarning(recipe: &recipe, outcome: &outcome, folder: folder)

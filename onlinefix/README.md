@@ -36,7 +36,7 @@ To type-check this module on its own:
 
 | file | why |
 |---|---|
-| `onlinefix.dylib` | the injected client patch |
+| `onlinefix.dylib` | the Steam-side injected client patch (universal arm64/x86_64; ad hoc signed; SHA-256 `3b10c55658fde5864254ce37f574726c112f6379cfe26705cf778e43b83e298c`) |
 | `7zz` | 7-Zip, for extracting fix archives |
 | `runtime/*.json` | Steam compatibility profiles, including **1794536281** |
 
@@ -47,8 +47,10 @@ The pages read and write the same `games.json` the stand-alone manager uses, und
 
 ## Known limits (unchanged from the stand-alone app)
 
-1. **The dylib is not rebuildable from here.** It is a compiled binary; the app can only
-   deploy it. If a future Steam build changes, the fix is a new `runtime/<build>.json`
-   profile, not a code change in this module.
+1. **The dylib's source and build revision are not recorded here.** It is a compiled,
+   universal arm64/x86_64 binary with an ad hoc signature; the app can only deploy it.
+   Record its upstream source and build instructions before replacing it. If a future
+   Steam build changes, the fix may be a new `runtime/<build>.json` profile, not a code
+   change in this module.
 2. **Online play for a Steamworks game needs the game-side package.** The Steam-side
    routing alone doesn't replace Steam's API DLL; use **Apply Fix** for that.

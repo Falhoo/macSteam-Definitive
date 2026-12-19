@@ -38,6 +38,7 @@ final class AppsModel: ObservableObject {
     let store: ConfigStore
 
     @Published private(set) var games: [Game] = []
+    @Published private(set) var searchQuery = ""
     @Published private(set) var expanded: Set<Int> = []
     @Published private(set) var selection: Set<Int> = []
     @Published private(set) var rowHeight: CGFloat
@@ -97,12 +98,14 @@ final class AppsModel: ObservableObject {
                 order.append(Game(appID: id, dlc: []))
             }
         }
-        games = order
+        if order != games { games = order }
 
         let gameIDs = Set(order.map(\.appID))
-        expanded.formIntersection(gameIDs)
+        let keptExpanded = expanded.intersection(gameIDs)
+        if keptExpanded != expanded { expanded = keptExpanded }
         let visible = Set(visibleIDs)
-        selection.formIntersection(visible)
+        let keptSelection = selection.intersection(visible)
+        if keptSelection != selection { selection = keptSelection }
         if let anchor = selectionAnchor, !visible.contains(anchor) { selectionAnchor = nil }
     }
 
@@ -115,17 +118,42 @@ final class AppsModel: ObservableObject {
 
     /// Rows on screen, top to bottom: each game, then its DLC when it is expanded.
     private var visibleIDs: [Int] {
-        games.flatMap { game in
+        filteredGames.flatMap { game in
             [game.appID] + (expanded.contains(game.appID) ? game.dlc : [])
         }
+    }
+
+    var filteredGames: [Game] {
+        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return games }
+        return games.filter { game in
+            ([game.appID] + game.dlc).contains { appID in
+                String(appID).contains(query)
+                    || displayName(for: appID).localizedCaseInsensitiveContains(query)
+            }
+        }
+    }
+
+    func updateSearch(_ query: String) {
+        if searchQuery != query { searchQuery = query }
+        let visible = Set(visibleIDs)
+        let keptSelection = selection.intersection(visible)
+        if keptSelection != selection { selection = keptSelection }
+        if let anchor = selectionAnchor, !visible.contains(anchor) { selectionAnchor = nil }
     }
 
     // MARK: Names & art
 
     private func resolveAll() {
         art.load(appIDs, artWidth: Self.decodeWidth,
-                 onName: { [weak self] id, name in self?.resolvedNames[id] = name },
-                 onArt: { [weak self] id, image in self?.images[id] = image })
+                 onName: { [weak self] id, name in
+                     guard let self, self.resolvedNames[id] != name else { return }
+                     self.resolvedNames[id] = name
+                 },
+                 onArt: { [weak self] id, image in
+                     guard let self, self.images[id] !== image else { return }
+                     self.images[id] = image
+                 })
     }
 
     // Store name, then persisted lua name, then bare id, so unresolved ids still read.
@@ -384,8 +412,14 @@ struct AppsPage: View {
                     title: "Unlocked",
                     subtitle: "The games macSteam unlocks. Double-click a game for its properties; select games and press Delete to remove them."
                 )
+                searchField
+                if model.filteredGames.isEmpty {
+                    GlassEmptyState(symbol: "magnifyingglass", title: "No matching games",
+                                    message: "Try another name or AppID.")
+                        .frame(height: 180)
+                }
                 LazyVStack(spacing: 10) {
-                    ForEach(model.games) { game in
+                    ForEach(model.filteredGames) { game in
                         AppCardRow(model: model, game: game, artHeight: artHeight,
                                    focusList: { listFocused = true })
                     }
@@ -393,8 +427,7 @@ struct AppsPage: View {
             }
             .padding(.horizontal, 32)
             .padding(.vertical, 24)
-            .frame(maxWidth: 900)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: .leading)
             // A click on empty space clears the selection.
             .background {
                 Color.clear
@@ -427,6 +460,28 @@ struct AppsPage: View {
             return .handled
         }
         .animation(.snappy, value: model.expanded)
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+            TextField("Search games by name or AppID", text: Binding(
+                get: { model.searchQuery }, set: { model.updateSearch($0) }))
+                .textFieldStyle(.plain)
+            if !model.searchQuery.isEmpty {
+                Button { model.updateSearch("") } label: {
+                    Image(systemName: "xmark.circle.fill")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.tertiary)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .glassEffect(.regular, in: .capsule)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Floating glass capsule with the art size slider (Option-click resets it).
@@ -483,8 +538,8 @@ private struct AppCardRow: View {
             }
         }
         .clipShape(.rect(cornerRadius: 26))
-        .glassEffect(isSelected ? .regular.tint(Color.accentColor.opacity(0.22)) : .regular,
-                     in: .rect(cornerRadius: 26))
+        .glassSurface(cornerRadius: 26,
+                      tint: isSelected ? Color.accentColor.opacity(0.22) : nil)
         .overlay {
             RoundedRectangle(cornerRadius: 26)
                 .strokeBorder(Color.accentColor.opacity(isSelected ? 0.55 : 0), lineWidth: 1.5)

@@ -238,7 +238,12 @@ static void setup_library_refresh(const sx_resolve_result_t *resolved,
 
     sx_reconcile_set_library_refresh_apps(cfg->app_ids, cfg->app_count);
 
-    sx_reconcile_arm_library_refresh();
+    // GetSubscribedApps injects the configured apps into Steam's initial
+    // subscription response. A native refresh here runs synchronously on the
+    // first ownership IPC call, marks every configured app dirty, and recomputes
+    // the entire library before that call can return. Keep native refreshes for
+    // explicit live additions and cache updates instead of every Steam startup.
+    SX_LOG("[reconcile] skipped full startup refresh; subscribed apps are injected on demand");
 
     sx_reconcile_enable_live_reload();
 }

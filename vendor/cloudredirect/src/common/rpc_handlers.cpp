@@ -572,13 +572,18 @@ RpcResult HandleGetChangelist(uint32_t appId, const std::vector<PB::Field>& reqB
 
     // Wait for any in-flight publish so the cloud fetch below sees post-upload CN.
     // Without this, a rapid quit→launch reads stale state. Typically instant.
+    bool pendingPublishReady = true;
     if (CloudStorage::IsCloudActive())
-        CloudStorage::WaitForPendingPublish(accountId, appId);
+        // Leave room for the existing 12s cloud-fetch deadline under Steam's
+        // 15s main-loop watchdog.
+        pendingPublishReady = CloudStorage::WaitForPendingPublish(accountId, appId, 1000);
 
     std::optional<CloudStorage::StateFetchResult> preparedState;
 #ifdef __APPLE__
-    preparedState = LaunchPreparation::State(accountId, appId);
-    if (!preparedState) LaunchPreparation::WarmStartup(accountId, appId);
+    if (pendingPublishReady) {
+        preparedState = LaunchPreparation::State(accountId, appId);
+        if (!preparedState) LaunchPreparation::WarmStartup(accountId, appId);
+    }
 #endif
 
     // Fast path: if full manifest already sent this session and cloud CN unchanged,
@@ -597,12 +602,26 @@ RpcResult HandleGetChangelist(uint32_t appId, const std::vector<PB::Field>& reqB
                 cachedBuildId = GetCachedAppBuildIdHwm(accountId, appId);
             }
         }
-        if (repeatCall) {
+        if (repeatCall && !pendingPublishReady) {
+            std::lock_guard<std::mutex> lock(g_fullManifestSentMutex);
+            g_fullManifestSentApps.erase(cacheKey);
+            g_cachedCloudCN.erase(cacheKey);
+            g_cachedAppBuildIdHwm.erase(cacheKey);
+        } else if (repeatCall) {
             // CN probe; on change, invalidate cache and fall through to full fetch.
             bool probeNeeded = CloudStorage::IsCloudActive() && cachedCN > 0;
-            uint64_t remoteCN = probeNeeded
-                ? (preparedState ? preparedState->state.cn
-                                 : CloudStorage::FetchCloudCN(accountId, appId)) : cachedCN;
+            // A live CN probe can block in provider I/O outside the bounded state
+            // fetch. If launch preparation has no ready snapshot, invalidate this
+            // shortcut and let the normal bounded fetch decide.
+            bool forceFullFetch = probeNeeded && !preparedState;
+            if (forceFullFetch) {
+                std::lock_guard<std::mutex> lock(g_fullManifestSentMutex);
+                g_fullManifestSentApps.erase(cacheKey);
+                g_cachedCloudCN.erase(cacheKey);
+                g_cachedAppBuildIdHwm.erase(cacheKey);
+            }
+            uint64_t remoteCN = forceFullFetch ? 0 :
+                (probeNeeded ? preparedState->state.cn : cachedCN);
             if (probeNeeded && remoteCN == 0) {
                 // Probe failed; invalidate cache and fall through to full fetch.
                 LOG("[NS-CL] GetAppFileChangelist app=%u: CN probe failed, invalidating cache",
@@ -644,9 +663,12 @@ RpcResult HandleGetChangelist(uint32_t appId, const std::vector<PB::Field>& reqB
     // Timeout/FetchFailed/ParseFailed: cloud state is UNKNOWN, not empty. Must never
     // present authoritative-empty (is_only_delta=0, CN=0) -- Steam reads that as
     // "cloud empty" and uploads local over a newer cloud save (the rollback bug).
-    bool inconclusiveFetch = false;
+    bool inconclusiveFetch = !pendingPublishReady;
 
-    if (CloudStorage::IsCloudActive()) {
+    if (!pendingPublishReady) {
+        LOG("[NS-CL] GetAppFileChangelist app=%u: pending publish did not finish; serving local delta",
+            appId);
+    } else if (CloudStorage::IsCloudActive()) {
         SetRpcCrashContext("GetChangelist:fetch-cloud", "Cloud.GetAppFileChangelist#1", appId);
         // Bounded: timeout falls through to local-manifest fallback (background fetch
         // warms cache). Stay under the 15s BMainLoop watchdog.
@@ -1399,22 +1421,26 @@ RpcResult HandleBeginBatch(uint32_t appId, const std::vector<PB::Field>& reqBody
     // If a previous batch's cloud publish is still in-flight, wait for it so
     // FetchCloudStateForServe sees the fresh CN. Typically a no-op (single batch)
     // or instant (publish already landed between batches).
-    CloudStorage::WaitForPendingPublish(accountId, appId);
+    if (!CloudStorage::WaitForPendingPublish(accountId, appId, 1000)) {
+        LOG("[NS] BeginBatch app=%u: prior publish still active -- failing batch", appId);
+        return RpcResult(PB::Writer(), kEResultFail);
+    }
 
     // The CN returned here is what Steam records as synced and what we must publish
     // at CompleteBatch -- they have to match, or Steam re-downloads what it just
-    // uploaded. Assign max(local, cloud)+1, strictly above whatever the cloud holds.
+    // uploaded. Bound the foreground fetch; on timeout the existing fail path below
+    // leaves the batch unstarted so Steam can retry without risking a regressive CN.
     uint64_t localCN = LocalStorage::GetChangeNumber(accountId, appId);
     uint64_t cloudCN = 0;
     if (CloudStorage::IsCloudActive()) {
-        // Runs on Steam's BeginAppUploadBatch thread; time it (serve-cached, usually
-        // fast, but a cache miss does a live fetch that could stall the main loop).
+        // Runs on Steam's BeginAppUploadBatch thread. The bounded fetch reuses the
+        // fresh serve cache and lets a background read warm it on a miss.
         auto tbb = std::chrono::steady_clock::now();
-        auto cloud = CloudStorage::FetchCloudStateForServe(accountId, appId);
+        auto cloud = CloudStorage::FetchCloudStateBounded(accountId, appId, 12000);
         auto bbMs = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - tbb).count();
         if (bbMs > 500)
-            LOG("[NS] BeginBatch app=%u: FetchCloudStateForServe took %lldms "
+            LOG("[NS] BeginBatch app=%u: bounded cloud-state fetch took %lldms "
                 "(on Steam's thread)", appId, (long long)bbMs);
         if (cloud.status == CloudStorage::StateFetchStatus::Ok) {
             cloudCN = cloud.state.cn;

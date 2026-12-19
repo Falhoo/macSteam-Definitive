@@ -64,8 +64,49 @@ enum SteamUICompat {
         return value
     }
 
+    /// The Steam shell's window URL stays on `index.html`; Steam exposes the
+    /// selected client route in a lightweight tracking target instead. Confirm
+    /// the requested AppID from that target rather than treating any text change
+    /// in the window as a successful navigation.
+    static func visibleLibraryAppID() async -> Int? {
+        libraryAppID(inTrackingTargetURLs: (await allTargets()).map(\.url))
+    }
+
+    static func libraryAppID(inTrackingTargetURLs urls: [String]) -> Int? {
+        let commentRegex = try! NSRegularExpression(pattern: #"<!--(.*?)-->"#,
+                                                     options: [.dotMatchesLineSeparators])
+        var found = Set<Int>()
+        for raw in urls where raw.lowercased().hasPrefix("data:text/html,") {
+            guard let decoded = raw.removingPercentEncoding else { continue }
+            let fullRange = NSRange(decoded.startIndex..., in: decoded)
+            for match in commentRegex.matches(in: decoded, range: fullRange) {
+                guard let commentRange = Range(match.range(at: 1), in: decoded) else { continue }
+                let comment = String(decoded[commentRange])
+                guard comment.hasPrefix("tracking:") else { continue }
+                guard let separator = comment.lastIndex(of: ":") else { continue }
+                let route = comment[comment.index(after: separator)...]
+                let prefix = "/library/app/"
+                guard route.hasPrefix(prefix) else { continue }
+                let idAndSuffix = route.dropFirst(prefix.count)
+                let endOfID = idAndSuffix.firstIndex(where: { $0 == "/" || $0 == "?" || $0 == "#" })
+                let id = endOfID.map { idAndSuffix[..<$0] } ?? idAndSuffix[...]
+                let suffix = endOfID.map { idAndSuffix[$0...] } ?? idAndSuffix[idAndSuffix.endIndex...]
+                guard suffix.isEmpty || suffix.first == "/" || suffix.first == "?" || suffix.first == "#",
+                      !id.isEmpty,
+                      id.allSatisfy({ $0.isASCII && $0.isNumber }),
+                      let appID = Int(id), appID > 0 else { continue }
+                found.insert(appID)
+            }
+        }
+        return found.count == 1 ? found.first : nil
+    }
+
     private static func evaluate(_ expression: String) async -> Bool {
+        guard !Task.isCancelled else { return false }
         if await evaluateDirect(expression) { return true }
+        // Do not fall through to the attached-target path when a caller cancelled
+        // the direct socket request; it would issue the same Steam command again.
+        guard !Task.isCancelled else { return false }
         return await evaluateAttached(expression)
     }
 
@@ -73,6 +114,7 @@ enum SteamUICompat {
 
     private static func evaluateDirect(_ expression: String) async -> Bool {
         guard let target = await uiTarget(), let endpoint = target.endpoint else { return false }
+        guard !Task.isCancelled else { return false }
         guard let reply = await roundTrip(endpoint, payload: evaluatePayload(expression)) else {
             return false
         }
@@ -82,7 +124,9 @@ enum SteamUICompat {
     // MARK: - Attach through a page Steam already lets us talk to
 
     private static func evaluateAttached(_ expression: String) async -> Bool {
+        guard !Task.isCancelled else { return false }
         let targets = await allTargets()
+        guard !Task.isCancelled else { return false }
         guard let ui = targets.first(where: { isUIRealm($0) }),
               let anchor = targets.first(where: { $0.isAttachablePage }),
               let endpoint = anchor.endpoint else { return false }
@@ -146,6 +190,22 @@ enum SteamUICompat {
 
     private static func receive(matching id: Int,
                                 on socket: URLSessionWebSocketTask) async -> [String: Any]? {
+        let deadline = Task {
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            socket.cancel(with: .goingAway, reason: nil)
+        }
+        defer { deadline.cancel() }
+        return await withTaskCancellationHandler {
+            await receiveMessages(matching: id, on: socket)
+        } onCancel: {
+            deadline.cancel()
+            socket.cancel(with: .goingAway, reason: nil)
+        }
+    }
+
+    private static func receiveMessages(matching id: Int,
+                                        on socket: URLSessionWebSocketTask) async -> [String: Any]? {
         for _ in 0..<20 {
             guard let message = try? await socket.receive() else { return nil }
             let data: Data

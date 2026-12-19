@@ -3,13 +3,14 @@
 #include "../config/config.h"
 #include "../constants.h"
 #include "../util/log.h"
+#include <stdatomic.h>
 #include <string.h>
 
-static int g_applist_requested = 0;
+static atomic_int g_applist_requested = 0;
+static atomic_int g_subscribed_list_complete = 0;
 
 void sx_apps_force_ready(void) {
-    if (!g_applist_requested) {
-        g_applist_requested = 1;
+    if (!atomic_exchange_explicit(&g_applist_requested, 1, memory_order_acq_rel)) {
         SX_LOG("ownership spoofing force-enabled (late injection)");
     }
 }
@@ -27,11 +28,11 @@ static void app_ownership_unlock(const sx_config_t *cfg, AppOwnershipInfo_t *inf
         info->owner = ownerAccountId ? ownerAccountId : 1;
         info->realOwner = 0;
         info->familyShared = 0;
+        info->subId = cfg->pkg_count > 0 ? cfg->package_ids[0] : 0;
+        info->purchaseTime = FAKE_PURCHASE_TIME;
     }
 
-    info->subId = cfg->pkg_count > 0 ? cfg->package_ids[0] : 0;
     info->releaseState = RELEASE_STATE_RELEASED;
-    info->purchaseTime = FAKE_PURCHASE_TIME;
 
     info->licensePermanent = info->familyShared ? 0 : 1;
     info->retailLicense = 0;
@@ -57,14 +58,14 @@ int sx_apps_spoof_ownership(uint32_t appId, int origResult,
     if (!g_cfg || !sx_config_has_app(g_cfg, (int)appId))
         return origResult;
 
-    if (!g_applist_requested)
+    if (!atomic_load_explicit(&g_applist_requested, memory_order_acquire))
         return origResult;
 
     // SLSsteam unlocks every added app, whether or not Steam already answered
     // yes: an owned family copy must not have its borrowed flag cleared, and a
     // borrowed copy must not be timed out.
-    SX_LOG_ONCE_KEY(appId, "CheckAppOwnership: UNLOCKING appid %u (orig=%d, acctId=%u)",
-                    appId, origResult, ownerAccountId);
+    SX_DBG("CheckAppOwnership: UNLOCKING appid %u (orig=%d, acctId=%u)",
+           appId, origResult, ownerAccountId);
 
     app_ownership_unlock(g_cfg, info, ownerAccountId);
     return 1;
@@ -76,19 +77,21 @@ int sx_apps_is_owned_for_depot(uint32_t appId, uint32_t depotCtxAppId, int origR
     if (origResult || !g_cfg || !sx_config_has_app(g_cfg, (int)appId))
         return origResult;
 
-    if (!g_applist_requested)
+    if (!atomic_load_explicit(&g_applist_requested, memory_order_acquire))
         return origResult;
 
-    SX_LOG_ONCE_KEY(appId, "BIsAppOwnedForDepot: SPOOFING owned for appid %u (depotCtx=%u, orig=%d)",
-                    appId, depotCtxAppId, origResult);
+    SX_DBG("BIsAppOwnedForDepot: SPOOFING owned for appid %u (depotCtx=%u, orig=%d)",
+           appId, depotCtxAppId, origResult);
     return 1;
 }
 
 uint32_t sx_apps_inject_subscribed(uint32_t *appids, uint32_t max_apps, uint32_t count) {
+    atomic_store(&g_subscribed_list_complete, 0);
     sx_config_t *g_cfg = sx_config_current;
     if (!g_cfg || g_cfg->app_count == 0) return count;
 
     int to_inject = 0;
+    int complete = 1;
     for (int i = 0; i < g_cfg->app_count; i++) {
         uint32_t app = (uint32_t)g_cfg->app_ids[i];
         int found = 0;
@@ -118,16 +121,20 @@ uint32_t sx_apps_inject_subscribed(uint32_t *appids, uint32_t max_apps, uint32_t
         if (!found && count < max_apps) {
             appids[count] = app;
             count++;
-            SX_LOG_ONCE_KEY(app, "GetSubscribedApps: injected appid %u (now %u total)", app, count);
-        }
+            SX_DBG("GetSubscribedApps: injected appid %u (now %u total)", app, count);
+        } else if (!found) complete = 0;
     }
+    atomic_store(&g_subscribed_list_complete, complete);
 
-    if (!g_applist_requested) {
-        g_applist_requested = 1;
+    if (!atomic_exchange_explicit(&g_applist_requested, 1, memory_order_acq_rel)) {
         SX_LOG("GetSubscribedApps: applist populated, ownership spoofing enabled");
     }
 
     return count;
+}
+
+int sx_apps_subscribed_list_complete(void) {
+    return atomic_load(&g_subscribed_list_complete);
 }
 
 int sx_apps_is_subscribed(uint32_t appId, int origResult) {
@@ -136,7 +143,7 @@ int sx_apps_is_subscribed(uint32_t appId, int origResult) {
     if (origResult || !g_cfg || !sx_config_has_app(g_cfg, (int)appId))
         return origResult;
 
-    SX_LOG_ONCE_KEY(appId, "BIsSubscribedApp: SPOOFING subscribed for appid %u (orig=%d)",
-                    appId, origResult);
+    SX_DBG("BIsSubscribedApp: SPOOFING subscribed for appid %u (orig=%d)",
+           appId, origResult);
     return 1;
 }

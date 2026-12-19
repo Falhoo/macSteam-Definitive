@@ -16,6 +16,32 @@ using HttpUtil::HttpResp;
 // HTTP 429/403 hit counter for batch throughput telemetry.
 std::atomic<uint64_t> g_rateLimitHits{0};
 
+// A rate-limited provider stays busy for a short window. Retrying every request
+// during that window makes Steam's foreground cloud RPC spend the whole retry
+// budget waiting for responses that are known to fail. Return the original
+// rate-limit shape immediately and let callers use their existing safe fallback.
+static std::atomic<int64_t> g_rateLimitedUntilMs{0};
+static constexpr int64_t kRateLimitCooldownMs = 10000;
+
+static int64_t RateLimitNowMs() {
+    using namespace std::chrono;
+    return (int64_t)duration_cast<milliseconds>(
+        steady_clock::now().time_since_epoch()).count();
+}
+
+bool CloudProviderBase::RateLimitCoolingDown() {
+    if (RateLimitNowMs() >= g_rateLimitedUntilMs.load(std::memory_order_relaxed))
+        return false;
+    g_rateLimitHits.fetch_add(1, std::memory_order_relaxed);
+    return true;
+}
+
+void CloudProviderBase::MarkRateLimited() {
+    g_rateLimitHits.fetch_add(1, std::memory_order_relaxed);
+    g_rateLimitedUntilMs.store(RateLimitNowMs() + kRateLimitCooldownMs,
+                               std::memory_order_relaxed);
+}
+
 // In-flight upload byte cap (see header). Default 24 MB; overridden from
 // config.json "upload_inflight_mb" at DLL init.
 std::atomic<uint64_t> g_uploadInFlightCapBytes{24ull << 20};
@@ -53,13 +79,14 @@ bool CloudProviderBase::ParsePath(const std::string& path,
 
 void CloudProviderBase::ThrottleApiCall() {
     using namespace std::chrono;
+    const uint64_t minSpacingMs = MinApiCallSpacingMs();
     uint64_t desired, last;
     do {
         last = m_lastApiCallTick.load(std::memory_order_acquire);
         uint64_t now = (uint64_t)duration_cast<milliseconds>(
             steady_clock::now().time_since_epoch()).count();
-        // 60ms min spacing (~16 req/s); headroom over Google's ~10 req/s soft limit.
-        desired = (last != 0 && now < last + 60) ? last + 60 : now;
+        desired = (last != 0 && now < last + minSpacingMs)
+                      ? last + minSpacingMs : now;
     } while (!m_lastApiCallTick.compare_exchange_weak(last, desired,
                 std::memory_order_acq_rel, std::memory_order_acquire));
     uint64_t now = (uint64_t)duration_cast<milliseconds>(
@@ -232,12 +259,21 @@ HttpResp CloudProviderBase::ApiRequest(const char* method, const std::string& pa
                                         const std::string& body,
                                         const std::string& contentType) {
     // Exponential backoff with jitter: base 1s, factor 2x, up to 5 attempts.
-    // Retries on rate-limit (429 / 403+rateLimitExceeded) AND timeout (HTTP 0).
+    // Timeouts are retried. Rate-limit replies open a short cooldown and return
+    // immediately so Steam's foreground RPC can take its local fallback.
     static constexpr int kMaxAttempts = 5;
     static thread_local std::mt19937 rng{std::random_device{}()};
 
     HttpResp lastResp;
     for (int attempt = 0; attempt < kMaxAttempts; ++attempt) {
+        // Check before any retry backoff so requests during an open cooldown
+        // fail fast instead of sleeping for another attempt first.
+        if (RateLimitCoolingDown()) {
+            HttpResp busy;
+            busy.status = 403;
+            busy.body = R"({"error":{"errors":[{"reason":"rateLimitExceeded"}]}})";
+            return busy;
+        }
         if (attempt > 0) {
             int baseMs = 1000 * (1 << (attempt - 1)); // 1s, 2s, 4s, 8s
             int jitter = std::uniform_int_distribution<int>(0, baseMs / 2)(rng);
@@ -264,11 +300,15 @@ HttpResp CloudProviderBase::ApiRequest(const char* method, const std::string& pa
         bool rateLimited = IsRateLimited(lastResp.status, lastResp.body);
         bool timedOut = (lastResp.status == 0);
         if (!rateLimited && !timedOut) return lastResp;
-        if (rateLimited)
-            g_rateLimitHits.fetch_add(1, std::memory_order_relaxed);
-        LOG("%s %s (%s attempt %d, HTTP %d), retrying",
-            LogTag(), rateLimited ? "Rate limited" : "Timeout",
-            method, attempt + 1, lastResp.status);
+        if (rateLimited) {
+            MarkRateLimited();
+            LOG("%s Rate limited (%s attempt %d, HTTP %d), cooling down %lldms",
+                LogTag(), method, attempt + 1, lastResp.status,
+                (long long)kRateLimitCooldownMs);
+            return lastResp;
+        }
+        LOG("%s Timeout (%s attempt %d, HTTP %d), retrying",
+            LogTag(), method, attempt + 1, lastResp.status);
     }
     LOG("%s Retries exhausted for %s %s (HTTP %d)", LogTag(), method, path.c_str(), lastResp.status);
     return lastResp;

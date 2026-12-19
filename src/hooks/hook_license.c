@@ -8,6 +8,39 @@
 #include "../steam_types.h"
 #include "../util/log.h"
 #include <stdint.h>
+#include <stdatomic.h>
+#include <time.h>
+
+static atomic_uint g_slow_packet_hook_logs = 0;
+
+static uint64_t packet_hook_clock_ns(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+    return (uint64_t)ts.tv_sec * UINT64_C(1000000000) + (uint64_t)ts.tv_nsec;
+}
+
+static void log_slow_packet_hook(uint64_t started, uint64_t parsed,
+                                 uint64_t family_checked, uint64_t finished) {
+    if (!started || !parsed || !family_checked || !finished || finished < started ||
+        parsed < started || family_checked < parsed || finished < family_checked)
+        return;
+
+    const uint64_t parse_ns = parsed - started;
+    const uint64_t family_ns = family_checked - parsed;
+    const uint64_t other_ns = finished - family_checked;
+    if (parse_ns < UINT64_C(100000000) && family_ns < UINT64_C(100000000) &&
+        other_ns < UINT64_C(100000000))
+        return;
+
+    unsigned logged = atomic_fetch_add_explicit(&g_slow_packet_hook_logs, 1,
+                                                memory_order_relaxed);
+    if (logged >= 12) return;
+    SX_WARN("[family-timing] InitFromPacket total=%.3fms parse=%.3fms family-check=%.3fms license-work=%.3fms",
+            (double)(finished - started) / 1000000.0,
+            (double)parse_ns / 1000000.0,
+            (double)family_ns / 1000000.0,
+            (double)other_ns / 1000000.0);
+}
 
 
 static void *orig_BLoggedOn = NULL;
@@ -27,22 +60,34 @@ typedef uint64_t (*fn_InitFromPacket)(void *self, void *packet);
 
 static uint64_t hook_InitFromPacket(void *self, void *packet) {
     fn_InitFromPacket orig = (fn_InitFromPacket)orig_InitFromPacket;
+    uint64_t started = packet_hook_clock_ns();
     uint64_t result = orig(self, packet);
+    uint64_t parsed = packet_hook_clock_ns();
 
-    if (sx_hook_passthrough("InitFromPacket"))
+    if (sx_hook_passthrough("InitFromPacket")) {
+        log_slow_packet_hook(started, parsed, parsed, packet_hook_clock_ns());
         return result;
+    }
 
-    if (!packet)
+    if (!packet) {
+        log_slow_packet_hook(started, parsed, parsed, packet_hook_clock_ns());
         return result;
+    }
 
     // SLSsteam drops Steam Families' running-apps notification in RecvPkt so the
     // group's single-running-copy rule never fires. This is the same packet at
     // the point macSteam can reach: a notification, so nothing waits for a
     // reply, and the client skips a message it could not parse.
-    if (sx_family_drop_packet(packet))
+    uint32_t eMsg = self ? ((CProtoBufMsg_t *)self)->eMsg : 0;
+    if (sx_family_drop_packet(eMsg, packet)) {
+        uint64_t family_checked = packet_hook_clock_ns();
+        log_slow_packet_hook(started, parsed, family_checked, family_checked);
         return 0;
+    }
+    uint64_t family_checked = packet_hook_clock_ns();
 
     sx_license_inject_from_packet((CProtoBufMsg_t *)self);
+    log_slow_packet_hook(started, parsed, family_checked, packet_hook_clock_ns());
     return result;
 }
 

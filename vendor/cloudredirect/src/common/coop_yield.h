@@ -3,6 +3,7 @@
 // Re-enters Steam's scheduler; MUST be called holding no CR mutex.
 
 #include <functional>
+#include <chrono>
 #include <mutex>
 
 namespace CoopYield {
@@ -25,6 +26,7 @@ void YieldNow();
 
 // Wait cooperatively until done() returns true. No CR mutex held.
 void PumpUntil(const std::function<bool()>& done);
+bool PumpUntilFor(const std::function<bool()>& done, std::chrono::milliseconds timeout);
 
 // Acquire mtx cooperatively (try_lock + yield loop). No CR mutex held.
 std::unique_lock<std::mutex> LockCooperatively(std::mutex& mtx);

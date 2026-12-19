@@ -12,10 +12,11 @@ enum PackageFetcher {
         let size: Int64
     }
 
-    static func stageFromValve(progress: (@Sendable (String) -> Void)? = nil) throws {
+    static func stageFromValve(in stagingDir: URL,
+                               progress: (@Sendable (String) -> Void)? = nil) throws {
         let fm = FileManager.default
-        try Paths.ensureDir(Paths.packageDir)
-        try writePinnedManifest(fm: fm)
+        try Paths.ensureDir(stagingDir)
+        try writePinnedManifest(in: stagingDir, fm: fm)
         let text = PinnedManifest.text
 
         let components = parse(text)
@@ -24,7 +25,7 @@ enum PackageFetcher {
                           detail: "The client manifest listed no component files.")
         }
 
-        let needed = components.filter { !fileValid($0, in: Paths.packageDir, fm: fm) }
+        let needed = components.filter { !fileValid($0, in: stagingDir, fm: fm) }
         if needed.isEmpty {
             progress?("Client files already staged")
             return
@@ -32,23 +33,24 @@ enum PackageFetcher {
 
         let totalMB = needed.reduce(Int64(0)) { $0 + $1.size } / 1_000_000
         progress?("Downloading \(needed.count) client files from Valve (\(totalMB) MB)")
-        try download(needed, into: Paths.packageDir, progress: progress)
+        try download(needed, into: stagingDir, progress: progress)
     }
 
     // MARK: - Manifest
 
-    /// Replace the on-disk client manifest with the pinned build's, so the local
-    /// package server offers (and Steam installs) that build instead of the live one.
-    private static func writePinnedManifest(fm: FileManager) throws {
+    /// Put the pinned manifest beside the downloaded payload in the private server
+    /// root. Steam's installed manifests must remain updater-owned evidence.
+    static func writePinnedManifest(in stagingDir: URL) throws {
+        try writePinnedManifest(in: stagingDir, fm: .default)
+    }
+
+    private static func writePinnedManifest(in stagingDir: URL, fm: FileManager) throws {
         let data = Data(PinnedManifest.text.utf8)
-        for name in ["steam_client_signed-2_osx.manifest", "steam_client_signed_osx.manifest"] {
-            try? fm.removeItem(at: Paths.packageDir.appendingPathComponent(name))
-        }
         // The .manifest name is what's read back for version detection;
         // the bare name is what Steam requests from -overridepackageurl.
         for name in ["steam_client_osx.manifest", "steam_client_osx"] {
             do {
-                try data.write(to: Paths.packageDir.appendingPathComponent(name), options: .atomic)
+                try data.write(to: stagingDir.appendingPathComponent(name), options: .atomic)
             } catch {
                 throw StepFailure(step: "Write manifest", detail: error.localizedDescription)
             }

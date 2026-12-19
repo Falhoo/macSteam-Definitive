@@ -13,6 +13,7 @@ final class StoreModel: ObservableObject {
     let hubcap: HubcapStoreModel
 
     @Published private(set) var provider = LuaProvider.current
+    @Published var showingImport = false
 
     private var subscriptions: Set<AnyCancellable> = []
 
@@ -37,6 +38,8 @@ final class StoreModel: ObservableObject {
         LuaProvider.current = provider
     }
 
+    func showImport() { showingImport = true }
+
     private func providerDidChange() {
         provider = LuaProvider.current
         luaTools.providerDidChange()
@@ -45,6 +48,7 @@ final class StoreModel: ObservableObject {
 
 struct StorePage: View {
     @ObservedObject var model: StoreModel
+    @ObservedObject var imports: ImportModel
 
     var body: some View {
         Group {
@@ -61,6 +65,14 @@ struct StorePage: View {
         .frame(maxWidth: 820)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .toolbar {
+            ToolbarItem(placement: .automatic) {
+                Button {
+                    model.showImport()
+                } label: {
+                    Label("Import a file…", systemImage: "square.and.arrow.down")
+                }
+                .help("Import a Lua or unlock file from disk")
+            }
             ToolbarItem(placement: .primaryAction) {
                 Picker("Lua source", selection: Binding(get: { model.provider },
                                                         set: { model.setProvider($0) })) {
@@ -71,6 +83,21 @@ struct StorePage: View {
                 .fixedSize()
                 .help("Lua source")
             }
+        }
+        .sheet(isPresented: $model.showingImport) {
+            VStack(spacing: 0) {
+                HStack {
+                    Text("Import from a file")
+                        .font(.title3.weight(.semibold))
+                    Spacer()
+                    Button("Done") { model.showingImport = false }
+                        .keyboardShortcut(.cancelAction)
+                }
+                .padding(16)
+                Divider()
+                ImportPage(model: imports)
+            }
+            .frame(width: 760, height: 580)
         }
     }
 }
@@ -233,7 +260,7 @@ struct StoreGameRow<Trailing: View>: View {
             trailing
         }
         .padding(12)
-        .glassEffect(.regular, in: .rect(cornerRadius: 24))
+        .glassSurface(cornerRadius: 24)
         .hoverLift()
         .accessibilityElement(children: .contain)
     }

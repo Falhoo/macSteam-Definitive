@@ -4,6 +4,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdint.h>
 #include <string.h>
 
 _Atomic(sx_config_t *) sx_config_current = NULL;
@@ -82,6 +83,43 @@ static int append_int(int **arr, int *count, int *cap, int value) {
     }
     (*arr)[(*count)++] = value;
     return 0;
+}
+
+static size_t app_id_hash(int app_id) {
+    uint32_t value = (uint32_t)app_id;
+    value ^= value >> 16;
+    value *= UINT32_C(0x7feb352d);
+    value ^= value >> 15;
+    value *= UINT32_C(0x846ca68b);
+    value ^= value >> 16;
+    return (size_t)value;
+}
+
+static void build_app_lookup(sx_config_t *cfg) {
+    if (!cfg || cfg->app_count <= 0) return;
+
+    size_t capacity = 16;
+    size_t wanted = (size_t)cfg->app_count * 2;
+    while (capacity < wanted) {
+        if (capacity > SIZE_MAX / 2) return;
+        capacity *= 2;
+    }
+
+    int *slots = calloc(capacity, sizeof(*slots));
+    if (!slots) return; // Membership falls back to the original linear scan.
+
+    for (int i = 0; i < cfg->app_count; i++) {
+        size_t slot = app_id_hash(cfg->app_ids[i]) & (capacity - 1);
+        while (slots[slot] != 0) {
+            int existing = slots[slot] - 1;
+            if (cfg->app_ids[existing] == cfg->app_ids[i]) break;
+            slot = (slot + 1) & (capacity - 1);
+        }
+        slots[slot] = i + 1;
+    }
+
+    cfg->app_lookup = slots;
+    cfg->app_lookup_capacity = capacity;
 }
 
 int sx_config_load(const char *path, sx_config_t *cfg) {
@@ -250,6 +288,7 @@ invalid_onlinefix:
     }
 
     fclose(f);
+    build_app_lookup(cfg);
     SX_LOG("config: loaded '%s'. %d apps, %d pkgs, %d depot_key groups",
            path, cfg->app_count, cfg->pkg_count, cfg->dk_count);
     return 0;
@@ -258,6 +297,7 @@ invalid_onlinefix:
 void sx_config_free(sx_config_t *cfg) {
     if (!cfg) return;
     free(cfg->onlinefix_games); cfg->onlinefix_games = NULL; cfg->onlinefix_count = 0;
+    free(cfg->app_lookup); cfg->app_lookup = NULL; cfg->app_lookup_capacity = 0;
     free(cfg->app_ids); cfg->app_ids = NULL; cfg->app_count = 0;
     free(cfg->package_ids); cfg->package_ids = NULL; cfg->pkg_count = 0;
 }
@@ -269,7 +309,19 @@ static int contains_int(const int *values, int count, int target) {
 }
 
 int sx_config_has_app(sx_config_t *cfg, int app_id) {
-    return cfg ? contains_int(cfg->app_ids, cfg->app_count, app_id) : 0;
+    if (!cfg) return 0;
+    if (!cfg->app_lookup || cfg->app_lookup_capacity == 0)
+        return contains_int(cfg->app_ids, cfg->app_count, app_id);
+
+    size_t mask = cfg->app_lookup_capacity - 1;
+    size_t slot = app_id_hash(app_id) & mask;
+    for (size_t probe = 0; probe < cfg->app_lookup_capacity; probe++) {
+        int entry = cfg->app_lookup[slot];
+        if (entry == 0) return 0;
+        if (cfg->app_ids[entry - 1] == app_id) return 1;
+        slot = (slot + 1) & mask;
+    }
+    return 0;
 }
 
 int sx_config_has_package(sx_config_t *cfg, int package_id) {

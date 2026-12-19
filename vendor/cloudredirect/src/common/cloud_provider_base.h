@@ -14,7 +14,7 @@
 #include <vector>
 #include <cstdint>
 
-// Global counter of HTTP 429/403 rate-limit hits, incremented in ApiRequest.
+// Global counter of HTTP 429/403 rate-limit hits, incremented by provider requests.
 // Read/reset per batch in UploadBatch for throughput telemetry.
 extern std::atomic<uint64_t> g_rateLimitHits;
 
@@ -125,6 +125,7 @@ protected:
     virtual const char* AuthFailureName() const = 0;
     virtual const char* ApiHost() const = 0;
     virtual bool IsRateLimited(int status, const std::string& body) const = 0;
+    virtual uint64_t MinApiCallSpacingMs() const { return 60; }
 
     // Shared state
 
@@ -151,14 +152,16 @@ protected:
     // Shared methods
 
     void ThrottleApiCall();
+    bool RateLimitCoolingDown();
+    void MarkRateLimited();
     bool LoadTokens();
     bool SaveTokens();
     bool TokenValid() const;
     std::string GetAccessToken();
 
-    // Authenticated API GET with retry on rate limit (3 attempts + final).
+    // Authenticated API GET with retry on transient transport timeout.
     HttpUtil::HttpResp ApiGet(const std::string& path);
-    // Authenticated API request with retry on rate limit.
+    // Authenticated API request with retry on transient transport timeout.
     HttpUtil::HttpResp ApiRequest(const char* method, const std::string& path,
                                   const std::string& body = {},
                                   const std::string& contentType = "application/json");

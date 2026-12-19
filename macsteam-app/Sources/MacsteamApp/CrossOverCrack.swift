@@ -90,10 +90,10 @@ enum CrossOverCrack {
         guard fm.fileExists(atPath: license.path),
               fm.fileExists(atPath: signature.path),
               fm.fileExists(atPath: key.path) else { return false }
-        let result = try? Subprocess.run("/usr/bin/openssl", [
+        let result = Subprocess.run("/usr/bin/openssl", [
             "dgst", "-sha256", "-verify", key.path, "-signature", signature.path, license.path,
         ])
-        return result?.code == 0
+        return result.code == 0
     }
 
     /// Activates an install that is already there. Nothing to do when there is

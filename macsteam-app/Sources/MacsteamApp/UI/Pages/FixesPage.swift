@@ -859,9 +859,9 @@ private struct FixesGameRow: View {
                 .accessibilityLabel("View fixes for \(game.name)")
         }
         .padding(12)
-        .glassEffect(isHighlighted ? .regular.tint(Color.accentColor.opacity(0.22)) : .regular,
-                     in: .rect(cornerRadius: 24))
-        .animation(.smooth(duration: 0.4), value: isHighlighted)
+        .glassSurface(cornerRadius: 24,
+                      tint: isHighlighted ? Color.accentColor.opacity(0.22) : nil)
+        .animation(.smooth(duration: 0.3), value: isHighlighted)
         .hoverLift()
     }
 }

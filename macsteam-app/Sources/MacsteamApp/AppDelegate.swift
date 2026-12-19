@@ -37,16 +37,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task.detached(priority: .utility) {
             do {
                 try SteamReleaseCoordinator.synchronize()
+                await MainActor.run { InstallGate.shared.refresh() }
             } catch {
+                AppLog.write("Steam synchronization failed: \(error.localizedDescription)", category: "install")
                 await MainActor.run {
                     if case .notInstalled = SteamInstaller.status(),
                        SteamInstaller.deployedDylibVersion() != nil {
                         // Steam replaced itself and macOS would not let us write. The alert
                         // names the switch that unblocks it.
                         presentAppManagementAlert()
+                    } else {
+                        presentAlert("Steam setup needs attention", error.localizedDescription, style: .warning)
                     }
                 }
             }
+            // Launch-options repair can stop and reopen Steam too. Keep it
+            // behind bundle synchronization so the two maintenance paths
+            // cannot race while replacing or restarting the client. It also
+            // runs after a failed sync so an unrelated stale option is handled.
+            await LaunchOptionsRepair.run()
         }
         // Steam keeps its own generated copy of NotProton's runner. An older tool
         // splits a game path with spaces, so repair it on every start.
@@ -60,8 +69,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // launch options, and Steam's macOS client cannot run them: the game stops
         // with "OS error 260" and no other sign of why. They are cleared here, at
         // the one moment Steam is not holding its own copy of them.
-        Task { await LaunchOptionsRepair.run() }
-
         buildMenu()
         observeFixesHandoff()
         observeOnlineFixHandoff()
@@ -93,6 +100,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         window.makeKeyAndOrderFront(nil)
+        // Initialise MacGameFix's shared model with the window, not while a sidebar
+        // click is building its page; the page starts its first scan from onAppear.
+        MacGameFixEmbed.warmUp()
+        // First launch: ask which sign-in the person uses (Hubcap or LuaTools),
+        // pick it as the Lua source, and ask them to sign in to it.
+        FirstRunSignIn.askIfNeeded()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }

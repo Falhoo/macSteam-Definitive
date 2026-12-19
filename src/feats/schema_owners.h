@@ -9,7 +9,7 @@
 #define SCHEMA_OWNERS_COOLDOWN_MINUTES 10
 
 // Cap the reviews fetch so a hung endpoint can't park the stats worker thread.
-#define SCHEMA_OWNERS_FETCH_TIMEOUT_SEC 8.0
+#define SCHEMA_OWNERS_FETCH_TIMEOUT_SEC 2.0
 
 typedef struct {
     uint64_t ids[SCHEMA_OWNERS_MAX];

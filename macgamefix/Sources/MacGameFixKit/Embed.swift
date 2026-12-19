@@ -7,8 +7,7 @@
 //
 // The rest of the module is as its own app left it, with these exceptions:
 // MacGameFix.swift has no @main (macSteam's main.swift starts everything, and
-// its Entry enum replaces the app entry point), AppUpdate.swift never installs
-// over the app it runs in, Automation.swift runs its agent mode from macSteam's
+// its Entry enum replaces the app entry point), Automation.swift runs its agent mode from macSteam's
 // arguments, Core.swift reads MacGameFixVersion from macSteam's Info.plist, and
 // this file is the hosting surface itself.
 
@@ -83,16 +82,24 @@ public enum MacGameFixEmbed {
         model.loadCatalog()
     }
 
-    /// Call once, at launch, when macSteam's window opens. The shell builds each
-    /// page's view when the page is shown, so this is asked again on every visit;
-    /// the look for games and the plugins happens once.
+    /// Creates the shared model before a page is built, so building a page does
+    /// not initialize it or publish changes while SwiftUI is updating.
+    @MainActor
+    public static func warmUp() {
+        _ = model
+        catalogLoaded = true
+    }
+
+    /// Starts the first look for games and plugins. The shell calls this once when
+    /// the window opens; the page views also call it from `onAppear` after their
+    /// first body has been installed, and it only does work the first time.
     @MainActor
     public static func start() {
         prepare()
         guard !started else { return }
         started = true
+        // scan() also reads the plugin states and versions.
         model.scan()
-        model.refreshPlugins()
     }
 
     /// What macSteam runs for --mgf-agent: MacGameFix's background work, no window.
@@ -101,23 +108,14 @@ public enum MacGameFixEmbed {
         Agent.runForever()
     }
 
-    /// Keeps the menu-bar agent ("Run from the menu bar") in place: the agent is
-    /// what takes new fixes, modules and plugins automatically and puts a kept fix
-    /// back after Steam updates a game. It is on by default; once the user turns it
-    /// off with the Settings switch it stays off (macGameFixAgentOff). After
-    /// macSteam is updated or moved, the job is written again so the agent runs the
-    /// new code.
+    /// The MacGameFix menu-bar agent is always off in macSteam: remove any job an
+    /// earlier version installed, and remember the choice.
     @MainActor
     public static func startBackground() {
         let defaults = UserDefaults.standard
-        guard let me = Bundle.main.executablePath else { return }
-        guard !defaults.bool(forKey: "macGameFixAgentOff") else { return }
-        let stamp = agentStamp(me)
-        let current = LaunchAgent.enabled && LaunchAgent.isCurrent(executable: me)
-        guard !current || defaults.string(forKey: "macGameFixAgentStamp") != stamp else { return }
-        if (try? LaunchAgent.enable(executable: me)) != nil {
-            defaults.set(stamp, forKey: "macGameFixAgentStamp")
-        }
+        defaults.set(true, forKey: "macGameFixAgentOff")
+        defaults.removeObject(forKey: "macGameFixAgentStamp")
+        LaunchAgent.disable()
     }
 
     /// The app copy an agent job was written for: its path and the day the binary
@@ -128,21 +126,14 @@ public enum MacGameFixEmbed {
         return executable + ":" + String(Int(modified.timeIntervalSince1970))
     }
 
-    // MARK: - MacGameFix's own updates (macSteam's Settings page)
+    // MARK: - MacGameFix catalog settings (macSteam's Settings page)
 
     /// The state of MacGameFix's updates and its menu-bar agent, for the Settings
     /// section macSteam draws: the same switches as MacGameFix's own Settings tab.
     public struct UpdateSettings: Equatable, Sendable {
         public var agentOn = false
         public var modeID = "automatic"
-        public var updateLine = ""
-        public var noticeLine = ""
-        public var hasNotice = false
-        public var catalogLines = ""
         public var looksEvery = ""
-        public var lastLook: Date?
-        public var busy = false
-        public var appVersion = ""
         public init() {}
     }
 
@@ -159,16 +150,9 @@ public enum MacGameFixEmbed {
     public static func updateSettings() -> UpdateSettings {
         prepare()
         var s = UpdateSettings()
-        s.agentOn = model.agentOn
+        s.agentOn = false
         s.modeID = model.updateMode.rawValue
-        s.updateLine = model.updateLine
-        s.noticeLine = model.noticeLine
-        s.hasNotice = model.hasBanner
-        s.catalogLines = model.catalogLines
         s.looksEvery = model.looksEvery
-        s.lastLook = model.lastLook
-        s.busy = model.busy
-        s.appVersion = Catalog.appVersion
         return s
     }
 
@@ -180,17 +164,15 @@ public enum MacGameFixEmbed {
         return model.objectWillChange.eraseToAnyPublisher()
     }
 
-    /// Turns the agent on or off, as MacGameFix's own settings tab does. Turning
-    /// it off is remembered so the next launch keeps it off.
+    /// The menu-bar agent cannot be turned on in macSteam: this always turns it off.
     @MainActor
     public static func setMenuBarAgent(_ on: Bool) {
+        _ = on
         prepare()
-        model.setAgent(on)
+        model.setAgent(false)
         let defaults = UserDefaults.standard
-        defaults.set(!on, forKey: "macGameFixAgentOff")
-        if on, let me = Bundle.main.executablePath {
-            defaults.set(agentStamp(me), forKey: "macGameFixAgentStamp")
-        }
+        defaults.set(true, forKey: "macGameFixAgentOff")
+        defaults.removeObject(forKey: "macGameFixAgentStamp")
     }
 
     @MainActor
@@ -199,16 +181,86 @@ public enum MacGameFixEmbed {
         if let mode = Model.UpdateMode(rawValue: id) { model.setUpdateMode(mode) }
     }
 
-    @MainActor
-    public static func updateNow() {
-        prepare()
-        model.updateNow()
+    // MARK: - NotProton plugins
+
+    /// The automatic plugin install's result: the install page and CLI need to
+    /// distinguish a completed install from a refusal or an individual failure.
+    public struct NotProtonPluginInstallResult: Sendable {
+        public let available: Bool
+        public let refused: Bool
+        public let failures: [String]
+        public let warnings: [String]
+        public let installed: Int
+
+        public var succeeded: Bool { available && !refused && failures.isEmpty }
+
+        public var message: String {
+            guard available else { return "NotProton is not installed; its plugins could not be installed." }
+            let lines = refused ? warnings : failures + warnings
+            if !lines.isEmpty { return lines.joined(separator: "\n") }
+            return installed == 0 ? "NotProton plugins are already installed." : "Installed \(installed) NotProton plugins."
+        }
+    }
+
+    /// Puts every NotProton plugin MacGameFix carries into NotProton, as "Install all"
+    /// in MacGameFix's NotProton plugins does: the plugin rows and libraries, the
+    /// per-game rows, the rows for every game, and the game fixes put ahead of their
+    /// games. It wants Steam and NotProton's own app closed — as they are right after
+    /// macSteam has installed its dylibs into Steam — and changes nothing when they
+    /// are open (the returned line says so). Runs off the main actor; returns one
+    /// complete result for the Install page or command line. Waits for Steam's process
+    /// to exit after the dylib installer stops it; an open NotProton app is reported by
+    /// the plugin installer without changing its files.
+    @discardableResult
+    public static func installAllNotProtonPlugins() -> NotProtonPluginInstallResult {
+        guard NotProtonPlugins.states() != nil else {
+            return NotProtonPluginInstallResult(available: false, refused: false,
+                                               failures: [], warnings: [], installed: 0)
+        }
+        // SteamInstaller terminates steam_osx as part of deployment. Give launchd
+        // and the process table time to observe that exit before MacGameFix checks.
+        for _ in 0..<100 where NotProtonHost.open().contains("Steam") {
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        let (said, refused) = NotProtonPlugins.install(only: nil)
+        let warningLine: (String) -> Bool = { line in
+            refused || line.contains("left alone") || line.contains("left out until")
+                || line.contains(" row: taken out, ")
+        }
+        let warnings = said.filter(warningLine)
+        let failures = said.filter { !warningLine($0) && PluginsOutcome.failed($0) }
+        let finalStates = NotProtonPlugins.states() ?? []
+        var allFailures = failures
+        let unresolved = finalStates.compactMap { item -> String? in
+            switch item.state {
+            case .notInstalled, .behind:
+                return "\(item.label) is still not installed or up to date."
+            default:
+                return nil
+            }
+        }
+        allFailures.append(contentsOf: unresolved.filter { !allFailures.contains($0) })
+        // Preserve actionable skips and catalog warnings alongside hard failures.
+        let stateWarnings = finalStates.compactMap { item -> String? in
+            switch item.state {
+            case .unworkable(let why): return "\(item.label) is unavailable: \(why)."
+            case .foreign: return "\(item.label) is owned by another NotProton plugin file."
+            default: return nil
+            }
+        }
+        let allWarnings = warnings + stateWarnings
+        let installed = said.filter {
+            $0.hasSuffix(" row: written") || $0.hasSuffix(" library: put in place") ||
+            $0.hasSuffix(" decoders: put in place") || $0.hasSuffix(" variant: written")
+        }.count
+        return NotProtonPluginInstallResult(available: true, refused: refused,
+                                            failures: allFailures, warnings: allWarnings,
+                                            installed: installed)
     }
 
     /// One of MacGameFix's pages, with no status line under it.
     @MainActor
     public static func pageView(for screen: Screen) -> AnyView {
-        start()
         let page: AnyView
         switch screen {
         case .games: page = AnyView(GamesView(model: model))
@@ -227,8 +279,7 @@ public enum MacGameFixEmbed {
     /// like a click that did nothing.
     @MainActor
     public static func statusView() -> AnyView {
-        start()
-        return AnyView(MacGameFixStatus(model: model))
+        AnyView(MacGameFixStatus(model: model))
     }
 
     @MainActor
@@ -409,6 +460,7 @@ private struct MacGameFixPage: View {
         .padding(16)
         .onGeometryChange(for: CGSize.self, of: { $0.size }) { windowSize = $0 }
         .environment(\.windowSize, windowSize)
+        .onAppear { MacGameFixEmbed.start() }
         .sheet(item: $model.whatHappened) { WhatHappenedSheet(what: $0, catalog: model.catalogVersion) }
         .sheet(item: $model.beforePlay) { BeforePlaySheet(what: $0) }
     }
@@ -461,5 +513,6 @@ struct MacGameFixStatus: View {
         .padding(.vertical, 10)
         .background(.bar)
         .overlay(alignment: .top) { Divider() }
+        .onAppear { MacGameFixEmbed.start() }
     }
 }

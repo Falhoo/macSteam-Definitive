@@ -1,6 +1,7 @@
 // Install page: macSteam's install state and the Install / Uninstall / update-block actions.
 // Logic ported from the old InstallViewController.
 import AppKit
+import MacGameFixKit
 import NotProtonApp
 import GlassUI
 import SwiftUI
@@ -16,6 +17,9 @@ final class InstallModel: ObservableObject {
     @Published private(set) var canUninstall = false
     @Published private(set) var canOpenSteam = false
     @Published private(set) var isBusy = false
+    /// The NotProton plugins line after an install, shown on the page until the next one.
+    @Published private(set) var pluginsNote = ""
+    @Published private(set) var pluginsNeedAttention = false
     /// The CrossOver offer, while the sheet that warns about it is up.
     @Published var crossOverOffer: CrossOverOffer?
 
@@ -250,16 +254,52 @@ final class InstallModel: ObservableObject {
     }
 
     private func installMacSteam(dylib: URL, pinFirst: Bool) {
-        runBusy(verb: "Installing macSteam, OnlineFix and CloudRedirect") { progress in
+        setWorking("Installing macSteam, OnlineFix and CloudRedirect…")
+        pluginsNote = ""
+        pluginsNeedAttention = false
+        runInBackground({ [weak self] in
             switch SteamInstaller.status() {
             case .installed, .outdated, .needsOnlineFix:
                 try SteamInstaller.install(sourceDylib: dylib)
             default:
-                try MacCrab.ensurePristineBundle(progress: progress)
-                if pinFirst { try MacCrab.pinToSupported(progress: progress) }
+                try MacCrab.ensurePristineBundle { message in
+                    Task { @MainActor in self?.detail = message }
+                }
+                if pinFirst {
+                    try MacCrab.pinToSupported { message in
+                        Task { @MainActor in self?.detail = message }
+                    }
+                }
                 try SteamInstaller.install(sourceDylib: dylib)
             }
-        }
+            // With the dylibs in, Steam is closed: put MacGameFix's NotProton
+            // plugins in too, as MacGameFix's own "Install all" does. NotProton's
+            // own app is closed too. A refusal (Steam reopened meanwhile) leaves
+            // the dylibs installed and says why.
+            Task { @MainActor [weak self] in self?.detail = "Installing NotProton plugins…" }
+            let result = MacGameFixEmbed.installAllNotProtonPlugins()
+            Task { @MainActor [weak self] in
+                self?.pluginsNote = result.message
+                self?.pluginsNeedAttention = !result.succeeded || !result.warnings.isEmpty
+                if self?.pluginsNeedAttention == true {
+                    self?.symbol = "exclamationmark.triangle"
+                    self?.tint = .orange
+                    self?.headline = "macSteam installed with NotProton plugin issues"
+                }
+            }
+        }, completion: { [weak self] _ in
+            guard let self else { return }
+            self.isBusy = false
+            self.refresh()
+            if !self.pluginsNote.isEmpty {
+                self.detail = self.pluginsNote
+                if self.pluginsNeedAttention {
+                    self.symbol = "exclamationmark.triangle"
+                    self.tint = .orange
+                    self.headline = "macSteam installed with NotProton plugin issues"
+                }
+            }
+        })
     }
 
     func uninstall() {

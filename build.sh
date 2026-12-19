@@ -337,16 +337,28 @@ for f in LICENSE NOTICE LICENSE.lsteamclient LICENSE.steam-shim LICENSE.fonts; d
 done
 [ -f macgamefix/LICENSE ] && cp macgamefix/LICENSE "$APP/Contents/Resources/Licenses/LICENSE.macgamefix"
 
-# The helpers MacGameFix carries are Mach-O files of its own: its fan control is
-# built by make-resources.sh ad hoc unsigned (MacGameFix's own build signs the
-# whole app deep), so sign it here the way this app is signed.
+# Sign the locally built fan helper. Catalog payloads retain their original
+# signatures, because signing them again invalidates MacGameFix's recorded hashes.
 find "$APP/Contents/Resources" -maxdepth 2 -type f \
-    \( -name 'io.github.macgamefix.*' -o -name 'sm2-shadertool' \) -print0 \
+    -name 'io.github.macgamefix.*' -print0 \
     | while IFS= read -r -d '' bin; do codesign -f -s - "$bin" >/dev/null 2>&1 || true; done
 
 xattr -cr "$APP" 2>/dev/null || true
 codesign -f -s - "$APP"
 codesign --verify --strict "$APP"
+
+python3 -I - "$APP/Contents/Resources" <<'PY'
+import hashlib, json, pathlib, sys
+resources = pathlib.Path(sys.argv[1])
+for name in ("catalog.json", "plugins.json", "modules.json"):
+    manifest = resources / name
+    if not manifest.exists():
+        continue
+    for file, expected in json.loads(manifest.read_text())["files"].items():
+        if hashlib.sha256((resources / file).read_bytes()).hexdigest() != expected:
+            raise SystemExit(f"MacGameFix payload changed during packaging: {file}")
+print("Verified bundled MacGameFix payload hashes.")
+PY
 
 say "Done"
 echo "Built: $APP"

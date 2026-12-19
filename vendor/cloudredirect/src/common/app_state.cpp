@@ -122,6 +122,39 @@ void WaitForPendingPublish(uint32_t accountId, uint32_t appId) {
     }
 }
 
+bool WaitForPendingPublish(uint32_t accountId, uint32_t appId, int timeoutMs) {
+    const uint64_t key = ServeCacheKey(accountId, appId);
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::milliseconds(timeoutMs);
+    while (true) {
+        std::shared_future<void> fut;
+        uint64_t gen = 0;
+        {
+            std::lock_guard<std::mutex> lk(g_pendingPublishMtx);
+            auto it = g_pendingPublish.find(key);
+            if (it == g_pendingPublish.end()) return true;
+            fut = it->second.fut;
+            gen = it->second.generation;
+        }
+        auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+            deadline - std::chrono::steady_clock::now());
+        if (!fut.valid() || remaining.count() <= 0 ||
+            !CoopYield::PumpUntilFor([&fut]() {
+                return fut.wait_for(std::chrono::milliseconds(0)) ==
+                       std::future_status::ready;
+            }, remaining)) {
+            LOG("[AppState] pending publish wait timed out for app %u", appId);
+            return false;
+        }
+        std::lock_guard<std::mutex> lk(g_pendingPublishMtx);
+        auto it = g_pendingPublish.find(key);
+        if (it == g_pendingPublish.end()) return true;
+        if (it->second.generation != gen) continue;
+        g_pendingPublish.erase(it);
+        return true;
+    }
+}
+
 // See g_ownClientId.
 void NoteOwnClientId(uint64_t clientId) {
 #ifdef __APPLE__

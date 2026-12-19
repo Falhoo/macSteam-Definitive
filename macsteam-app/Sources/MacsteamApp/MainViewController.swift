@@ -50,9 +50,8 @@ final class MainViewController: NSHostingController<GlassShell> {
     // MARK: - Menu actions (routed via first responder / nil target)
 
     @objc func importZip() {
-        pages.gamesModel.show(.add)
-        model.select(.apps)
-        pages.importModel.pickZip()
+        model.select(.store)
+        pages.storeModel.showImport()
     }
 }
 
@@ -60,7 +59,8 @@ final class MainViewController: NSHostingController<GlassShell> {
 
 extension MainViewController: NSWindowDelegate {
     func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? {
-        model.selection == .importApps ? pages.importModel.reviewUndoManager : nil
+        model.selection == .importApps || pages.storeModel.showingImport
+            ? pages.importModel.reviewUndoManager : nil
     }
 }
 
@@ -112,12 +112,12 @@ final class PageControllers {
 
     func content(for page: Page) -> PageContent {
         switch page {
-        case .store: .native(AnyView(StorePage(model: storeModel)))
+        case .store: .native(AnyView(StorePage(model: storeModel, imports: importModel)))
         case .importApps: .native(AnyView(ImportPage(model: importModel)))
         // The older sidebar entries all land on the one Games page now, Fixes too.
-        case .apps, .myGames, .addGames, .fixes:
-            .native(AnyView(GamesPage(model: gamesModel, apps: appsModel,
-                                      imports: importModel, fixes: fixesModel)))
+        case .apps, .myGames, .fixes:
+            .native(AnyView(GamesPage(model: gamesModel, apps: appsModel, fixes: fixesModel)))
+        case .addGames: .native(AnyView(StorePage(model: storeModel, imports: importModel)))
         case .install: .native(AnyView(InstallPage(model: installModel)))
         case .repairSteam: .native(AnyView(RepairPage(model: repairModel)))
         case .settings: .native(AnyView(SettingsPage(model: settingsModel)))
@@ -154,13 +154,13 @@ final class PageControllers {
 
     /// Bookkeeping the old sidebar did when the selection moved.
     func willShow(_ page: Page, leaving previous: Page?) {
-        if page == .apps || page == .myGames || page == .addGames || page == .fixes {
+        if page == .apps || page == .myGames || page == .fixes {
             gamesModel.appearing()
         }
         if let previous, let left = Self.notProtonScreen(previous), previous != page {
             NotProtonEmbed.didLeave(left)
         }
-        if page == .myGames || page == .addGames {
+        if page == .myGames {
             OnlineFixEmbed.refresh()
         }
     }

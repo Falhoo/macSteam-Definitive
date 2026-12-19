@@ -1,5 +1,6 @@
 // Client version pin and repair
 import Foundation
+import CryptoKit
 
 enum MacCrab {
 
@@ -78,50 +79,85 @@ enum MacCrab {
                                 + "Open Steam once so it unbundles, then try again.")
         }
         try SteamInstaller.ensureModifiable()
+        let versionBeforeUpdate = detectedVersion()
+        let binaryBeforeUpdate = steamClientBinaryDigest()
 
         progress?("Stopping Steam")
         killSteam()
 
         // Only the launch-time check: BootStrapperInhibitAll would stop the forced
-        // update below from running. The full block goes back in once the build is right.
+        // update below from running. Restore the complete block even if any later
+        // download, server, updater, or verification step fails.
         progress?("Blocking update on launch")
         try SteamInstaller.writeLaunchInhibitOnly()
+        do {
+            let stagingDir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("macsteam-client-packages-\(UUID().uuidString)",
+                                        isDirectory: true)
+            try Paths.ensureDir(stagingDir)
+            defer { try? FileManager.default.removeItem(at: stagingDir) }
+            try PackageFetcher.stageFromValve(in: stagingDir, progress: progress)
 
-        try PackageFetcher.stageFromValve(progress: progress)
+            progress?("Starting local package server")
+            let server = PackageServer(root: stagingDir)
+            try server.start()
+            defer { server.stop() }
 
-        progress?("Starting local package server")
-        let server = PackageServer(root: Paths.packageDir)
-        try server.start()
-        defer { server.stop() }
+            progress?("Running client update")
+            let args = [
+                "-forcesteamupdate",
+                "-forcepackagedownload",
+                "-overridepackageurl", localServerURL,
+                "-exitsteam",
+            ]
+            // Steam may return 254 for -exitsteam. The installed manifest is meaningful
+            // here because the offered manifest and payload lived outside Steam's package
+            // directory and only the updater can have changed the installed copy.
+            let result = runOuter(args)
+            // The updater relaunches the client when it finishes; a running client then
+            // updates itself to the newest build. Never leave it running.
+            killSteam()
 
-        progress?("Running client update")
-        let args = [
-            "-forcesteamupdate",
-            "-forcepackagedownload",
-            "-overridepackageurl", localServerURL,
-            "-exitsteam",
-        ]
-        // Exit code unreliable (-exitsteam gives 254); manifest version is the real signal.
-        let result = runOuter(args)
-        // The updater relaunches the client when it finishes; a running client then
-        // updates itself to the newest build. Never leave it running.
-        killSteam()
+            progress?("Verifying build")
+            guard let version = detectedVersion() else {
+                throw StepFailure(step: "Verify build",
+                                  detail: "Steam's updater returned \(result.code), but no installed "
+                                        + "client manifest could be read afterward.")
+            }
+            if version != supportedVersion {
+                throw StepFailure(step: "Verify build",
+                                  detail: "Steam's updater returned \(result.code), but its installed "
+                                        + "client manifest reports build \(version), not the supported "
+                                        + "build \(supportedVersion).")
+            }
+            guard let binaryAfterUpdate = steamClientBinaryDigest() else {
+                throw StepFailure(step: "Verify build",
+                                  detail: "Steam's installed client manifest reports the supported "
+                                        + "build, but the client executable is missing or unreadable.")
+            }
+            if versionBeforeUpdate != supportedVersion,
+               let binaryBeforeUpdate,
+               binaryBeforeUpdate == binaryAfterUpdate {
+                throw StepFailure(step: "Verify build",
+                                  detail: "Steam's installed manifest reports the supported build, "
+                                        + "but the client executable did not change during the update.")
+            }
 
-        progress?("Verifying build")
-        guard let version = detectedVersion() else {
-            throw StepFailure(step: "Verify build",
-                          detail: "Update ran (exit \(result.code)) but the client version "
-                                + "couldn't be read afterward.")
+            killSteam()
+            try SteamInstaller.writeUpdateBlock()
+            progress?("Done")
+        } catch {
+            let repairError = error
+            do {
+                try SteamInstaller.writeUpdateBlock()
+            } catch let restoreError {
+                throw StepFailure(step: "Restore Steam update block",
+                                  detail: "Repair failed: \(repairError.localizedDescription). "
+                                        + "The full update block could not be restored: "
+                                        + "\(restoreError.localizedDescription)")
+            }
+            throw repairError
         }
-        if version != supportedVersion {
-            throw StepFailure(step: "Verify build",
-                          detail: "Update ran but the client is on \(version), not the "
-                                + "supported \(supportedVersion).")
-        }
-
-        killSteam()
-        try SteamInstaller.writeUpdateBlock()
-        progress?("Done")
     }
 
     // MARK: - Stock repair (clean bundle + pinned build)
@@ -138,6 +174,11 @@ enum MacCrab {
         _ = runOuter(["-exitsteam"])
 
         try repair(progress: progress)
+
+        // This is an intentional return to an unmodified Valve bundle. Clearing
+        // these install markers keeps launch-time synchronization from injecting
+        // macSteam back into it.
+        clearIntegrationMarkers(in: Paths.configDir)
 
         progress?("Steam has been repaired")
     }
@@ -156,9 +197,7 @@ enum MacCrab {
         try? SteamInstaller.disableUpdateBlock()
         // The version markers are what tell the next launch macSteam used to be
         // installed; without removing them the launch coordinator would put it back.
-        for name in ["dylib.version", "steam-release.version"] {
-            try? FileManager.default.removeItem(at: Paths.configDir.appendingPathComponent(name))
-        }
+        clearIntegrationMarkers(in: Paths.configDir)
 
         progress?("macSteam has been removed")
     }
@@ -181,6 +220,18 @@ enum MacCrab {
             _ = runOuter(["-exitsteam"])
         }
         try repair(progress: progress)
+    }
+
+    static func clearIntegrationMarkers(in configDir: URL) {
+        for name in ["dylib.version", "steam-release.version"] {
+            try? FileManager.default.removeItem(at: configDir.appendingPathComponent(name))
+        }
+    }
+
+    private static func steamClientBinaryDigest() -> String? {
+        let executable = Paths.innerClientMacOS.appendingPathComponent("steam_osx")
+        guard let data = try? Data(contentsOf: executable, options: .mappedIfSafe) else { return nil }
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
     // MARK: - Launch

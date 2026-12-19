@@ -126,7 +126,7 @@ final class Model: ObservableObject {
     @Published var pluginsLine = ""
     /// How the installed NotProton stands to the first one MacGameFix's plugins are for (NotProtonVersion.swift).
     @Published var notProtonVersion: (text: String, warns: Bool)? = nil
-    @Published var agentOn = LaunchAgent.enabled
+    @Published var agentOn = MacGameFixIsEmbedded ? false : LaunchAgent.enabled
     @Published var events: [AgentEvent] = []
     @Published var updateLine = ""
     /// When anything new was last looked for (AgentState.lastLook).
@@ -139,15 +139,6 @@ final class Model: ObservableObject {
     @Published var waitingNotes = ""
     @Published var waitingModulesNotes = ""
     @Published var waitingPluginsNotes = ""
-    /// A newer MacGameFix (AppUpdate.swift): the one found, the one downloaded and
-    /// checked, whether it is being asked about or downloaded, and what was last said.
-    @Published var appOffer: AppUpdate.Offer?
-    @Published var appReady: AppUpdate.Ready?
-    @Published var appLooking = false
-    @Published var appWorking = false
-    @Published var appError = ""
-    /// Why this copy cannot put a newer one in its own place, or nil: asked once.
-    let appCannot = AppUpdate.whyNot()
     private var updateTimer: Timer?
     /// What the agent knows of each marked game.
     @Published var keptLines: [KeptLine] = [] { didSet { endReviewIfDone() } }
@@ -188,7 +179,10 @@ final class Model: ObservableObject {
     func readLaunchRows(_ appids: [String]) async {
         let ids = Array(Set(appids))
         let rows = await Task.detached { LaunchRows.on(ids) }.value
-        for a in ids { launchRows[a] = rows[a] ?? [] }
+        guard !ids.isEmpty else { return }
+        var updated = launchRows
+        for a in ids { updated[a] = rows[a] ?? [] }
+        launchRows = updated
     }
 
     /// The logs each fix of Games writes beside its DLL (Game.logs), their last line, by the hit's id.
@@ -236,7 +230,7 @@ final class Model: ObservableObject {
         // A moved app leaves the agent pointing at the old place, and an older
         // app wrote an older job. A menu bar item the user quit comes back
         // when the window opens.
-        if agentOn, let me = Bundle.main.executablePath {
+        if !MacGameFixIsEmbedded, agentOn, let me = Bundle.main.executablePath {
             if LaunchAgent.isCurrent(executable: me) {
                 LaunchAgent.start()
             } else {
@@ -246,9 +240,6 @@ final class Model: ObservableObject {
         // One choice for every update: a file with one for the fixes and another for
         // the modules is written again with the one that stands for both.
         if !updateChoicesAgree { setUpdateMode(updateMode) }
-        // A newer MacGameFix, now and for as long as the window stays open; and what
-        // the agent found meanwhile, which it writes into its state.
-        lookForApp()
         // The agent marked a game Keep (Agent.adoptFound): taken from the file at once.
         // The agent said what it did with a game (after a pass with something to say): that game's row
         // is asked again, so a fix the agent put in shows as installed without a Scan.
@@ -261,7 +252,6 @@ final class Model: ObservableObject {
         }
         updateTimer = Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.lookForApp()
                 self?.refreshEventsAndRows()
             }
         }
@@ -688,17 +678,16 @@ final class Model: ObservableObject {
     }
 
     func setAgent(_ on: Bool) {
-        if on, let me = Bundle.main.executablePath {
-            do { try LaunchAgent.enable(executable: me) } catch { note("Could not start the agent: \(error.localizedDescription)") }
-        } else {
+        if MacGameFixIsEmbedded || !on {
             LaunchAgent.disable()
+        } else if let me = Bundle.main.executablePath {
+            do { try LaunchAgent.enable(executable: me) } catch { note("Could not start the agent: \(error.localizedDescription)") }
         }
-        agentOn = LaunchAgent.enabled
+        agentOn = MacGameFixIsEmbedded ? false : LaunchAgent.enabled
     }
 
     /// How updates arrive: taken by themselves, offered first, or not looked for. One
-    /// choice for everything the releases bring: MacGameFix itself, the game fixes and
-    /// the Wine modules.
+    /// choice for everything the releases bring: the game fixes, Wine modules and plugins.
     enum UpdateMode: String, CaseIterable, Identifiable {
         case automatic, ask, off
         var id: String { rawValue }
@@ -723,28 +712,24 @@ final class Model: ObservableObject {
     func setUpdateMode(_ mode: UpdateMode) {
         settings.updates = mode != .off
         settings.modulesUpdates = mode != .off
-        settings.appUpdates = mode != .off
         settings.askFirst = mode == .ask
         settings.modulesAskFirst = mode == .ask
         saveSettings()
         objectWillChange.send()
-        if mode == .off { appOffer = nil; appReady = nil } else { lookForApp() }
     }
 
     /// Whether the three switches say what the one choice says: an older file's do not.
     private var updateChoicesAgree: Bool {
         let mode = updateMode
         return settings.updates == (mode != .off) && settings.modulesUpdates == (mode != .off)
-            && settings.appUpdates == (mode != .off)
             && settings.askFirst == (mode == .ask) && settings.modulesAskFirst == (mode == .ask)
     }
 
-    // MARK: The one update (Automation.swift's catalogs, AppUpdate.swift's app)
+    // MARK: Catalog updates
 
-    /// What waits for the user, in words: "MacGameFix 1.6.4", "new fixes", "new Wine modules".
+    /// What waits for the user: new fixes, Wine modules, or NotProton plugins.
     var waitingParts: [String] {
-        (appOffer.map { ["MacGameFix \($0.version)"] } ?? [])
-            + (waitingCatalog != nil ? ["new fixes"] : []) + (waitingModules != nil ? ["new Wine modules"] : [])
+        (waitingCatalog != nil ? ["new fixes"] : []) + (waitingModules != nil ? ["new Wine modules"] : [])
             + (waitingPlugins != nil ? ["new NotProton plugins"] : [])
     }
 
@@ -754,8 +739,7 @@ final class Model: ObservableObject {
     /// What the update that waits brings, a short line for each thing: the new
     /// MacGameFix's, then the fixes' and the modules', in their publisher's words.
     var whatsNew: [String] {
-        (appOffer == nil ? [] : Notes.highlights(appOffer?.notes))
-            + (waitingCatalog == nil ? [] : Notes.highlights(waitingNotes))
+        (waitingCatalog == nil ? [] : Notes.highlights(waitingNotes))
             + (waitingModules == nil ? [] : Notes.highlights(waitingModulesNotes))
             + (waitingPlugins == nil ? [] : Notes.highlights(waitingPluginsNotes))
     }
@@ -766,13 +750,11 @@ final class Model: ObservableObject {
             + "\nNotProton plugins: \(UpdateWords.catalog(pluginsVersion))"
     }
 
-    /// What the notice's button does and what its line says (UpdateWords), for what
-    /// waits now. Settings says the same line.
+    /// What the notice's button does and what its line says (UpdateWords), for catalogs waiting.
     var noticeStep: UpdateWords.Step {
-        UpdateWords.step(catalogsWait: waitingCatalog != nil || waitingModules != nil || waitingPlugins != nil,
-                         appReady: appReady != nil, appCannot: appCannot != nil)
+        UpdateWords.step(catalogsWait: waitingCatalog != nil || waitingModules != nil || waitingPlugins != nil)
     }
-    var noticeLine: String { UpdateWords.notice(noticeStep, parts: waitingParts, ready: appReady?.version) }
+    var noticeLine: String { UpdateWords.notice(noticeStep, parts: waitingParts) }
 
     /// How often anything new is looked for, as Settings says it.
     var looksEvery: String { updateMode == .off ? "never" : settings.updateWords }
@@ -790,9 +772,7 @@ final class Model: ObservableObject {
         objectWillChange.send()
     }
 
-    /// Everything at once, when the user asks: every newer catalog is taken, a newer
-    /// MacGameFix is looked for, and one this copy can take is downloaded and checked.
-    /// Asked for, it takes the catalogs whatever the choice says, as Check Now always did.
+    /// Takes each newer catalog at once, when the user asks, whatever the setting says.
     func updateNow() {
         guard !busy else { return }
         busy = true
@@ -816,87 +796,12 @@ final class Model: ObservableObject {
             refreshEvents()
             // A plugins catalog just taken: the section says what it brings, and the next pass puts it in.
             refreshPlugins()
-            await askForApp(force: true)
             busy = false
-            if let offer = appOffer {
-                taken.append("MacGameFix \(offer.version) is available.")
-                if appCannot == nil && appReady == nil { downloadApp() }
-            }
             updateLine = (taken + failed).isEmpty ? "Everything is up to date." : (taken + failed).joined(separator: " ")
             status = updateLine
             scan()
             scanEngine()
         }
-    }
-
-    /// Asks whether there is a newer MacGameFix: when it is time, when one was
-    /// already found (its address is not kept), and at once when the user asks.
-    func lookForApp(force: Bool = false) {
-        guard force || settings.appUpdates else { return }
-        var state = AgentState.load()
-        // The MacGameFix that was waiting is this one now: it is no longer news.
-        if !state.availableApp.isEmpty, state.waitingApp == nil {
-            state.note(app: nil, at: state.lastAppCheck)
-            state.save()
-        }
-        guard force || state.waitingApp != nil
-                || Date().timeIntervalSince(state.lastAppCheck) > settings.updateEvery else { return }
-        Task {
-            await askForApp(force: force)
-            // On Automatic a new MacGameFix is downloaded and checked as it is found; it
-            // takes this one's place only when the user chooses Relaunch.
-            if updateMode == .automatic, appOffer != nil, appCannot == nil, appReady == nil { downloadApp() }
-        }
-    }
-
-    private func askForApp(force: Bool) async {
-        guard !appLooking else { return }
-        appLooking = true
-        do {
-            let offer = try await AppUpdate.check()
-            var state = AgentState.load()
-            state.note(app: offer, at: Date())
-            state.save()
-            lastLook = state.lastLook
-            if offer != appOffer { appReady = nil }
-            appOffer = offer
-        } catch {
-            if force { appError = "MacGameFix could not ask for a newer version: \(error.localizedDescription)." }
-        }
-        appLooking = false
-    }
-
-    /// Downloads the newer MacGameFix and checks it. Nothing is replaced yet.
-    func downloadApp() {
-        guard let offer = appOffer, !appWorking else { return }
-        appWorking = true
-        appError = ""
-        Task {
-            do {
-                appReady = try await AppUpdate.prepare(offer)
-            } catch {
-                appError = appProblem(error, offer.version)
-            }
-            appWorking = false
-        }
-    }
-
-    /// Puts the checked app in this one's place and opens it.
-    func installAppAndRelaunch() {
-        guard let ready = appReady, !busy else { return }
-        do {
-            try AppUpdate.install(ready)
-        } catch {
-            appReady = nil
-            appError = appProblem(error, ready.version)
-            return
-        }
-        AppUpdate.relaunch()
-    }
-
-    private func appProblem(_ error: Error, _ version: String) -> String {
-        if case AppUpdate.Failure.place(let why) = error { return why }
-        return "MacGameFix \(version) was not installed: \(error.localizedDescription)."
     }
 
     var extraFolders: [URL] {
@@ -1021,37 +926,47 @@ final class Model: ObservableObject {
                         Libraries.find(games, in: libs, crossOver: chosen))
             }.value
             searched = looked
-            hits = found
+            var fresh = found
             // A game kept applied keeps the prefixes it was marked with, of those still there.
-            for i in hits.indices where hits[i].game.needsPrefix {
-                if let kept = settings.kept.first(where: { $0.key == hits[i].key }) {
-                    let chosen = hits[i].prefixes.filter { kept.prefixes.contains($0.path.path) }
-                    if !chosen.isEmpty { hits[i].chosen = chosen }
+            for i in fresh.indices where fresh[i].game.needsPrefix {
+                if let kept = settings.kept.first(where: { $0.key == fresh[i].key }) {
+                    let chosen = fresh[i].prefixes.filter { kept.prefixes.contains($0.path.path) }
+                    if !chosen.isEmpty { fresh[i].chosen = chosen }
                 }
             }
-            // By its id, not its place: the list can change while an installer is asked (the
-            // testing switch takes its games out at once), and a place kept across that wait
-            // may no longer be there.
-            for id in hits.map(\.id) {
-                guard let i = hits.firstIndex(where: { $0.id == id }) else { continue }
-                let probed = await probe(hits[i])
-                if let j = hits.firstIndex(where: { $0.id == id }) { hits[j] = probed }
+            hits = fresh
+            // Ask each game once, entirely off the main actor, and publish all the
+            // results together. Publishing one probed row at a time made the whole
+            // table redraw for every game and left the window unresponsive while a
+            // look was running.
+            let catalog = resources
+            let probedByID = await Task.detached(priority: .utility) { () -> [String: Hit] in
+                var out: [String: Hit] = [:]
+                for hit in fresh { out[hit.id] = await Self.probed(hit, catalog: catalog) }
+                return out
+            }.value
+            let selectedIDs = Set(hits.filter(\.selected).map(\.id))
+            let updated = fresh.map { hit -> Hit in
+                guard var probed = probedByID[hit.id] else { return hit }
+                probed.selected = selectedIDs.contains(hit.id) && probed.selectable
+                return probed
             }
-            let watch = Self.byHandToWatch(settings.byHandInstalled, hits: hits)
+            let watch = Self.byHandToWatch(settings.byHandInstalled, hits: updated)
             if !watch.isEmpty {
                 settings.byHandInstalled += watch
                 saveSettings()
                 refreshEvents()
             }
-            let folders = hits.filter { !$0.crossOver }.map { ($0.id, $0.folder) }
-            hitAppids = await Task.detached { () -> [String: String] in
+            let folders = updated.filter { !$0.crossOver }.map { ($0.id, $0.folder) }
+            let appids = await Task.detached(priority: .utility) { () -> [String: String] in
                 var map: [String: String] = [:]
                 for (id, folder) in folders { if let a = SteamApp.of(folder: folder)?.appid { map[id] = a } }
                 return map
             }.value
-            await readLaunchRows(Array(hitAppids.values))
-            let withLogs = hits.filter { !($0.game.logs ?? []).isEmpty }.map { ($0.id, $0.game, $0.folder) }
-            fixLogs = await Task.detached { () -> [String: [FixReport.OwnLog]] in
+            let ids = Array(Set(appids.values))
+            let rows = await Task.detached(priority: .utility) { LaunchRows.on(ids) }.value
+            let withLogs = updated.filter { !($0.game.logs ?? []).isEmpty }.map { ($0.id, $0.game, $0.folder) }
+            let logs = await Task.detached(priority: .utility) { () -> [String: [FixReport.OwnLog]] in
                 var out: [String: [FixReport.OwnLog]] = [:]
                 for (id, game, folder) in withLogs {
                     let logs = FixReport.ownLogs(game, folder: folder, lines: 1)
@@ -1059,6 +974,15 @@ final class Model: ObservableObject {
                 }
                 return out
             }.value
+            // Publish the look's results in one turn so SwiftUI redraws the page once.
+            hits = updated
+            hitAppids = appids
+            if !ids.isEmpty {
+                var updatedRows = launchRows
+                for a in ids { updatedRows[a] = rows[a] ?? [] }
+                launchRows = updatedRows
+            }
+            fixLogs = logs
             busy = false
             status = found.isEmpty ? "No supported game found in these folders." : "\(found.count) game(s) found."
             // The CrossOver installs too, which a tab opened during this look could not ask for.
@@ -2351,22 +2275,12 @@ enum UpdateWords {
         return "catalog \(version), of \(day)"
     }
 
-    /// What the notice's one button does. Relaunch belongs to a new MacGameFix alone:
-    /// it shows once that app is downloaded and checked and no catalog waits, and it
-    /// always shows then. New fixes and Wine modules never ask for one: they are in use
-    /// as soon as they are taken. With a catalog waiting beside the app, Update comes
-    /// first and takes it, and Relaunch follows. A new MacGameFix this copy cannot put
-    /// in its own place, with nothing else waiting, has no button but What's New.
-    enum Step: String { case relaunch = "Relaunch", update = "Update", nothing = "none" }
+    enum Step: String { case update = "Update", nothing = "none" }
 
-    static func step(catalogsWait: Bool, appReady: Bool, appCannot: Bool) -> Step {
-        if appReady && !catalogsWait { return .relaunch }
-        return catalogsWait || !appCannot ? .update : .nothing
-    }
+    static func step(catalogsWait: Bool) -> Step { catalogsWait ? .update : .nothing }
 
-    /// The notice's line: `parts` is what waits, `ready` the downloaded app's version.
-    static func notice(_ step: Step, parts: [String], ready: String?) -> String {
-        if step == .relaunch, let ready { return "MacGameFix \(ready) is ready. Relaunch to finish updating." }
+    /// The notice's line: `parts` lists the catalogs waiting.
+    static func notice(_ step: Step, parts: [String]) -> String {
         return "An update is available: \(parts.joined(separator: ", "))."
     }
 
@@ -2388,8 +2302,10 @@ enum UpdateWords {
     /// agent's kept loop installs the newer build), but only while the agent runs (2.1.1), and a fix
     /// that goes in with Steam's launch options or NotProton's plugins waits for Steam and NotProton
     /// to close too (the kept loop's waitTold).
-    static let behindHelp = "A game whose Keep is on gets it by itself while Run from the menu bar is on, "
-        + "with the game closed, and for some fixes Steam and NotProton too."
+    static let behindHelp = MacGameFixIsEmbedded
+        ? "Close the game before installing its newer fix."
+        : "A game whose Keep is on gets it by itself while Run from the menu bar is on, "
+            + "with the game closed, and for some fixes Steam and NotProton too."
 
     /// The games on this Mac that a catalog brought a first fix for: the agent's notification.
     static func added(_ names: [String]) -> String {
@@ -2467,7 +2383,7 @@ enum GameRowWords {
         guard movesWay(hit) else { return nil }
         if hit.crossOver { return "Install Selected moves it" }
         if hit.game.byHand != nil { return (button(hit) ?? "Install") + " moves it" }
-        let agent = agentOn ? "" : " once Run from the menu bar is on"
+        let agent = (agentOn || MacGameFixIsEmbedded) ? "" : " once Run from the menu bar is on"
         if !kept && declined { return "turning Keep on moves it" + agent }
         if kept || entry { return agentOn ? "MacGameFix moves it by itself" : "MacGameFix moves it" + agent }
         return "installing Game fixes, in Improvements, moves it"
@@ -2634,9 +2550,19 @@ enum GameRowWords {
             }
         }
         if !agentOn && own && !kept {
+            if MacGameFixIsEmbedded {
+                return Line(text: "Or choose Install Now in its row to have it put right now.")
+            }
             return Line(text: "Or turn on Run from the menu bar, in Settings, to have it put right by itself.", go: .settings)
         }
         if !agentOn {
+            if MacGameFixIsEmbedded {
+                switch hit.state {
+                case .absent: return Line(text: "Choose Install Now in its row to install it.")
+                case .outdated: return Line(text: "Choose Update in its row to install the newer fix.")
+                default: return Line(text: "Choose Install Now in its row to put it right.")
+                }
+            }
             // The bar above the table says what to do, once, with its button (the user, 2026-12-14).
             switch hit.state {
             case .absent: return Line(text: "Goes in once Run from the menu bar is on.")
@@ -2701,6 +2627,10 @@ enum GameRowWords {
         }
         if on {
             if !agentOn {
+                if MacGameFixIsEmbedded {
+                    return (removes ? "The fix stays, but a game update can take it out."
+                                    : "MacGameFix puts this fix in, but a game update can take it out.") + turnOff
+                }
                 return (removes ? "MacGameFix keeps this fix in after game updates once Run from the menu bar is on."
                                 : "MacGameFix puts this fix in and keeps it in once Run from the menu bar is on.") + turnOff
             }
@@ -2709,18 +2639,23 @@ enum GameRowWords {
         }
         if removes {
             return "The fix stays, but a game update can take it out. Turning it on keeps it in"
-                + (agentOn ? "." : " once Run from the menu bar is on.")
+                + (MacGameFixIsEmbedded ? "." : (agentOn ? "." : " once Run from the menu bar is on."))
         }
-        let putsIn = agentOn ? "Turning it on puts its fix in when it can, and keeps it in."
-                             : "Turning it on puts its fix in once Run from the menu bar is on."
+        let putsIn = MacGameFixIsEmbedded
+            ? "Turning it on puts its fix in."
+            : (agentOn ? "Turning it on puts its fix in when it can, and keeps it in."
+                       : "Turning it on puts its fix in once Run from the menu bar is on.")
         if declined { return "MacGameFix leaves this game out. " + putsIn }
         if !Agent.adoptable(hit) { return "Only Keep installs this fix. " + putsIn }
         // Off only because the entry or the agent is missing: the agent would take it up then.
         if !entry {
             return "Installing Game fixes puts this fix in. Turning Keep on puts it in without Game fixes"
-                + (agentOn ? ", and keeps it in." : " once Run from the menu bar is on.")
+                + (MacGameFixIsEmbedded ? "." : (agentOn ? ", and keeps it in." : " once Run from the menu bar is on."))
         }
-        if !agentOn { return "MacGameFix takes this game up once Run from the menu bar is on. Turning it on now does the same." }
+        if !agentOn {
+            if MacGameFixIsEmbedded { return "Choose Install Now in its row to install this fix." }
+            return "MacGameFix takes this game up once Run from the menu bar is on. Turning it on now does the same."
+        }
         return putsIn
     }
 
@@ -2728,10 +2663,15 @@ enum GameRowWords {
     /// fixes entry and of the agent; `byHand` when the list has a fix installed from the window only.
     static func bar(entry: Bool, agentOn: Bool, byHand: Bool) -> Line {
         if !entry {
-            return Line(text: "Install Game fixes, in Improvements, and most fixes go in by themselves.",
+            return Line(text: MacGameFixIsEmbedded
+                            ? "Install Game fixes, in Improvements, to install most fixes."
+                            : "Install Game fixes, in Improvements, and most fixes go in by themselves.",
                         orange: true, go: .improvements)
         }
         if !agentOn {
+            if MacGameFixIsEmbedded {
+                return Line(text: "Choose Install Now in a game's row menu to install its fix.")
+            }
             return Line(text: "Turn on Run from the menu bar, in Settings, and most fixes go in by themselves.",
                         orange: true, go: .settings)
         }
@@ -3125,51 +3065,27 @@ enum GameRowWords {
     }
 }
 
-/// What waits for the user, above every tab, as one update with one button: a newer
-/// MacGameFix, and the catalogs the agent was told to ask about first. On Automatic
-/// the catalogs are in place by the time anybody looks, and only a new MacGameFix
-/// shows here, downloaded already and waiting for Relaunch.
+/// Catalog updates waiting for the user, above every tab.
 struct UpdateBanner: View {
     @ObservedObject var model: Model
 
     var body: some View {
-        let step = model.noticeStep
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Image(systemName: "arrow.down.circle.fill").foregroundStyle(.tint)
-                if model.appWorking, let offer = model.appOffer {
-                    ProgressView().controlSize(.small)
-                    Text("Downloading MacGameFix \(offer.version)…")
-                } else {
-                    Text(verbatim: model.noticeLine)
-                }
+                Text(verbatim: model.noticeLine)
                 Spacer()
-                if let page = model.appOffer?.page {
-                    Button("What's New") { NSWorkspace.shared.open(page) }
-                }
-                switch step {
-                case .relaunch:
-                    Button("Relaunch") { model.installAppAndRelaunch() }
-                        .buttonStyle(.borderedProminent).disabled(model.busy)
-                        .help("Puts the new MacGameFix in this one's place and opens it.")
+                switch model.noticeStep {
                 case .update:
                     Button("Update") { model.updateNow() }
-                        .buttonStyle(.borderedProminent).disabled(model.busy || model.appWorking)
-                        .help("Takes everything that is new: the game fixes, the Wine modules, the NotProton plugins and MacGameFix itself, "
-                              + "which is checked to be signed as this one is and starts when you choose Relaunch.")
+                        .buttonStyle(.borderedProminent).disabled(model.busy)
+                        .help("Takes the newer game fixes, Wine modules and NotProton plugins.")
                 case .nothing:
                     EmptyView()
                 }
             }
             ForEach(model.whatsNew.prefix(6), id: \.self) { line in
                 Text(verbatim: "• " + line).font(.appNote).foregroundStyle(.secondary).lineLimit(1)
-            }
-            if model.appOffer != nil, let why = model.appCannot {
-                Text("\(why) Take the new MacGameFix from its page: What's New.")
-                    .font(.appNote).foregroundStyle(.secondary)
-            }
-            if !model.appError.isEmpty {
-                Text(model.appError).font(.appNote).foregroundStyle(.orange)
             }
         }
         .font(.appCallout)
@@ -3747,7 +3663,7 @@ struct GoButton: View {
         Button(go.rawValue) { model.tab = go == .improvements ? .improvements : .settings }
             .buttonStyle(.link).font(.appNote)
             .help(go == .improvements ? "Game fixes is in Improvements › NotProton plugins."
-                                      : "Run from the menu bar is in Settings.")
+                                      : "Open MacGameFix settings.")
     }
 }
 
@@ -5726,29 +5642,31 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("Background") {
-                Toggle("Run from the menu bar", isOn: Binding(get: { model.agentOn }, set: { model.setAgent($0) }))
-                    .help("MacGameFix starts when you log in and stays in the menu bar. Every two minutes it puts "
-                          + "back the fix of a game marked “Keep it applied” after Steam updates or verifies it, "
-                          + "once the game is closed.")
-                Toggle("Show the controller's battery", isOn: Binding(get: { model.settings.padBattery },
-                                                                      set: { model.setPadBattery($0) }))
-                    .disabled(!model.agentOn)
-                    .help("Beside the raccoon in the menu bar: a gamepad and the battery left in a connected "
-                          + "controller, the lowest if there are several. The menu lists each one.")
-                Picker("Icon", selection: Binding(get: { model.settings.batteryIcon }, set: { model.setBatteryIcon($0) })) {
-                    Text("Raccoon and gamepad").tag("raccoon")
-                    Text("Gamepad").tag("gamepad")
-                    Text("Battery only").tag("none")
-                }
-                .disabled(!model.agentOn || !model.settings.padBattery)
-                .help("What stands beside the battery in the menu bar. With no controller connected, the gamepad "
-                      + "stays if it is chosen; otherwise the raccoon shows.")
-                ForEach(model.keptLines.filter { $0.word == "Folder not found" }, id: \.key) { line in
-                    LabeledContent {
-                        Button("Stop Keeping It") { model.forget(line) }
-                    } label: {
-                        Text("\(line.name): folder gone").foregroundStyle(.orange)
+            if !MacGameFixIsEmbedded {
+                Section("Background") {
+                    Toggle("Run from the menu bar", isOn: Binding(get: { model.agentOn }, set: { model.setAgent($0) }))
+                        .help("MacGameFix starts when you log in and stays in the menu bar. Every two minutes it puts "
+                              + "back the fix of a game marked “Keep it applied” after Steam updates or verifies it, "
+                              + "once the game is closed.")
+                    Toggle("Show the controller's battery", isOn: Binding(get: { model.settings.padBattery },
+                                                                          set: { model.setPadBattery($0) }))
+                        .disabled(!model.agentOn)
+                        .help("Beside the raccoon in the menu bar: a gamepad and the battery left in a connected "
+                              + "controller, the lowest if there are several. The menu lists each one.")
+                    Picker("Icon", selection: Binding(get: { model.settings.batteryIcon }, set: { model.setBatteryIcon($0) })) {
+                        Text("Raccoon and gamepad").tag("raccoon")
+                        Text("Gamepad").tag("gamepad")
+                        Text("Battery only").tag("none")
+                    }
+                    .disabled(!model.agentOn || !model.settings.padBattery)
+                    .help("What stands beside the battery in the menu bar. With no controller connected, the gamepad "
+                          + "stays if it is chosen; otherwise the raccoon shows.")
+                    ForEach(model.keptLines.filter { $0.word == "Folder not found" }, id: \.key) { line in
+                        LabeledContent {
+                            Button("Stop Keeping It") { model.forget(line) }
+                        } label: {
+                            Text("\(line.name): folder gone").foregroundStyle(.orange)
+                        }
                     }
                 }
             }
@@ -5757,19 +5675,17 @@ struct SettingsView: View {
                 Picker("Updates", selection: Binding(get: { model.updateMode }, set: { model.setUpdateMode($0) })) {
                     ForEach(Model.UpdateMode.allCases) { Text($0.label).tag($0) }
                 }
-                .help("MacGameFix, its game fixes, its Wine modules and its NotProton plugins, looked for "
+                .help("Game fixes, Wine modules and NotProton plugins, looked for "
                       + "\(model.settings.updateWords). Automatic takes the fixes, the modules and the plugins as "
-                      + "they come and downloads a new MacGameFix, which starts when you "
-                      + "choose Relaunch. “Ask first” tells you, and takes nothing until you choose Update. Off does "
+                      + "they come. “Ask first” tells you, and takes nothing until you choose Update. Off does "
                       + "not look.")
                 LabeledContent {
                     Button("Check Now") { model.updateNow() }.disabled(model.busy)
-                        .help("Looks now, and takes what is new: the fixes, the Wine modules, the NotProton plugins and MacGameFix itself.")
+                        .help("Looks now, and takes what is new: the fixes, the Wine modules and the NotProton plugins.")
                 } label: {
-                    Text(verbatim: "MacGameFix \(Catalog.appVersion)")
                     Text(verbatim: model.catalogLines)
                 }
-                .help("The MacGameFix that is running and the three catalogs in use. A catalog's version is the moment "
+                .help("The three catalogs in use. A catalog's version is the moment "
                       + "it was made: the number a release's notes and a report name it by.")
                 if model.updateMode == .off {
                     LabeledContent("Looks for updates") { Text(verbatim: UpdateWords.raised(model.looksEvery)) }
@@ -5780,7 +5696,7 @@ struct SettingsView: View {
                             Text(verbatim: UpdateWords.raised(AutoSettings.words(minutes))).tag(minutes)
                         }
                     }
-                    .help("How often MacGameFix asks whether anything is new: the app, the fixes, the Wine modules and "
+                    .help("How often MacGameFix asks whether anything is new: the fixes, the Wine modules and "
                           + "the NotProton plugins are asked about together. What is found is taken or told as the choice above says.")
                 }
                 LabeledContent("Last looked") { Text(verbatim: UpdateWords.looked(model.lastLook)) }
@@ -5793,7 +5709,7 @@ struct SettingsView: View {
             } header: {
                 Text("Updates")
             } footer: {
-                Text("One update brings everything: MacGameFix, the game fixes, the Wine modules and the NotProton plugins.")
+                Text("One update brings the game fixes, the Wine modules and the NotProton plugins.")
                     .font(.appNote).foregroundStyle(.secondary)
             }
 
@@ -5976,7 +5892,7 @@ struct MacGameFixApp: App {
 /// One binary, several ways to run: the window; --agent, which the LaunchAgent
 /// starts and which lives in the menu bar; and, for the tests and the release,
 /// --agent-once, --menu-report, --games-report, --games-report-json, --engine-report,
-/// --engine-install, --engine-remove, --update-from, --app-update-check, --app-update,
+/// --engine-install, --engine-remove, --update-from,
 /// --updates-report, --games-rows, --steam-ask, --install-outcome,
 /// --make-catalog, --new-signing-key, and the reports' --probe-report, --fix-report,
 /// --fix-works-url and --works-without-url, which do one thing and exit.
@@ -6009,19 +5925,13 @@ enum Entry {
             for line in KeptLine.byHand(settings: settings, state: state) {
                 print("needs you | \(line.needsYouItem)\(line.detail.map { " | " + $0 } ?? "")")
             }
-            if let version = state.waitingApp { print("app | Update to MacGameFix \(version)…") }
             print("look now | " + (KeptLine.lookable(settings: settings, kept: lines) ? "on" : "off"))
             exit(0)
         }
         if args.contains("--updates-report") {
-            // What Settings › Updates shows, and what the notice above the tabs says and
-            // offers for what waits. With --downloaded a newer MacGameFix is downloaded and
-            // checked first, as Update does and as Automatic has done by the time anybody
-            // looks; nothing is put in this app's place.
-            let downloaded = args.contains("--downloaded")
+            // What Settings › Updates shows, and what the notice above the tabs says and offers.
             wait {
                 let settings = AutoSettings.load(), state = AgentState.load()
-                print("app | MacGameFix \(Catalog.appVersion)")
                 print("fixes | \(UpdateWords.catalog(Catalog.active().manifest?.version ?? 0))")
                 print("modules | \(UpdateWords.catalog(Catalog.active(.modules).manifest?.version ?? 0))")
                 print("plugins | \(UpdateWords.catalog(Catalog.active(.plugins).manifest?.version ?? 0))")
@@ -6037,51 +5947,13 @@ enum Entry {
                     if word == .outdated, !behind.contains(hit.game.name) { behind.append(hit.game.name) }
                 }
                 print("games | \(behind.isEmpty ? "none" : UpdateWords.behind(behind))")
-                let offer = settings.appUpdates ? try? await AppUpdate.check() : nil
-                let cannot = AppUpdate.whyNot()
-                var ready: String?
-                if downloaded, let offer, cannot == nil {
-                    do {
-                        let checked = try await AppUpdate.prepare(offer)
-                        ready = checked.version
-                        try? FileManager.default.removeItem(at: checked.staging)
-                    } catch {
-                        print("refused | \(error.localizedDescription)")
-                    }
-                }
-                let parts = (offer.map { ["MacGameFix \($0.version)"] } ?? [])
-                    + (state.waiting != nil ? ["new fixes"] : []) + (state.waitingModules != nil ? ["new Wine modules"] : [])
+                let parts = (state.waiting != nil ? ["new fixes"] : []) + (state.waitingModules != nil ? ["new Wine modules"] : [])
                     + (state.waitingPlugins != nil ? ["new NotProton plugins"] : [])
                 guard !parts.isEmpty else { print("notice | none"); return 0 }
-                let step = UpdateWords.step(catalogsWait: state.catalogsWait,
-                                            appReady: ready != nil, appCannot: cannot != nil)
-                print("notice | \(UpdateWords.notice(step, parts: parts, ready: ready))")
+                let step = UpdateWords.step(catalogsWait: state.catalogsWait)
+                print("notice | \(UpdateWords.notice(step, parts: parts))")
                 print("button | \(step.rawValue)")
-                if offer != nil, let cannot { print("cannot | \(cannot)") }
                 return 0
-            }
-        }
-        if args.contains("--app-update-check") || args.contains("--app-update") {
-            // A newer MacGameFix, asked about; and with --app-update taken, checked and
-            // put in this app's place, as the window does without the relaunch.
-            let install = args.contains("--app-update")
-            wait {
-                do {
-                    guard let offer = try await AppUpdate.check() else {
-                        print("up to date (\(Catalog.appVersion))")
-                        return 0
-                    }
-                    print("available \(offer.version)")
-                    let brings = Notes.line(offer.notes)
-                    if !brings.isEmpty { print("brings \(brings)") }
-                    guard install else { return 0 }
-                    try AppUpdate.install(try await AppUpdate.prepare(offer))
-                    print("installed \(offer.version)")
-                    return 0
-                } catch {
-                    print("refused: \(error.localizedDescription)")
-                    return 1
-                }
             }
         }
         if args.contains("--agent-once") {

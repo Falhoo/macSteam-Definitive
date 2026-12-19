@@ -4,12 +4,11 @@
     python3 scripts/tests/ui_patch_order.py                 # downloads the live Steam bundle
     python3 scripts/tests/ui_patch_order.py /path/to/vanilla/sp.js
 
-Regression for "Cloud errors / shared-library rows stop being hidden after the second launch":
-the Cloud patcher keys its recovery copy by the hash of the file it leaves behind, so a patcher
-that edits sp.js after it orphans that copy. This runs both patchers in the order loader.c uses,
-for several simulated launches, and checks that (1) loader.c still calls them in a safe order,
-(2) both patches are applied, (3) later launches change nothing and log no warnings, and
-(4) a Steam update (fresh bundle) is patched again.
+Regression for the in-place Steam UI patch order. The Cloud patcher keys its recovery copy by
+the hash of the file it leaves behind, so any earlier patch must be reapplied in the same order
+after recovery. This runs all three patchers in loader.c's order for several simulated launches,
+and checks that (1) loader.c keeps that order, (2) all patches are applied, (3) later launches
+change nothing and log no warnings, and (4) a Steam update (fresh bundle) is patched again.
 """
 import os
 from pathlib import Path
@@ -31,19 +30,23 @@ else:
     print('Steam client build', steam_bundle.build())
     original = Path(steam_bundle.sp_js()).read_bytes()
 
-# 1. Static order: sharing patch, then cloud patch, in sx_init.
+# 1. Static order in sx_init: achievements, shared-library rows, then Cloud errors.
 loader = (repo / 'src/core/loader.c').read_text()
 init = loader[loader.index('static void sx_init(void)'):]
-calls = [m.group(0) for m in re.finditer(r'sx_(librarysharing|clouderrors)_patch_installed_js\(\);', init)]
-assert calls == ['sx_librarysharing_patch_installed_js();', 'sx_clouderrors_patch_installed_js();'], \
-    'loader.c must patch the shared-library rows before the Cloud errors (found %r)' % calls
+calls = [m.group(0) for m in re.finditer(
+    r'sx_(achiev|librarysharing|clouderrors)_patch_installed_js\(\);', init)]
+assert calls == ['sx_achiev_patch_installed_js();',
+                 'sx_librarysharing_patch_installed_js();',
+                 'sx_clouderrors_patch_installed_js();'], \
+    'loader.c must patch achievements, shared-library rows, then Cloud errors (found %r)' % calls
 
 with tempfile.TemporaryDirectory(prefix='macsteam-order-test-') as tmp:
     root = Path(tmp)
     (root / 'probe.c').write_text('''#include <stdio.h>
 #include "hooks/hooks.h"
 int main(void) {
-    // Same relative order as sx_init (checked statically above).
+    // Same order as sx_init (checked statically above).
+    sx_achiev_patch_installed_js();
     sx_librarysharing_patch_installed_js();
     sx_clouderrors_patch_installed_js();
     return 0;
@@ -52,7 +55,8 @@ int main(void) {
     (root / 'cloud_errors_js.inc').write_text(','.join(str(b) for b in (repo / 'src/hooks/cloud_errors.js').read_bytes()))
     binary = root / 'probe'
     subprocess.run(['clang', '-std=c17', '-Wall', '-Wextra', '-Isrc', '-I' + tmp, str(root / 'probe.c'),
-                    'src/hooks/hook_librarysharing.c', 'src/hooks/hook_clouderrors.c',
+                    'src/hooks/hook_achievui.c', 'src/hooks/hook_librarysharing.c',
+                    'src/hooks/hook_clouderrors.c',
                     'src/config/config.c', 'src/util/file.c', 'src/util/log.c',
                     '-framework', 'JavaScriptCore', '-o', str(binary)], cwd=repo, check=True)
     target = root / 'Library/Application Support/Steam/Steam.AppBundle/Steam/Contents/MacOS/steamui/sp.js'
@@ -72,6 +76,7 @@ int main(void) {
     target.write_bytes(original)
     first, log1 = launch()
     assert first != original and len(first) == len(original)
+    assert 'page falls back to the cache' in log1, 'achievements were not patched:\n' + log1
     assert 'hid 2 UI row' in log1, 'shared-library rows were not hidden:\n' + log1
     assert 'Cloud error display: hidden' in log1, 'Cloud errors were not hidden:\n' + log1
     assert b'style:{display:"none"},' in first
@@ -89,4 +94,4 @@ int main(void) {
     target.write_bytes(original)
     updated, _ = launch()
     assert updated == first, 'a fresh Steam bundle must be patched identically'
-    print('PASS: sharing rows + Cloud errors patched in order, stable on later launches, re-applied after a Steam update.')
+    print('PASS: achievements + sharing rows + Cloud errors patched in order, stable on later launches, re-applied after a Steam update.')

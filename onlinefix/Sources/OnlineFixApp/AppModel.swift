@@ -17,9 +17,12 @@ final class AppModel: ObservableObject {
     @Published var games: [ManagedGame] = []
     @Published var fixes: [FixRecord] = []
     @Published var library: [LibraryApp] = []
+    @Published private(set) var fixWarnings: [Int: String] = [:]
+    @Published private(set) var warningRevision = 0
 
     // UI
     @Published var busy = false
+    @Published private(set) var isRefreshing = false
     @Published var status = ""
     @Published var logText = ""
     /// Whether a foreground install starts the game once afterwards.
@@ -28,6 +31,12 @@ final class AppModel: ObservableObject {
     /// Cancel without offering it for a download or an unpack.
     @Published var launchTestRunning = false
     private var launchTestControl: LaunchTest.Control?
+    private var refreshTask: Task<Void, Never>?
+    private var refreshAgain = false
+    private var refreshAuditAgain = false
+    private var gamesRevision: UInt64 = 0
+    private var lastMaintenanceAt: Date?
+    private var resolvedFixWarnings: Set<Int> = []
 
     // Add game sheet
     @Published var showAddGame = false
@@ -68,37 +77,125 @@ final class AppModel: ObservableObject {
     init() {
         testAfterInstall = UserDefaults.standard.object(forKey: "onlinefix.testAfterInstall") as? Bool ?? true
         let file = Store.load()
-        games = file.games
-        fixes = file.fixes
+        if games != file.games { games = file.games }
+        if fixes != file.fixes { fixes = file.fixes }
         lastAddedID = file.lastAddedID
         fixGameID = file.lastAddedID ?? file.games.first?.id
-        refresh()
+        refresh(fullAudit: true)
     }
 
     // MARK: - Refresh
 
-    func refresh() {
+    func refresh(fullAudit: Bool = false) {
+        guard !busy else {
+            refreshAgain = true
+            refreshAuditAgain = refreshAuditAgain || fullAudit
+            return
+        }
+        guard refreshTask == nil else {
+            refreshAgain = true
+            refreshAuditAgain = refreshAuditAgain || fullAudit
+            return
+        }
+        refreshAgain = false
+        let runMaintenance = fullAudit || lastMaintenanceAt.map {
+            Date().timeIntervalSince($0) >= 300
+        } ?? true
+        isRefreshing = true
+        let startingRevision = gamesRevision
         // Another process (the store-page bridge) may have added a game or an
-        // installed fix; pick that up without restarting.
-        let file = Store.load()
-        if file.games != games { games = file.games }
-        if file.fixes != fixes { fixes = file.fixes }
-        if file.lastAddedID != lastAddedID { lastAddedID = file.lastAddedID }
-        steamPresent = Steam.steamAppExists()
-        steamRunning = Steam.isRunning()
-        let detected = Steam.detectBuild()
-        steamBuild = detected.build
-        manifestPath = detected.manifest
-        phase = Steam.installPhase()
-        profile = Steam.profileStatus()
-        library = Store.scanLibrary()
-        if fixGameID == nil { fixGameID = games.first?.id }
-        prepareWineForInstalledFixes()
-        refreshLog()
+        // installed fix. Read manifests and verify installed files off the UI actor.
+        refreshTask = Task { @MainActor [weak self] in
+            let snapshot = await Task.detached(priority: .utility) {
+                let file = Store.load()
+                let repaired = runMaintenance
+                    ? FixService.verifyAll(games: file.games, fixes: file.fixes) : [:]
+                // Reload after verification so an external bridge write made
+                // while files were being checked is reflected in this result.
+                let latest = Store.load()
+                let library = Store.scanLibrary()
+                let log = (try? String(contentsOf: Paths.logFile, encoding: .utf8)) ?? "No log yet."
+                let warnings: [Int: String]? = runMaintenance
+                    ? Dictionary(uniqueKeysWithValues: latest.fixes.compactMap { fix in
+                        if case .missing = FixInstaller.state(of: fix) {
+                            return (fix.id, "Fix files are missing or were replaced, reinstall it")
+                        }
+                        return FixInstaller.gdkIssue(for: fix).map { (fix.id, $0) }
+                    }) : nil
+                let steamPresent = Steam.steamAppExists()
+                let steamRunning = Steam.isRunning()
+                let detected = Steam.detectBuild()
+                let phase = Steam.installPhase()
+                let profile = Steam.profileStatus()
+                let storeChangedDuringVerification = latest.games != file.games
+                    || latest.fixes != file.fixes
+                return (latest, library, repaired, log, warnings, steamPresent,
+                        steamRunning, detected, phase, profile, storeChangedDuringVerification)
+            }.value
+            guard let self else { return }
+            let (file, library, repaired, log, warnings, steamPresent, steamRunning,
+                 detected, phase, profile, storeChangedDuringVerification) = snapshot
+            if storeChangedDuringVerification { self.refreshAgain = true }
+            if self.gamesRevision == startingRevision {
+                if file.games != self.games {
+                    self.games = file.games
+                    self.resolvedFixWarnings.formIntersection(Set(file.games.map(\.id)))
+                }
+                if file.fixes != self.fixes {
+                    self.fixes = file.fixes
+                    self.resolvedFixWarnings.formIntersection(Set(file.fixes.map(\.id)))
+                }
+                if file.lastAddedID != self.lastAddedID { self.lastAddedID = file.lastAddedID }
+            } else {
+                self.refreshAgain = true
+            }
+            if self.steamPresent != steamPresent { self.steamPresent = steamPresent }
+            if self.steamRunning != steamRunning { self.steamRunning = steamRunning }
+            if self.steamBuild != detected.build { self.steamBuild = detected.build }
+            if self.manifestPath != detected.manifest { self.manifestPath = detected.manifest }
+            if self.phase != phase { self.phase = phase }
+            if self.profile != profile { self.profile = profile }
+            if self.library != library { self.library = library }
+            if self.logText != log { self.logText = log }
+            if let warnings {
+                if self.fixWarnings != warnings { self.fixWarnings = warnings }
+                self.resolvedFixWarnings = Set(warnings.keys)
+                self.warningRevision &+= 1
+            }
+            if self.fixGameID == nil { self.fixGameID = self.games.first?.id }
+            if self.gamesRevision == startingRevision && runMaintenance {
+                let repairedIDs = Set(repaired.keys)
+                let repairMessage = repaired.values.first?.message
+                let didRepair = await Task.detached(priority: .utility) {
+                    FixPreparation.run(games: file.games, fixes: file.fixes,
+                                      repairedIDs: repairedIDs)
+                }.value
+                if didRepair {
+                    self.fixMessage = repairMessage ?? "Repaired OnlineFix files."
+                    self.persist()
+                }
+                self.lastMaintenanceAt = Date()
+            }
+            self.refreshTask = nil
+            if self.refreshAgain {
+                self.refreshAgain = false
+                let auditAgain = self.refreshAuditAgain
+                self.refreshAuditAgain = false
+                self.refresh(fullAudit: auditAgain)
+            } else {
+                self.isRefreshing = false
+            }
+        }
     }
 
     func refreshLog() {
         logText = (try? String(contentsOf: Paths.logFile, encoding: .utf8)) ?? "No log yet."
+    }
+
+    private func waitForRefreshToFinish() async {
+        while let pending = refreshTask {
+            await pending.value
+        }
     }
 
     // MARK: - Install
@@ -135,9 +232,8 @@ final class AppModel: ObservableObject {
                 OnlineFixRemoval.run()
             }.value
             guard let self else { return }
-            self.busy = false
+            self.finishBusyOperation()
             self.status = report.summary
-            self.refresh()
         }
     }
 
@@ -155,6 +251,10 @@ final class AppModel: ObservableObject {
         } catch {
             status = error.localizedDescription
         }
+        finishBusyOperation()
+    }
+
+    private func finishBusyOperation() {
         busy = false
         refresh()
     }
@@ -186,6 +286,10 @@ final class AppModel: ObservableObject {
         removedFixes = removedFixes.subtracting(ourFixes)
         do {
             try Store.save(file)
+            gamesRevision &+= 1
+            fixWarnings = [:]
+            resolvedFixWarnings.removeAll()
+            warningRevision &+= 1
             OnlineFixRouting.emit(routingEntries)
         } catch {
             status = "Could not save games.json: \(error.localizedDescription)"
@@ -239,18 +343,24 @@ final class AppModel: ObservableObject {
     /// here at all, a Photon chain that is missing a piece, or a fix whose game has
     /// since become the native Mac build that loads none of it.
     func fixIssue(_ appID: Int) -> String? {
-        if let fix = fixes.first(where: { $0.id == appID }),
-           let issue = FixInstaller.gdkIssue(for: fix) {
-            return issue
-        }
-        // A Mac build the patch can reach is fixed where it stands, so the Windows
-        // files the fix left behind are not a problem there.
-        if fixes.contains(where: { $0.id == appID }), let mac = macAppStatus(appID),
-           macBuildPatch(appID: appID) == nil {
-            return mac.message
-        }
-        if let photon = photonStatus(appID).message { return photon }
-        return photonConnectionIssue(appID)
+        fixWarnings[appID]
+    }
+
+    func loadFixWarning(_ appID: Int) async {
+        guard !resolvedFixWarnings.contains(appID),
+              games.contains(where: { $0.id == appID }) else { return }
+        resolvedFixWarnings.insert(appID)
+        let revision = gamesRevision
+        let games = self.games
+        let fixes = self.fixes
+        let candidates = photonScans[appID] ?? []
+        let warning = await Task.detached(priority: .utility) {
+            FixWarning.resolve(appID: appID, games: games, fixes: fixes,
+                               candidates: candidates)
+        }.value
+        guard revision == gamesRevision,
+              self.games.contains(where: { $0.id == appID }) else { return }
+        if fixWarnings[appID] != warning { fixWarnings[appID] = warning }
     }
 
     /// The route this game's Photon files and log point at: its own Steam-auth app,
@@ -331,6 +441,7 @@ final class AppModel: ObservableObject {
             return false
         }
         var game = ManagedGame(id: id, name: name, imageURL: imageURL)
+        game.keepRealAppID = true
         game.patches.startupAppID = true
         game.patches.overlayAppID = true
         game.patches.inputAppID = true
@@ -439,7 +550,7 @@ final class AppModel: ObservableObject {
         // A game with an installed fix is uninstalled properly, so its files are put
         // back instead of being left in the game folder.
         if fixes.contains(where: { $0.id == id }) {
-            _ = uninstallFromStore(appID: id)
+            Task { _ = await uninstallFromStore(appID: id) }
             return
         }
         games.removeAll { $0.id == id }
@@ -524,6 +635,7 @@ final class AppModel: ObservableObject {
     /// model so the manager's Cancel button stops this test too.
     func testInstalledFix(appID: Int, name: String,
                           progress: @escaping @Sendable (String) -> Void) async -> String {
+        await waitForRefreshToFinish()
         guard !launchTestRunning else { return "A test is already running." }
         guard let folder = Store.gameFolder(for: appID, name: name),
               FixPack.hasPack(in: folder) else {
@@ -578,13 +690,12 @@ final class AppModel: ObservableObject {
         busy = true
         fixMessage = "Testing \(name)…"
         Task { @MainActor in
-            let note: @Sendable (String) -> Void = { [weak self] text in
-                self?.showProgress(text)
+            let note: @Sendable (String) -> Void = { text in
+                self.showProgress(text)
             }
             let message = await self.testInstalledFix(appID: appID, name: name, progress: note)
-            self.busy = false
+            self.finishBusyOperation()
             self.fixMessage = message
-            self.refresh()
         }
     }
 
@@ -626,8 +737,7 @@ final class AppModel: ObservableObject {
             } catch {
                 self.showProgress(error.localizedDescription)
             }
-            self.busy = false
-            self.refresh()
+            self.finishBusyOperation()
         }
     }
 
@@ -663,15 +773,15 @@ final class AppModel: ObservableObject {
         fixMessage = "Contacting online-fix.me…"
 
         Task { @MainActor in
-            let note: @Sendable (String) -> Void = { [weak self] text in
-                self?.showProgress(text)
+            let note: @Sendable (String) -> Void = { text in
+                self.showProgress(text)
             }
             let matches = await FixSource.findFolders(for: game.name, progress: note)
             guard let best = matches.first else {
                 fixMessage = "No OnlineFix upload folder for “\(game.name)” on online-fix.me. "
                     + "Not every game has one (single-player games often do not). "
                     + "Download the fix from online-fix.me and install it with “Choose archive…”."
-                busy = false
+                finishBusyOperation()
                 return
             }
             // Ask unless the folder is the same name spelled differently: another
@@ -686,7 +796,7 @@ final class AppModel: ObservableObject {
                     ? "Found “\(best.name)” on online-fix.me — is that this game?"
                     : "Several games on online-fix.me look like “\(game.name)”. "
                         + "Pick the right one."
-                busy = false
+                finishBusyOperation()
             }
         }
     }
@@ -705,8 +815,8 @@ final class AppModel: ObservableObject {
         busy = true
 
         Task { @MainActor in
-            let note: @Sendable (String) -> Void = { [weak self] text in
-                self?.showProgress(text)
+            let note: @Sendable (String) -> Void = { text in
+                self.showProgress(text)
             }
             await applyFix(game: game, folder: match, note: note)
         }
@@ -773,7 +883,7 @@ final class AppModel: ObservableObject {
                 + "\(game.name) stays in My Games and starts as itself until its fix "
                 + "is installed. You can install one later with “Choose archive…”."
         }
-        busy = false
+        finishBusyOperation()
     }
 
     func recordFix(_ outcome: FixService.Outcome, for game: ManagedGame) {
@@ -787,7 +897,7 @@ final class AppModel: ObservableObject {
         if let folder = Store.gameFolder(for: game.id, name: game.name),
            let recipe = FixPack.read(in: folder),
            let index = games.firstIndex(where: { $0.id == game.id }) {
-            games[index].keepRealAppID = recipe.keepRealAppID
+            games[index].keepRealAppID = games[index].keepRealAppID || recipe.keepRealAppID
         }
         // Stored Photon app IDs are applied with the fix, so the player never has to
         // press Apply. The install already got them; this is for a package whose
@@ -855,33 +965,6 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Every recorded fix is checked against its pack on refresh, so a Steam verify or
-    /// an update is put right before the game is next started. A game whose prefix
-    /// Steam made after its install gets its DLL overrides here too.
-    private func prepareWineForInstalledFixes() {
-        let repaired = FixService.verifyAll(games: games, fixes: fixes)
-        var changed = false
-        for fix in fixes {
-            guard let folder = Store.gameFolder(for: fix.id, name: fix.gameName) else { continue }
-            prepareWine(for: ManagedGame(id: fix.id, name: fix.gameName), fix: fix)
-            FixService.refreshLaunchOverrides(appID: fix.id, name: fix.gameName)
-            if let game = games.first(where: { $0.id == fix.id }),
-               !game.repoPhoton.realtime.isEmpty || !game.repoPhoton.voice.isEmpty,
-               PhotonFix.isPhotonGame(in: folder) {
-                _ = try? PhotonIDs.apply(gameFolder: folder,
-                                         realtime: game.repoPhoton.realtime,
-                                         voice: game.repoPhoton.voice)
-                let wanted = photonTargets(appID: game.id)
-                FixPack.syncPhotonTargets(in: folder, targets: [wanted.0, wanted.1])
-            }
-            changed = changed || repaired[fix.id] != nil
-        }
-        if changed, let first = repaired.values.first {
-            fixMessage = first.message
-            persist()
-        }
-    }
-
     func openFixSite() {
         Steam.open(FixSource.siteURL)
     }
@@ -894,9 +977,19 @@ final class AppModel: ObservableObject {
     /// was built, and say what it did.
     func repairFix(appID: Int) {
         guard let game = games.first(where: { $0.id == appID }) else { return }
-        let outcome = FixService.repair(appID: appID, name: game.name)
-        if !outcome.repaired.isEmpty { persist() }
-        fixMessage = outcome.message
+        guard !busy else { return }
+        busy = true
+        status = "Repairing OnlineFix…"
+        Task { @MainActor [weak self] in
+            await self?.waitForRefreshToFinish()
+            let outcome = await Task.detached(priority: .userInitiated) {
+                FixService.repair(appID: appID, name: game.name)
+            }.value
+            guard let self else { return }
+            if !outcome.repaired.isEmpty { self.persist() }
+            self.fixMessage = outcome.message
+            self.finishBusyOperation()
+        }
     }
 
     /// Puts the game's own Steam API back and leaves the fix's loader out, for a game
@@ -905,27 +998,35 @@ final class AppModel: ObservableObject {
     /// the Spacewar identity, so online play meets the other copies.
     func routingOnlyFix(appID: Int) {
         guard let game = games.first(where: { $0.id == appID }) else { return }
-        let outcome = FixService.routingOnly(appID: appID, name: game.name)
-        fixMessage = outcome.message
-        guard !outcome.repaired.isEmpty else { return }
-        if let index = games.firstIndex(where: { $0.id == appID }) {
-            games[index].keepRealAppID = false
-        }
-
-        // The file is the game's own again, so its size no longer says anything about
-        // whether the fix is still in place: leaving it in the record would show the
-        // fix as broken on the next app start.
-        if let index = fixes.firstIndex(where: { $0.id == appID }) {
-            let restored = Set(outcome.repaired.map {
-                ($0 as NSString).lastPathComponent.lowercased()
-            })
-            var record = fixes[index]
-            record.files.removeAll {
-                restored.contains(($0 as NSString).lastPathComponent.lowercased())
+        guard !busy else { return }
+        busy = true
+        status = "Restoring the game's Steam API…"
+        Task { @MainActor [weak self] in
+            await self?.waitForRefreshToFinish()
+            let outcome = await Task.detached(priority: .userInitiated) {
+                FixService.routingOnly(appID: appID, name: game.name)
+            }.value
+            guard let self else { return }
+            self.fixMessage = outcome.message
+            if !outcome.repaired.isEmpty {
+                if let index = self.games.firstIndex(where: { $0.id == appID }) {
+                    self.games[index].keepRealAppID = false
+                }
+                // The restored game file no longer describes an installed fix.
+                if let index = self.fixes.firstIndex(where: { $0.id == appID }) {
+                    let restored = Set(outcome.repaired.map {
+                        ($0 as NSString).lastPathComponent.lowercased()
+                    })
+                    var record = self.fixes[index]
+                    record.files.removeAll {
+                        restored.contains(($0 as NSString).lastPathComponent.lowercased())
+                    }
+                    self.fixes[index] = record
+                }
+                self.persist()
             }
-            fixes[index] = record
+            self.finishBusyOperation()
         }
-        persist()
     }
 
     /// Progress callbacks arrive from FixSource's async tasks; hop to the main
@@ -936,48 +1037,61 @@ final class AppModel: ObservableObject {
 
     // MARK: - Steam store page
 
-    func storeStatus(appID: Int) -> OnlineFixStoreStatus {
-        let name = games.first { $0.id == appID }?.name ?? ""
-        let folder = Store.gameFolder(for: appID, name: name)
-        let nativeMac = folder.map { FixInstaller.nativeMacBundle(in: $0) != nil } ?? false
-        let macPatchable = folder.flatMap { FixInstaller.nativeMacBundle(in: $0) }
-            .map { MacBundlePatch.canPatch($0) } ?? false
-        let windowsBuild = folder.map { FixInstaller.hasWindowsBuild(in: $0) } ?? false
-        // A folder that keeps both builds cannot say which one runs; the fix's record
-        // can, so the card follows that and only falls back to the folder.
-        let buildInUse = GameBuildInUse.resolve(appID: appID, folder: folder)
-        let installed = fixIsInstalled(appID)
-        return OnlineFixStoreStatus(
-            inList: alreadyAdded(appID),
-            fixInstalled: installed,
-            gameInstalled: Store.isInstalled(appID: appID, folder: folder),
-            usesSteamNetworking: SteamNetworking.uses(appID: appID, gameFolder: folder),
-            keepRealAppID: games.first { $0.id == appID }?.keepRealAppID ?? false,
-            photonIssue: fixIssue(appID),
-            gdkRestricted: FixCompatibility.isGDK(folder: folder),
-            nativeMacBuild: nativeMac,
-            macPatchable: macPatchable && buildInUse != .windows,
-            compatTool: Steam.notProtonTool(),
-            windowsBuildInstalled: buildInUse == .windows,
-            buildInUse: buildInUse,
-            macBuildInstalled: nativeMac,
-            overlayStub: fixes.first { $0.id == appID }?.files.contains {
-                ($0 as NSString).lastPathComponent == "SteamOverlay64.dll"
-            } ?? false,
-            lastOnlineCheck: installed ? LaunchTest.savedResult(appID: appID)?.online.note : nil)
+    func storeStatus(appID: Int) async -> OnlineFixStoreStatus {
+        let game = games.first { $0.id == appID }
+        let fix = fixes.first { $0.id == appID }
+        let inList = game != nil
+        let keepRealAppID = game?.keepRealAppID ?? true
+        let photonIssue: String?
+        if let cached = fixWarnings[appID] {
+            photonIssue = cached
+        } else {
+            let games = games
+            let fixes = fixes
+            let candidates = photonScans[appID] ?? []
+            photonIssue = await Task.detached(priority: .utility) {
+                FixWarning.resolve(appID: appID, games: games, fixes: fixes,
+                                   candidates: candidates)
+            }.value
+        }
+        return await Task.detached(priority: .userInitiated) {
+            let folder = Store.gameFolder(for: appID, name: game?.name ?? "")
+            let bundle = folder.flatMap(FixInstaller.nativeMacBundle(in:))
+            let nativeMac = bundle != nil
+            let buildInUse = GameBuildInUse.resolve(appID: appID, folder: folder)
+            let installed = fix.map(FixInstaller.isInstalled) ?? false
+            return OnlineFixStoreStatus(
+                inList: inList,
+                fixInstalled: installed,
+                gameInstalled: Store.isInstalled(appID: appID, folder: folder),
+                usesSteamNetworking: SteamNetworking.uses(appID: appID, gameFolder: folder),
+                keepRealAppID: keepRealAppID,
+                photonIssue: photonIssue,
+                gdkRestricted: FixCompatibility.isGDK(folder: folder),
+                nativeMacBuild: nativeMac,
+                macPatchable: bundle.map(MacBundlePatch.canPatch) == true && buildInUse != .windows,
+                compatTool: Steam.notProtonTool(),
+                windowsBuildInstalled: buildInUse == .windows,
+                buildInUse: buildInUse,
+                macBuildInstalled: nativeMac,
+                overlayStub: fix?.files.contains {
+                    ($0 as NSString).lastPathComponent == "SteamOverlay64.dll"
+                } ?? false,
+                lastOnlineCheck: installed ? LaunchTest.savedResult(appID: appID)?.online.note : nil)
+        }.value
     }
 
     /// "still route my game through spacewar", from the store page: puts the game in
     /// My Games if it is not there and sets the identity Steam starts it with. It
     /// writes no game files, which is all a native build can use.
     @discardableResult
-    func storeRouteAsSpacewar(_ on: Bool, appID: Int, name: String) -> OnlineFixStoreStatus {
+    func storeRouteAsSpacewar(_ on: Bool, appID: Int, name: String) async -> OnlineFixStoreStatus {
         addGameIfNeeded(id: appID, name: name)
         if let index = games.firstIndex(where: { $0.id == appID }) {
             games[index].keepRealAppID = !on
             persist()
         }
-        return storeStatus(appID: appID)
+        return await storeStatus(appID: appID)
     }
 
     /// R.E.P.O.'s Photon app IDs, written into the game files the way the original
@@ -987,18 +1101,33 @@ final class AppModel: ObservableObject {
             fixMessage = "Install R.E.P.O. in Steam first."
             return
         }
-        do {
-            let changed = try PhotonIDs.apply(gameFolder: folder,
-                                              realtime: game.repoPhoton.realtime,
-                                              voice: game.repoPhoton.voice)
-            let wanted = photonTargets(appID: game.id)
-            FixPack.syncPhotonTargets(in: folder, targets: [wanted.0, wanted.1])
-            persist()
-            fixMessage = changed.isEmpty
-                ? "Those are the IDs the game already carries."
-                : "Patched the game files with the new Photon app IDs."
-        } catch {
-            fixMessage = error.localizedDescription
+        let realtime = game.repoPhoton.realtime
+        let voice = game.repoPhoton.voice
+        let wanted = photonTargets(appID: game.id)
+        busy = true
+        status = "Updating Photon settings…"
+        Task { @MainActor [weak self] in
+            await self?.waitForRefreshToFinish()
+            let result = await Task.detached(priority: .userInitiated) {
+                do {
+                    let changed = try PhotonIDs.apply(gameFolder: folder,
+                                                      realtime: realtime, voice: voice)
+                    FixPack.syncPhotonTargets(in: folder, targets: [wanted.0, wanted.1])
+                    return (changed.isEmpty, Optional<String>.none)
+                } catch {
+                    return (false, Optional(error.localizedDescription))
+                }
+            }.value
+            guard let self else { return }
+            if let error = result.1 {
+                self.fixMessage = error
+            } else {
+                self.persist()
+                self.fixMessage = result.0
+                    ? "Those are the IDs the game already carries."
+                    : "Patched the game files with the new Photon app IDs."
+            }
+            self.finishBusyOperation()
         }
     }
 
@@ -1006,28 +1135,46 @@ final class AppModel: ObservableObject {
     /// change its profile names. A Windows build cannot take it, and its fix does the
     /// same thing from inside the game instead.
     func setMacBuildPatch(_ on: Bool, game: ManagedGame) {
-        guard let index = games.firstIndex(where: { $0.id == game.id }) else { return }
-        let folder = Store.gameFolder(for: game.id, name: game.name)
-        guard let app = folder.flatMap({ FixInstaller.nativeMacBundle(in: $0) }) else {
-            fixMessage = "The Mac patch is for the Mac build. In Steam, open the game's "
-                + "Properties, Compatibility, turn off the forced Windows version, and let "
-                + "Steam install the Mac build first."
-            return
-        }
-        do {
-            let written = try MacBundlePatch.setEnabled(on, app: app)
-            games[index].picoPark2Photon = on
-            persist()
-            if !on {
-                fixMessage = "The Mac patch is off, and the game's own files are back."
-            } else if written.isEmpty {
-                fixMessage = "The Mac patch was already in place."
+        guard games.contains(where: { $0.id == game.id }) else { return }
+        guard !busy else { return }
+        let appID = game.id
+        let name = game.name
+        busy = true
+        status = "Updating the Mac build…"
+        Task { @MainActor [weak self] in
+            await self?.waitForRefreshToFinish()
+            let result = await Task.detached(priority: .userInitiated) {
+                let folder = Store.gameFolder(for: appID, name: name)
+                guard let app = folder.flatMap({ FixInstaller.nativeMacBundle(in: $0) }) else {
+                    return (Optional<Bool>.none, Optional<String>.none)
+                }
+                do {
+                    let written = try MacBundlePatch.setEnabled(on, app: app)
+                    return (Optional(written.isEmpty), Optional<String>.none)
+                } catch {
+                    return (Optional<Bool>.none, Optional(error.localizedDescription))
+                }
+            }.value
+            guard let self else { return }
+            if let error = result.1 {
+                self.fixMessage = error
+            } else if let alreadyApplied = result.0 {
+                if let current = self.games.firstIndex(where: { $0.id == appID }) {
+                    self.games[current].picoPark2Photon = on
+                    self.persist()
+                }
+                self.fixMessage = !on
+                    ? "The Mac patch is off, and the game's own files are back."
+                    : alreadyApplied
+                        ? "The Mac patch was already in place."
+                        : "Patched the game's files for OnlineFix's Photon app, and "
+                            + "signed it again. Launch it from Steam."
             } else {
-                fixMessage = "Patched the game's files for OnlineFix's Photon app, and "
-                    + "signed it again. Launch it from Steam."
+                self.fixMessage = "The Mac patch is for the Mac build. In Steam, open the game's "
+                    + "Properties, Compatibility, turn off the forced Windows version, and let "
+                    + "Steam install the Mac build first."
             }
-        } catch {
-            fixMessage = error.localizedDescription
+            self.finishBusyOperation()
         }
     }
 
@@ -1202,19 +1349,19 @@ final class AppModel: ObservableObject {
         photonScanning.insert(game.id)
         fixMessage = "Writing the new Photon app id into \(game.name)'s files…"
         Task { @MainActor [weak self] in
+            await self?.waitForRefreshToFinish()
             var message: String
             do {
                 let written = try await Task.detached(priority: .userInitiated) {
-                    try PhotonPatch.replace(old, with: wanted, in: folder)
+                    let written = try PhotonPatch.replace(old, with: wanted, in: folder)
+                    if !written.isEmpty { FixPack.syncPhotonTargets(in: folder, targets: [wanted]) }
+                    return written
                 }.value
                 message = written.isEmpty
                     ? "Nothing changed: no file carries that app id any more, so the game "
                         + "was either patched already or has been verified since the scan."
                     : "Patched \(written.count) file(s) with the new Photon app id, and kept "
                         + "the untouched copies beside them. Launch the game from Steam."
-                if !written.isEmpty {
-                    FixPack.syncPhotonTargets(in: folder, targets: [wanted])
-                }
                 self?.scanPhotonIDs(appID: game.id, name: game.name, force: true)
             } catch {
                 message = error.localizedDescription
@@ -1234,16 +1381,18 @@ final class AppModel: ObservableObject {
         photonScanning.insert(game.id)
         fixMessage = "Putting \(game.name)'s own files back…"
         Task { @MainActor [weak self] in
+            await self?.waitForRefreshToFinish()
             var message: String
             do {
                 let restored = try await Task.detached(priority: .userInitiated) {
-                    try PhotonPatch.restore(in: folder)
+                    let restored = try PhotonPatch.restore(in: folder)
+                    if !restored.isEmpty { FixPack.syncPhotonTargets(in: folder, targets: []) }
+                    return restored
                 }.value
                 message = restored.isEmpty
                     ? "There was nothing to put back: no file here was patched from this screen."
                     : "Put \(restored.count) game file(s) back, and signed the game again if it "
                         + "is a Mac build."
-                if !restored.isEmpty { FixPack.syncPhotonTargets(in: folder, targets: []) }
                 self?.scanPhotonIDs(appID: game.id, name: game.name, force: true)
             } catch {
                 message = error.localizedDescription
@@ -1256,19 +1405,33 @@ final class AppModel: ObservableObject {
     /// Puts R.E.P.O.'s Photon app IDs back to OnlineFix's defaults.
     func clearRepoPhotonIDs(_ game: ManagedGame) {
         guard let index = games.firstIndex(where: { $0.id == game.id }) else { return }
-        games[index].repoPhoton = RepoPhoton()
+        guard !busy else { return }
         guard let folder = Store.gameFolder(for: game.id, name: game.name) else {
+            games[index].repoPhoton = RepoPhoton()
             persist()
             return
         }
-        do {
-            _ = try PhotonIDs.apply(gameFolder: folder, realtime: "", voice: "")
-            FixPack.syncPhotonTargets(in: folder, targets: [])
-            fixMessage = "R.E.P.O.'s Photon app IDs are back to the defaults."
-        } catch {
-            fixMessage = error.localizedDescription
+        busy = true
+        status = "Restoring default Photon IDs…"
+        Task { @MainActor [weak self] in
+            await self?.waitForRefreshToFinish()
+            if let current = self?.games.firstIndex(where: { $0.id == game.id }) {
+                self?.games[current].repoPhoton = RepoPhoton()
+            }
+            let error = await Task.detached(priority: .userInitiated) {
+                do {
+                    _ = try PhotonIDs.apply(gameFolder: folder, realtime: "", voice: "")
+                    FixPack.syncPhotonTargets(in: folder, targets: [])
+                    return Optional<String>.none
+                } catch {
+                    return Optional(error.localizedDescription)
+                }
+            }.value
+            guard let self else { return }
+            self.fixMessage = error ?? "R.E.P.O.'s Photon app IDs are back to the defaults."
+            self.persist()
+            self.finishBusyOperation()
         }
-        persist()
     }
 
     /// "Use real AppID" from the Steam store page: a game whose online play runs on
@@ -1294,6 +1457,14 @@ final class AppModel: ObservableObject {
                           testAfterInstall: Bool = false,
                           progress: @escaping @Sendable (String) -> Void = { _ in })
         async -> OnlineFixStoreOutcome {
+        guard !busy else {
+            return OnlineFixStoreOutcome(message: nil, error: "Another OnlineFix operation is already running.",
+                                         needsGame: false, installed: false)
+        }
+        busy = true
+        status = "Preparing OnlineFix install…"
+        defer { finishBusyOperation() }
+        await waitForRefreshToFinish()
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let display = trimmed.isEmpty ? "App \(appID)" : trimmed
         guard let folder = Store.gameFolder(for: appID, name: display) else {
@@ -1449,29 +1620,36 @@ final class AppModel: ObservableObject {
     /// Uninstall: put the game's files back, and take the game out of My Games, so it
     /// stops being routed as AppID 480 (Spacewar) and Steam starts it normally again.
     /// Used by the manager's patch sheet, the store card and the game's Properties window.
-    func uninstallFromStore(appID: Int) -> OnlineFixStoreOutcome {
+    func uninstallFromStore(appID: Int) async -> OnlineFixStoreOutcome {
+        guard !busy else {
+            return OnlineFixStoreOutcome(message: nil, error: "Another OnlineFix operation is already running.",
+                                         needsGame: false, installed: true)
+        }
+        busy = true
+        status = "Removing OnlineFix…"
+        await waitForRefreshToFinish()
         let name = games.first { $0.id == appID }?.name ?? "App \(appID)"
         let record = fixes.first { $0.id == appID }
-        var restored = 0
-        let folder = Store.gameFolder(for: appID, name: name)
-        if let folder, FixPack.hasPack(in: folder) {
-            // The pack holds every file the fix wrote and what each one replaced, so
-            // it puts the game back exactly; the old sweep would guess.
+        let (restored, failure) = await Task.detached(priority: .userInitiated) {
+            var restored = 0
+            let folder = Store.gameFolder(for: appID, name: name)
             do {
-                restored = try FixService.uninstall(appID: appID, name: name)
+                if let folder, FixPack.hasPack(in: folder) {
+                    // The pack holds every file the fix wrote and what each one
+                    // replaced, so it puts the game back exactly; the old sweep guessed.
+                    restored = try FixService.uninstall(appID: appID, name: name)
+                } else if let record {
+                    restored = try FixInstaller.uninstall(record)
+                }
+                return (restored, Optional<String>.none)
             } catch {
-                return OnlineFixStoreOutcome(message: nil,
-                                             error: error.localizedDescription,
-                                             needsGame: false, installed: true)
+                return (0, Optional(error.localizedDescription))
             }
-        } else if let record {
-            do {
-                restored = try FixInstaller.uninstall(record)
-            } catch {
-                return OnlineFixStoreOutcome(message: nil,
-                                             error: error.localizedDescription,
-                                             needsGame: false, installed: true)
-            }
+        }.value
+        if let failure {
+            finishBusyOperation()
+            return OnlineFixStoreOutcome(message: nil, error: failure,
+                                         needsGame: false, installed: true)
         }
         fixes.removeAll { $0.id == appID }
         removedFixes.insert(appID)
@@ -1479,6 +1657,7 @@ final class AppModel: ObservableObject {
         games.removeAll { $0.id == appID }
         removedGames.insert(appID)
         persist()
+        finishBusyOperation()
 
         var message = record != nil
             ? "OnlineFix removed: \(restored) file(s) restored or deleted."
@@ -1492,8 +1671,11 @@ final class AppModel: ObservableObject {
 
     /// Patch-sheet action: uninstall and show the result in the sheet's status line.
     func uninstallFix(appID: Int) {
-        let outcome = uninstallFromStore(appID: appID)
-        fixMessage = outcome.message ?? outcome.error ?? ""
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let outcome = await self.uninstallFromStore(appID: appID)
+            self.fixMessage = outcome.message ?? outcome.error ?? ""
+        }
     }
 
     // MARK: - Misc

@@ -498,7 +498,7 @@ final class LoopbackListener: @unchecked Sendable {
     }
 
     private func fdZero(_ set: inout fd_set) {
-        withUnsafeMutableBytes(of: &set) { $0.initializeMemory(as: UInt8.self, repeating: 0) }
+        _ = withUnsafeMutableBytes(of: &set) { $0.initializeMemory(as: UInt8.self, repeating: 0) }
     }
 
     private func fdSet(_ fd: Int32, _ set: inout fd_set) {

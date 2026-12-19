@@ -39,6 +39,11 @@ static fn_appmgr_op g_emit_fn      = NULL;
 
 static const int *g_refresh_app_ids = NULL;
 static int        g_refresh_app_count = 0;
+static pthread_mutex_t g_pending_refresh_lock = PTHREAD_MUTEX_INITIALIZER;
+static int *g_pending_refresh_app_ids = NULL;
+static int g_pending_refresh_app_count = 0;
+static int g_pending_refresh_app_capacity = 0;
+static int g_pending_full_refresh = 0;
 
 // Steam's IPC-owning thread only; recompute/emit are not thread safe.
 static atomic_int g_refresh_armed = 0;
@@ -158,7 +163,7 @@ static void live_reload_if_requested(void) {
     SX_LOG("[hubcap] loaded %d apps for live library activation", next->app_count);
 }
 
-static void write_live_state(void) {
+static void write_runtime_state(void) {
     const char *home = sx_resolve_home();
     if (!home) return;
     char path[1024], temp[1100];
@@ -172,14 +177,28 @@ static void write_live_state(void) {
     int failed = ferror(file);
     if (fclose(file) != 0) failed = 1;
     if (failed || rename(temp, path) != 0) { unlink(temp); return; }
+}
+
+void sx_reconcile_publish_runtime_state(void) {
+    // GetSubscribedApps publishes the configured IDs in the live response. This
+    // is sufficient for the companion's current-process activation marker; it
+    // does not claim that a full native recompute was performed.
+    write_runtime_state();
+}
+
+static void write_live_state(void) {
+    write_runtime_state();
+    const char *home = sx_resolve_home();
+    if (!home) return;
     if (!g_refresh_request[0]) return;
+    char path[1024], temp[1100];
     sx_macsteam_support_path(path, sizeof(path), home, "hubcap-refresh.ack");
     snprintf(temp, sizeof(temp), "%s.%d.tmp", path, getpid());
-    file = fopen(temp, "w");
+    FILE *file = fopen(temp, "w");
     if (!file) return;
     fchmod(fileno(file), 0600);
     fputs(g_refresh_request, file);
-    failed = ferror(file);
+    int failed = ferror(file);
     if (fclose(file) != 0) failed = 1;
     if (failed || rename(temp, path) != 0) { unlink(temp); return; }
     SX_LOG("[hubcap] live activation acknowledged (%d apps)", g_refresh_app_count);
@@ -388,10 +407,51 @@ void sx_reconcile_arm_library_refresh(void) {
         SX_WARN("[reconcile] cannot arm library refresh, native trio unresolved");
         return;
     }
-    g_refresh_armed = 1;
+    pthread_mutex_lock(&g_pending_refresh_lock);
+    g_pending_full_refresh = 1;
+    pthread_mutex_unlock(&g_pending_refresh_lock);
+    atomic_store_explicit(&g_refresh_armed, 1, memory_order_release);
     SX_LOG("[reconcile] library refresh armed. Native sub_B19024(x%d)+sub_B1986C+"
            "sub_B19100 will fire once from the next Steam ownership "
            "CheckAppOwnership/GetSubscribedApps", g_refresh_app_count);
+}
+
+void sx_reconcile_arm_library_refresh_app(int app_id) {
+    if (!g_markdirty_fn || !g_recompute_fn || !g_emit_fn) {
+        SX_WARN("[reconcile] cannot arm app refresh, native trio unresolved");
+        return;
+    }
+
+    pthread_mutex_lock(&g_pending_refresh_lock);
+    if (!g_pending_full_refresh) {
+        int found = 0;
+        for (int i = 0; i < g_pending_refresh_app_count; i++) {
+            if (g_pending_refresh_app_ids[i] == app_id) {
+                found = 1;
+                break;
+            }
+        }
+        if (!found) {
+            if (g_pending_refresh_app_count == g_pending_refresh_app_capacity) {
+                int capacity = g_pending_refresh_app_capacity ?
+                    g_pending_refresh_app_capacity * 2 : 8;
+                int *next = realloc(g_pending_refresh_app_ids,
+                                    (size_t)capacity * sizeof(*next));
+                if (next) {
+                    g_pending_refresh_app_ids = next;
+                    g_pending_refresh_app_capacity = capacity;
+                } else {
+                    g_pending_full_refresh = 1;
+                }
+            }
+            if (!g_pending_full_refresh)
+                g_pending_refresh_app_ids[g_pending_refresh_app_count++] = app_id;
+        }
+    }
+    pthread_mutex_unlock(&g_pending_refresh_lock);
+
+    atomic_store_explicit(&g_refresh_armed, 1, memory_order_release);
+    SX_DBG("[reconcile] app %d library refresh armed", app_id);
 }
 
 int sx_reconcile_fire_library_refresh(void *app_mgr) {
@@ -399,28 +459,46 @@ int sx_reconcile_fire_library_refresh(void *app_mgr) {
     // A nonblocking guard also rejects recursive ownership calls from Steam.
     if (atomic_flag_test_and_set_explicit(&g_refresh_lock, memory_order_acquire)) return 0;
     live_reload_if_requested();
-    if (!g_refresh_armed || !g_login_observed || !app_mgr) {
+    pthread_mutex_lock(&g_pending_refresh_lock);
+    int refresh_ready = atomic_load_explicit(&g_refresh_armed, memory_order_acquire) &&
+                        g_login_observed && app_mgr;
+    pthread_mutex_unlock(&g_pending_refresh_lock);
+    if (!refresh_ready) {
         atomic_flag_clear_explicit(&g_refresh_lock, memory_order_release);
         return 0;
     }
-    g_refresh_armed = 0;
+
     if (sx_reconcile_run_pending_if_ready() < 0) {
         atomic_flag_clear_explicit(&g_refresh_lock, memory_order_release);
         return 0;
     }
 
-    SX_LOG("[reconcile] firing native library refresh on CUserAppManager=%p (x%d apps)",
-           app_mgr, g_refresh_app_count);
+    pthread_mutex_lock(&g_pending_refresh_lock);
+    atomic_store_explicit(&g_refresh_armed, 0, memory_order_release);
+    int full_refresh = g_pending_full_refresh;
+    g_pending_full_refresh = 0;
+    int *pending_ids = g_pending_refresh_app_ids;
+    int pending_count = g_pending_refresh_app_count;
+    g_pending_refresh_app_ids = NULL;
+    g_pending_refresh_app_count = 0;
+    g_pending_refresh_app_capacity = 0;
+    pthread_mutex_unlock(&g_pending_refresh_lock);
 
-    for (int i = 0; i < g_refresh_app_count; i++) {
-        uint32_t appid = (uint32_t)g_refresh_app_ids[i];
+    const int *refresh_ids = full_refresh ? g_refresh_app_ids : pending_ids;
+    int refresh_count = full_refresh ? g_refresh_app_count : pending_count;
+    SX_LOG("[reconcile] firing native library refresh on CUserAppManager=%p (%d app(s), %s)",
+           app_mgr, refresh_count, full_refresh ? "full" : "targeted");
+
+    for (int i = 0; i < refresh_count; i++) {
+        uint32_t appid = (uint32_t)refresh_ids[i];
         g_markdirty_fn(app_mgr, appid, 0);
     }
-    SX_LOG("[reconcile] marked %d configured appid(s) dirty", g_refresh_app_count);
+    SX_LOG("[reconcile] marked %d appid(s) dirty", refresh_count);
 
     g_recompute_fn(app_mgr);
     g_emit_fn(app_mgr);
     write_live_state();
+    free(pending_ids);
     atomic_flag_clear_explicit(&g_refresh_lock, memory_order_release);
     return 1;
 }

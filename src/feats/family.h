@@ -12,6 +12,6 @@
 // client parses it. `netPacket` is the IMsgNetPacket handed to
 // CProtoBufMsg::InitFromPacket (an IMsgNetPacket interface, read through its
 // vtable).
-int sx_family_drop_packet(const void *netPacket);
+int sx_family_drop_packet(uint32_t eMsg, const void *netPacket);
 
 #endif // MACSTEAM_FEATS_FAMILY_H

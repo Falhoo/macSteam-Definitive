@@ -4,6 +4,7 @@
 
 // EMsg constants
 #define EMSG_CLIENT_LICENSE_LIST   780
+#define EMSG_SERVICE_METHOD        146u
 #define EMSG_MASK                 0x7FFFFFFFu
 
 #define EMSG_CLIENT_GET_USER_STATS_RESPONSE  819u

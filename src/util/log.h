@@ -38,7 +38,8 @@ int sx_log_once_seen(const void *site, unsigned long key);
 
 #define SX_LOG_ONCE_KEY(key, fmt, ...) do { \
     static const char _site_tag = 0; \
-    if (sx_log_level >= SX_LVL_DBG || sx_log_once_seen(&_site_tag, (unsigned long)(key))) \
+    if (sx_log_level >= SX_LVL_DBG || \
+        (sx_log_level >= SX_LVL_INFO && sx_log_once_seen(&_site_tag, (unsigned long)(key)))) \
         SX_LOG(fmt, ##__VA_ARGS__); \
 } while(0)
 

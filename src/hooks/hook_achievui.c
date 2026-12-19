@@ -67,21 +67,117 @@ static const sx_ui_patch_t kPatches[] = {
 // padded to the length of the method it replaces, since Steam checks sp.js's
 // size at startup.
 #define SX_ACHIEV_MY_FIND "async LoadMyAchievements("
-#define SX_ACHIEV_MY_END  "m_mapInflightMyAchievementsRequests.delete(T)})}"
+#define SX_ACHIEV_MY_NEXT "GetGlobalAchievements("
+#define SX_ACHIEV_MY_MAX_SPAN 2048
 
-// The method is rebuilt rather than edited in place: Steam's minifier names the
-// locals differently from build to build, so the replacement brings its own.
-// h() and F() are the module's own "my achievements" and "global achievements"
-// transforms, and i.h5 is the update scheduler the original body uses.
-static const char kMyAchievementsPatch[] =
-    "async LoadMyAchievements(T){"
-    "this.m_mapInflightMyAchievementsRequests.set(T,1);"
-    "let M=await SteamClient.Apps.GetMyAchievementsForApp(T+\"\");"
-    "if(M.result!==e.R)M.data={rgAchievements:(await window.appDetailsCache"
-    ".GetCachedDataForApp(T+\"\",\"achievements\",2))?.vecAll||[]};"
-    "(0,i.h5)(()=>{this.m_mapMyAchievements.set(T,{data:h(M.data)}),"
-    "this.m_mapGlobalAchievements.set(T,{data:F(M.data)}),"
-    "this.m_mapInflightMyAchievementsRequests.delete(T)})}";
+static int is_js_ident(uint8_t c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+           (c >= '0' && c <= '9') || c == '_' || c == '$';
+}
+
+static int copy_js_ident(const uint8_t **cursor, const uint8_t *end,
+                         char *out, size_t out_size) {
+    const uint8_t *p = *cursor;
+    const uint8_t *begin = p;
+    while (p < end && is_js_ident(*p)) p++;
+    size_t len = (size_t)(p - begin);
+    if (!len || len >= out_size) return 0;
+    memcpy(out, begin, len);
+    out[len] = '\0';
+    *cursor = p;
+    return 1;
+}
+
+static int identifier_before(const uint8_t *begin, const uint8_t *at,
+                             char *out, size_t out_size) {
+    const uint8_t *p = at;
+    while (p > begin && (p[-1] == ' ' || p[-1] == '\t')) p--;
+    const uint8_t *end = p;
+    while (p > begin && is_js_ident(p[-1])) p--;
+    size_t len = (size_t)(end - p);
+    if (!len || len >= out_size) return 0;
+    memcpy(out, p, len);
+    out[len] = '\0';
+    return 1;
+}
+
+static int build_my_achievements_patch(const uint8_t *start, const uint8_t *end,
+                                       char *patch, size_t patch_size,
+                                       size_t *patch_len) {
+    static const char kCall[] = "GetMyAchievementsForApp(";
+    static const char kAwait[] = "await";
+    static const char kData[] = "data:";
+    static const char kScheduler[] = "h5)(()=>";
+    char app[32], result[32], transform_my[32], transform_global[32], scheduler[32];
+    const uint8_t *p = start + sizeof(SX_ACHIEV_MY_FIND) - 1;
+    if (!copy_js_ident(&p, end, app, sizeof(app)) || p >= end || *p != ')') return 0;
+
+    const uint8_t *call = memmem(p, (size_t)(end - p), kCall, sizeof(kCall) - 1);
+    if (!call) return 0;
+    const uint8_t *await = NULL;
+    for (const uint8_t *q = p; q < call; q++) {
+        if ((size_t)(call - q) >= sizeof(kAwait) - 1 &&
+            memcmp(q, kAwait, sizeof(kAwait) - 1) == 0)
+            await = q;
+    }
+    if (!await) return 0;
+    const uint8_t *assign = await;
+    while (assign > p && (assign[-1] == ' ' || assign[-1] == '\t')) assign--;
+    if (assign == p || assign[-1] != '=') return 0;
+    if (!identifier_before(p, assign - 1, result, sizeof(result))) return 0;
+
+    size_t found_transforms = 0;
+    const uint8_t *q = p;
+    while (q < end && found_transforms < 2) {
+        const uint8_t *key = memmem(q, (size_t)(end - q), kData, sizeof(kData) - 1);
+        if (!key) break;
+        const uint8_t *name = key + sizeof(kData) - 1;
+        char candidate[32];
+        if (copy_js_ident(&name, end, candidate, sizeof(candidate)) && name < end && *name == '(') {
+            name++;
+            size_t result_len = strlen(result);
+            if ((size_t)(end - name) > result_len + 6 &&
+                memcmp(name, result, result_len) == 0 && name[result_len] == '.' &&
+                memcmp(name + result_len + 1, "data", 4) == 0 && name[result_len + 5] == ')') {
+                char *dest = found_transforms == 0 ? transform_my : transform_global;
+                memcpy(dest, candidate, strlen(candidate) + 1);
+                found_transforms++;
+            }
+        }
+        q = key + sizeof(kData) - 1;
+    }
+    if (found_transforms != 2) return 0;
+
+    const uint8_t *sched = memmem(p, (size_t)(end - p), kScheduler, sizeof(kScheduler) - 1);
+    if (!sched || sched == p || sched[-1] != '.') return 0;
+    const uint8_t *alias_begin = sched - 1;
+    while (alias_begin > p && is_js_ident(alias_begin[-1])) alias_begin--;
+    size_t alias_len = (size_t)((sched - 1) - alias_begin);
+    if (!alias_len || alias_len >= sizeof(scheduler)) return 0;
+    memcpy(scheduler, alias_begin, alias_len);
+    scheduler[alias_len] = '\0';
+    const uint8_t *comma = alias_begin;
+    while (comma > p && (comma[-1] == ' ' || comma[-1] == '\t')) comma--;
+    if (comma == p || comma[-1] != ',') return 0;
+    comma--;
+    while (comma > p && (comma[-1] == ' ' || comma[-1] == '\t')) comma--;
+    if (comma - p < 2 || comma[-1] != '0' || comma[-2] != '(') return 0;
+
+    int n = snprintf(patch, patch_size,
+        "async LoadMyAchievements(%s){"
+        "this.m_mapInflightMyAchievementsRequests.set(%s,1);"
+        "let %s=await SteamClient.Apps.GetMyAchievementsForApp(%s+\"\");"
+        "if(%s.result!==e.R)%s.data={rgAchievements:(await window.appDetailsCache"
+        ".GetCachedDataForApp(%s+\"\",\"achievements\",2))?.vecAll||[]};"
+        "(0,%s.h5)(()=>{this.m_mapMyAchievements.set(%s,{data:%s(%s.data)}),"
+        "this.m_mapGlobalAchievements.set(%s,{data:%s(%s.data)}),"
+        "this.m_mapInflightMyAchievementsRequests.delete(%s)})}",
+        app, app, result, app, result, result, app, scheduler, app,
+        transform_my, result, app, transform_global, result, app);
+    if (n < 0 || (size_t)n >= patch_size) return 0;
+    *patch_len = (size_t)n;
+    return 1;
+}
 
 static void patch_my_achievements(const char *path) {
     size_t size = 0;
@@ -98,23 +194,41 @@ static void patch_my_achievements(const char *path) {
 
     // Already ours: the bundle is patched in place and stays patched until Steam
     // replaces it, so this is the normal case on every start after the first.
-    size_t repl = sizeof(kMyAchievementsPatch) - 1;
-    if (at + repl <= size && memcmp(buf + at, kMyAchievementsPatch, repl) == 0) {
+    size_t search_size = size - at;
+    if (search_size > SX_ACHIEV_MY_MAX_SPAN) search_size = SX_ACHIEV_MY_MAX_SPAN;
+    size_t method_prefix = sizeof(SX_ACHIEV_MY_FIND) - 1;
+    if (search_size <= method_prefix) {
+        SX_WARN("Achievements: achievements page method exceeds the safe search window");
         free(buf);
         return;
     }
-
-    uint8_t *end = memmem(buf + at, size - at, SX_ACHIEV_MY_END, sizeof(SX_ACHIEV_MY_END) - 1);
-    if (!end) {
+    uint8_t *next = memmem(start + method_prefix, search_size - method_prefix,
+                           SX_ACHIEV_MY_NEXT, sizeof(SX_ACHIEV_MY_NEXT) - 1);
+    if (!next) {
         SX_WARN("Achievements: could not locate the end of the achievements page method");
         free(buf);
         return;
     }
-    size_t span = (size_t)(end - buf) + (sizeof(SX_ACHIEV_MY_END) - 1) - at;
-
-    if (repl == span) {  // already patched in this bundle
+    uint8_t *method_end = next;
+    while (method_end > start && (method_end[-1] == ' ' || method_end[-1] == '\t')) method_end--;
+    if (method_end == start || method_end[-1] != '}') {
+        SX_WARN("Achievements: could not locate the end of the achievements page method");
         free(buf);
         return;
+    }
+    size_t span = (size_t)(next - buf) - at;
+    char patch[1024];
+    size_t repl = 0;
+    if (!build_my_achievements_patch(start, next, patch, sizeof(patch), &repl)) {
+        SX_WARN("Achievements: could not identify the page method locals");
+        free(buf);
+        return;
+    }
+
+    if (repl <= span && memcmp(buf + at, patch, repl) == 0) {
+        int padded = 1;
+        for (size_t i = repl; i < span; i++) if (buf[at + i] != ' ') { padded = 0; break; }
+        if (padded) { free(buf); return; }
     }
     if (repl > span) {
         SX_WARN("Achievements: page patch does not fit (%zu > %zu bytes); leaving the bundle alone",
@@ -128,7 +242,7 @@ static void patch_my_achievements(const char *path) {
         free(buf);
         return;
     }
-    memcpy(out, kMyAchievementsPatch, repl);
+    memcpy(out, patch, repl);
     memset(out + repl, ' ', span - repl);
 
     FILE *f = fopen(path, "r+b");

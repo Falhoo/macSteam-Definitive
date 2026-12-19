@@ -48,6 +48,18 @@ void PumpUntil(const std::function<bool()>& done) {
     }
 }
 
+bool PumpUntilFor(const std::function<bool()>& done, std::chrono::milliseconds timeout) {
+    constexpr auto kPollInterval = std::chrono::milliseconds(2);
+    const bool canYield = g_hookSet.load(std::memory_order_acquire);
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (!done()) {
+        if (std::chrono::steady_clock::now() >= deadline) return false;
+        if (canYield) YieldNow();
+        std::this_thread::sleep_for(kPollInterval);
+    }
+    return true;
+}
+
 std::unique_lock<std::mutex> LockCooperatively(std::mutex& mtx) {
 
     constexpr auto kPollInterval = std::chrono::milliseconds(2);

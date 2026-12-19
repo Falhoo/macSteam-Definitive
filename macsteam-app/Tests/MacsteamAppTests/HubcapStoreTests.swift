@@ -65,6 +65,27 @@ final class HubcapStoreTests: XCTestCase {
         return HubcapClient(session: URLSession(configuration: configuration))
     }
 
+    func testHubcapKeyValidationTrimsWhitespaceWithoutExposingKeyContents() {
+        let valid = "smm_" + String(repeating: "a", count: 96)
+
+        XCTAssertEqual(HubcapCredentialStore.validatedKey("  \(valid)\n"), valid)
+        XCTAssertNil(HubcapCredentialStore.validatedKey("smm_" + String(repeating: "a", count: 95)))
+        XCTAssertNil(HubcapCredentialStore.validatedKey("smm_" + String(repeating: "A", count: 96)))
+        XCTAssertNil(HubcapCredentialStore.validatedKey("smm_" + String(repeating: "g", count: 96)))
+    }
+
+    func testFirstRunCompletionIsScopedToTheProvidedDefaults() {
+        let suiteName = "onboarding-tests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let standardValue = UserDefaults.standard.bool(forKey: FirstRunSignIn.doneKey)
+
+        XCTAssertFalse(FirstRunSignIn.isDone(in: defaults))
+        FirstRunSignIn.markDone(in: defaults)
+        XCTAssertTrue(FirstRunSignIn.isDone(in: defaults))
+        XCTAssertEqual(UserDefaults.standard.bool(forKey: FirstRunSignIn.doneKey), standardValue)
+    }
+
     func testCEFMarkerIsBesideTheUnbundledClient() throws {
         let root = try scratch()
         let client = root.appendingPathComponent("Steam.AppBundle/Steam/Contents/MacOS")

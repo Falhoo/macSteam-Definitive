@@ -422,18 +422,17 @@ Below the rows:
 - With the toggle on, a line: "<n> game(s) with compiled shaders, <m> kept whole. A game is done once it is closed.", or "No game NotProton runs has compiled shaders yet." Turning the toggle on does the copies at once for every game that is closed; opening the tab only counts.
 - Footer: "For the games NotProton runs. Done from the menu bar while a game is closed; nothing is compiled, and nothing of CrossOver's own cache is touched."
 
-**"Updates"**: one choice and one check for everything a release brings (MacGameFix itself, the game fixes, the Wine modules, the NotProton plugins).
+**"Updates"**: one choice and one check for the game fixes, Wine modules and NotProton plugins.
 - Picker **"Updates"**: "Automatic" / "Ask first" / "Off" (default Automatic).
-  - Tooltip: "MacGameFix, its game fixes, its Wine modules and its NotProton plugins, looked for <how often, as below>. Automatic takes the fixes, the modules and the plugins as they come and downloads a new MacGameFix, which starts when you choose Relaunch. “Ask first” tells you, and takes nothing until you choose Update. Off does not look."
+  - Tooltip: "The game fixes, Wine modules and NotProton plugins, looked for <how often, as below>. Automatic takes them as they come. “Ask first” tells you, and takes nothing until you choose Update. Off does not look."
   - A settings file from an older MacGameFix may hold one choice for the fixes and another for the modules: the more careful of the two becomes the one choice, and is written back, when the window opens.
 - **"MacGameFix <version>"**, with three lines below it, "Fixes: catalog <number>, of <date>", "Wine modules: catalog <number>, of <date>" and "NotProton plugins: catalog <number>, of <date>" (a catalog's version is the moment it was built, and the number is how release notes and reports name it), and **"Check Now"**.
   - Tooltip: "The MacGameFix that is running and the three catalogs in use. A catalog's version is the moment it was made: the number a release's notes and a report name it by."
-  - "Check Now" looks now and takes what is new: every catalog is installed whatever the choice says, and a newer MacGameFix is downloaded and checked.
+  - "Check Now" checks and takes new catalogs, regardless of the selected update mode. It does not download or replace the MacGameFix app.
 - **"Looks for updates"**, a pop-up: "Every 10 minutes", "Every hour" (the default) or "Once a day". It writes `updateMinutes` in `automatic.json`, which the agent reads at each pass, so the next one already goes by it. Another value written into the file by hand is kept and offered as a fourth choice in the same words ("Every 2 hours"); nothing under 10 minutes is taken. With the choice above at Off it is not a pop-up: it reads "Never".
-- **"Last looked"**: the day and time anything new was last looked for, by the menu bar's agent or by this window, or "Not yet". It is the latest of the four questions (fixes, Wine modules, NotProton plugins, MacGameFix), which one pass asks together. The window reads it again when Settings opens, after its own checks, and every ten minutes. (`--updates-report` prints it as `looked | …`.)
-  - Tooltip: "How often MacGameFix asks whether anything is new: the app, the fixes, the Wine modules and the NotProton plugins are asked about together. What is found is taken or told as the choice above says."
-- One line below, in orange while something waits, with the notice's own words ("An update is available: <what>." or "MacGameFix <version> is ready. Relaunch to finish updating."), otherwise what the last check said ("Everything is up to date.").
-- Footer: "One update brings everything: MacGameFix, the game fixes, the Wine modules and the NotProton plugins."
+- **"Last looked"**: the day and time the menu bar's agent or this window last checked catalogs, or "Not yet". (`--updates-report` prints it as `looked | …`.)
+- One line below, in orange while a catalog waits, otherwise what the last check said ("Everything is up to date.").
+- Footer: "Game fixes, Wine modules and NotProton plugins update independently of the MacGameFix app release."
 
 **"Testing"**
 - Toggle **"Show fixes being tested"** (`AutoSettings.testingFixes`, default off): Games also lists the fixes being tested, with the Testing capsule. Tooltip (2.1.1): "Games also lists the fixes nobody has validated yet, marked Testing. With this on, each goes in the way its row says, as other fixes do. Say how one went with It Works… or Report." (The first 2.1.1 text said MacGameFix installs and keeps them all, which held only for the fixes the agent takes up.) Until 2.1.1 it said "Install one only to try it", which the agent did not hold to: with the switch on, `Catalog.games` lists them, and the agent and Game fixes take them up like any other fix of their kind (the user, 2026-12-14).
@@ -444,14 +443,9 @@ Below the rows:
 - Off until the person turns it on, for everyone (`Model.crossOverShown`; the user, 2026-12-09). From 2026-12-08 until then it was on by itself where MacGameFix kept something for CrossOver (the controllers in a CrossOver app, a game in CrossOver with its fix). **Play in CrossOver Instead** turns it on. `--games-rows` prints `crossover tab | shown` or `hidden`.
 - Footer: "Every game Steam for macOS has gets its fix from NotProton's plugins. A game only the Steam in CrossOver has, or one you chose to play there, is listed in the CrossOver tab, with its fix beside the game. MacGameFix works with CrossOver Preview only."
 
-**The notice above the tabs** (`UpdateBanner`), in every tab, only while something waits:
-- "An update is available: <MacGameFix <version>, new fixes, new Wine modules, new NotProton plugins>." with **"Update"**: takes the catalogs that wait and downloads the new MacGameFix.
-- "Downloading MacGameFix <version>…" while it comes.
-- "MacGameFix <version> is ready. Relaunch to finish updating." with **"Relaunch"**: puts the new app in this one's place, starts the menu bar item from it and opens it.
-- The one button is **"Relaunch"** only for a new MacGameFix, downloaded and checked, with no catalog waiting, and always then. New fixes or Wine modules never have it: they are in use once taken. With a catalog waiting beside a downloaded MacGameFix the button is "Update" first, and "Relaunch" follows. (`UpdateWords.step`; `--updates-report [--downloaded]` prints the line and the button for the tests.)
-- **"What's New"** opens the release's page, when a new MacGameFix is part of it.
-- Below, up to six short lines of what the update brings, each with a bullet: a new MacGameFix's from its release notes, a catalog's from its own notes.
-- A copy that cannot replace itself says why in small print ("… Take the new MacGameFix from its page: What's New."), and a failure shows in orange.
+**The notice above the tabs** (`UpdateBanner`), in every tab, only while a catalog update waits:
+- "An update is available: <new fixes, new Wine modules, new NotProton plugins>." with **"Update"**: takes the catalogs that wait.
+- Below, up to six short lines of what the catalog update brings, each with a bullet.
 
 **The second notice above the tabs** (`FixesBanner`), in every tab, while a game on this Mac has a fix installed that the catalog in use carries a newer build of (its row in Games says "Newer fix ready"; the CrossOver tab says "Older build: install to update"). A fix installed from the window only is never named here (`Model.behind` leaves it out): its row says "Update ready" and offers Update itself.
 - "A newer fix is ready for: <games>." with **"Install"**: installs the newer build in each of them. Tooltip (2.1.1): "Installs the newer build of the fix in each of these games now. A game whose Keep is on gets it by itself while Run from the menu bar is on, with the game closed, and for some fixes Steam and NotProton too." The line itself has the second sentence as its tooltip (`UpdateWords.behindHelp`). Until 2.1.1 the tooltip was "Installs the newer build of the fix in each of these games." (until 2026-12-09 it ended ", as Install Selected does in Games.", a button Games no longer has).
@@ -695,12 +689,11 @@ It only exists while the agent runs: "Run from the menu bar" is on.
    - "<n> not looked at yet" (clock)
 4. If controllers are connected, between separators: "<name>: NN%", plus ", charging" or ", charged", with a battery icon (211-221, 452-462).
 5. "Looking at the games…" while a pass runs, otherwise "Last look: <time>".
-   - Right under the title, when the agent found one: **"Update to MacGameFix <version>…"**, which opens the window.
    - Under that, since 2026-12-09, one line for each fix installed from the window only that the agent found needing installing again (`KeptLine.byHand`): **"Needs you: <game>…"** with a raised hand (`hand.raised`), its tooltip the agent's sentence ("Its fix needs installing again: <why>."). It opens the window on the games that need you (`--review`), as "<n> to review…" does. It goes once the agent sees the fix in place again, at its next pass. It is left out while the game's folder is not there (the game uninstalled or moved, or its disk away) and comes back, with no second notification, when the folder does; a folder that is there without the game forgets what the agent knew of it.
-6. Separator, then one line for every update: "An update is available: <what>.", "Update check failed: <why>" or "MacGameFix <version> and its fixes are up to date."
+6. Separator, then the catalog status line: "An update is available: <what>.", "Update check failed: <why>" or "The fixes and modules are up to date."
 7. **"Look at the Games Now"**: checks every kept game, and every fix installed from the window only, even if Steam didn't change it. Disabled while a pass runs, or when no game is kept and no fix installed from the window only is recorded (`KeptLine.lookable`; until 2026-12-09 a fix installed by hand alone left it disabled). `--menu-report` ends with "look now | on" or "look now | off".
 8. **"Check for Updates"**, which reads **"Install the Update"** when a verified catalog is waiting.
-   - It asks now about both catalogs and the app, and installs a newer catalog of either kind even in "Ask first" or "Off" mode, because the forced path skips the ask branch.
+   - It checks the catalogs now and installs a newer catalog even in "Ask first" or "Off" mode, because the forced path skips the ask branch.
    - Afterwards it posts one notification with that same line.
 10. **"Open MacGameFix…"**: brings an open window forward, or launches the window (286-297).
 11. Separator, then **"Quit MacGameFix"**: asks any open window to quit (a window that is installing a fix asks first, section 3, T), then quits the agent (274-281).

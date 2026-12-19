@@ -4,6 +4,10 @@
 *.bak
 .DS_Store
 Tests/
+!Tests/
+!Tests/MacsteamAppTests/
+Tests/MacsteamAppTests/*
+!Tests/MacsteamAppTests/SteamStoreClientTests.swift
 *.xcworkspace/
 xcuserdata/
 **/xcuserdata/

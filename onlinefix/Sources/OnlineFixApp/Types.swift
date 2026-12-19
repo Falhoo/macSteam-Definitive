@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - Game model (same on-disk schema as the original manager)
 
-struct PatchFlags: Codable, Equatable {
+struct PatchFlags: Codable, Equatable, Sendable {
     var inputAppID: Bool = false
     var overlayAppID: Bool = false
     var startupAppID: Bool = false
@@ -29,7 +29,7 @@ struct PatchFlags: Codable, Equatable {
     }
 }
 
-struct RepoPhoton: Codable, Equatable {
+struct RepoPhoton: Codable, Equatable, Sendable {
     var realtime: String = ""
     var voice: String = ""
 
@@ -45,11 +45,11 @@ struct RepoPhoton: Codable, Equatable {
     }
 }
 
-struct ManagedGame: Codable, Identifiable, Equatable {
+struct ManagedGame: Codable, Identifiable, Equatable, Sendable {
     var id: Int
     var name: String
     var imageURL: String?
-    var keepRealAppID: Bool = false
+    var keepRealAppID: Bool = true
     var patches: PatchFlags = PatchFlags()
     var phasmophobiaPhotonAppID: String = ""
     var picoPark2Photon: Bool = false
@@ -71,7 +71,7 @@ struct ManagedGame: Codable, Identifiable, Equatable {
         id = try c.decode(Int.self, forKey: .id)
         name = try c.decodeIfPresent(String.self, forKey: .name) ?? "App \(id)"
         imageURL = try c.decodeIfPresent(String.self, forKey: .imageURL)
-        keepRealAppID = try c.decodeIfPresent(Bool.self, forKey: .keepRealAppID) ?? false
+        keepRealAppID = try c.decodeIfPresent(Bool.self, forKey: .keepRealAppID) ?? true
         patches = try c.decodeIfPresent(PatchFlags.self, forKey: .patches) ?? PatchFlags()
         phasmophobiaPhotonAppID = try c.decodeIfPresent(String.self, forKey: .phasmophobiaPhotonAppID) ?? ""
         picoPark2Photon = try c.decodeIfPresent(Bool.self, forKey: .picoPark2Photon) ?? false
@@ -80,7 +80,7 @@ struct ManagedGame: Codable, Identifiable, Equatable {
 }
 
 /// A game-files fix that this app installed (DLLs placed into the game folder).
-struct FixRecord: Codable, Identifiable, Equatable {
+struct FixRecord: Codable, Identifiable, Equatable, Sendable {
     var id: Int
     var gameName: String
     var installedAt: Date
@@ -111,7 +111,7 @@ struct FixRecord: Codable, Identifiable, Equatable {
     }
 }
 
-struct GamesFile: Codable {
+struct GamesFile: Codable, Sendable {
     var games: [ManagedGame] = []
     var fixes: [FixRecord] = []
     /// Last game added, so the Fix screen can preselect it. Extra key for older
@@ -157,7 +157,7 @@ struct InstallRecord: Codable {
 
 // MARK: - Steam library entry
 
-struct LibraryApp: Identifiable, Hashable {
+struct LibraryApp: Identifiable, Hashable, Sendable {
     let id: Int
     let name: String
     let installDir: String
@@ -166,7 +166,7 @@ struct LibraryApp: Identifiable, Hashable {
 
 // MARK: - UI state helpers
 
-enum InstallPhase: Equatable {
+enum InstallPhase: Equatable, Sendable {
     case unknown
     case notInstalled
     case installed
@@ -187,7 +187,7 @@ enum InstallPhase: Equatable {
     }
 }
 
-struct ProfileStatus: Equatable {
+struct ProfileStatus: Equatable, Sendable {
     var detectedBuild: String?
     var bundledProfiles: [String]
     var runtimeProfile: Bool

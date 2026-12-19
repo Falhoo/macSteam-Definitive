@@ -19,6 +19,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #define MSG_BODY_OFF          offsetof(CProtoBufMsg_t, body)
 
@@ -33,6 +34,25 @@
 #define RECV_STATS_COUNT_OFF  0x20
 #define RECV_ACH_COUNT_OFF    0x38
 #define RECV_COUNT_SANE_MAX   4096
+#define MAX_REVIEWER_ATTEMPTS 2
+#define MAX_STATS_REQUEST_TIMEOUT_MS 5000
+
+static uint64_t stats_clock_ns(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+    return (uint64_t)ts.tv_sec * UINT64_C(1000000000) + (uint64_t)ts.tv_nsec;
+}
+
+static uint32_t stats_remaining_timeout_ms(uint64_t started,
+                                           uint32_t budget_ms) {
+    uint64_t now = stats_clock_ns();
+    uint64_t budget_ns = (uint64_t)budget_ms * UINT64_C(1000000);
+    if (!started || now < started || now - started >= budget_ns) return 0;
+    uint64_t remaining_ns = budget_ns - (now - started);
+    uint64_t remaining_ms = (remaining_ns + UINT64_C(999999)) /
+                            UINT64_C(1000000);
+    return remaining_ms > UINT32_MAX ? UINT32_MAX : (uint32_t)remaining_ms;
+}
 
 typedef int (*fn_sendAndRecv)(void *self, void *send, uint32_t a2,
                               uint32_t timeOut, void *recv, uint32_t targetType);
@@ -122,23 +142,44 @@ static int hook_sendAndRecv(void *self, void *send, uint32_t a2,
         return orig(self, send, a2, timeOut, recv, targetType);
 
     uint64_t original = *(uint64_t *)(send_body + SEND_STEAMID_OFF);
+    uint32_t request_timeout_ms = timeOut > MAX_STATS_REQUEST_TIMEOUT_MS ?
+        MAX_STATS_REQUEST_TIMEOUT_MS : timeOut;
+    uint64_t started = stats_clock_ns();
+    uint64_t owner_lookup_done = started;
     int ret = 0;
+    int reviewer_attempts = 0;
 
     // The owner that worked last time first; it usually still works.
     uint64_t pref = sx_schema_owners_preferred(appId);
-    if (pref && try_owner(self, send, a2, timeOut, recv,
-                          send_body, recv_body, pref)) {
-        recv_clear_stats(recv_body);
-        SX_DBG("[stats] app %d: schema via preferred owner %llu", appId,
-               (unsigned long long)pref);
-        ret = 1;
-    } else {
+    uint32_t remaining_ms = stats_remaining_timeout_ms(started,
+                                                        request_timeout_ms);
+    if (pref && remaining_ms) {
+        reviewer_attempts++;
+        if (try_owner(self, send, a2, remaining_ms, recv,
+                      send_body, recv_body, pref)) {
+            recv_clear_stats(recv_body);
+            SX_DBG("[stats] app %d: schema via preferred owner %llu", appId,
+                   (unsigned long long)pref);
+            ret = 1;
+        }
+    }
+    if (!ret) {
         sx_owner_list_t reviewers;
-        sx_schema_owners_get(appId, &reviewers);
-        for (int i = 0; i < reviewers.count; i++) {
+        remaining_ms = stats_remaining_timeout_ms(started,
+                                                  request_timeout_ms);
+        reviewers.count = 0;
+        if (remaining_ms)
+            sx_schema_owners_get(appId, &reviewers);
+        owner_lookup_done = stats_clock_ns();
+        for (int i = 0; i < reviewers.count &&
+                        reviewer_attempts < MAX_REVIEWER_ATTEMPTS; i++) {
             uint64_t owner = reviewers.ids[i];
             if (owner == pref) continue;
-            if (try_owner(self, send, a2, timeOut, recv,
+            remaining_ms = stats_remaining_timeout_ms(started,
+                                                       request_timeout_ms);
+            if (!remaining_ms) break;
+            reviewer_attempts++;
+            if (try_owner(self, send, a2, remaining_ms, recv,
                           send_body, recv_body, owner)) {
                 recv_clear_stats(recv_body);
                 sx_schema_owners_set_preferred(appId, owner);
@@ -154,24 +195,31 @@ static int hook_sendAndRecv(void *self, void *send, uint32_t a2,
             // so the client behaves as it would without us.
             *(uint64_t *)(send_body + SEND_STEAMID_OFF) = original;
             SX_LOG("[stats] app %d: no owner schema, passthrough", appId);
-            ret = orig(self, send, a2, timeOut, recv, targetType);
+            // Keep Steam's original-owner fallback, but share the same total
+            // budget so a failed owner lookup cannot stall the main loop for
+            // the caller's full timeout after already waiting on reviewers.
+            remaining_ms = stats_remaining_timeout_ms(started,
+                                                       request_timeout_ms);
+            if (remaining_ms)
+                ret = orig(self, send, a2, remaining_ms, recv, targetType);
         }
     }
 
-    // The library is asking about this app, so its achievement cache entry is
-    // worth having: the reply above may have just written the schema, and the
-    // player may have unlocked something since launch. Once per app per session.
-    // Every stats reply is a chance to write the app's list: the first one may
-    // arrive before a schema exists, and the reply itself is what brings it. A
-    // list written now has to reach the library in this session, so ask for one
-    // refresh instead of leaving Steam with the empty card it cached earlier.
-    // sync_app returns 2 when nothing changed, so this does not loop.
-    int synced = sx_achiev_cache_sync_app(appId);
-    if (synced == 1)
-        sx_reconcile_arm_library_refresh();
-    else if (synced == 0)
-        // No schema yet: Steam writes it from this reply, so try again shortly.
-        sx_achiev_cache_sync_later(appId);
+    // Cache generation scans and rewrites Steam's library files. Keep that work
+    // off the stats IPC thread: the watcher syncs this app and arms the targeted
+    // library refresh after a changed entry is safely written. If the schema is
+    // not present yet, its retry queue will try again after Steam stores it.
+    sx_achiev_cache_sync_later(appId);
+
+    uint64_t finished = stats_clock_ns();
+    if (started && owner_lookup_done >= started && finished >= owner_lookup_done &&
+        finished - started >= UINT64_C(1000000000)) {
+        SX_WARN("[stats-timing] app %d total=%.1fms owner-lookup=%.1fms cache=%.1fms attempts=%d timeout=%ums result=%d",
+                appId, (double)(finished - started) / 1000000.0,
+                (double)(owner_lookup_done - started) / 1000000.0,
+                (double)(finished - owner_lookup_done) / 1000000.0,
+                reviewer_attempts, request_timeout_ms, ret);
+    }
 
     return ret;
 }

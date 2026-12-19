@@ -72,11 +72,8 @@ struct AutoSettings: Codable {
     /// The same two for the Wine modules, which update on their own (Engine.swift).
     var modulesUpdates = true
     var modulesAskFirst = false
-    /// Look for a newer MacGameFix in the releases and say so (AppUpdate.swift). It is
-    /// never installed without the user asking.
-    var appUpdates = true
-    /// How often the releases are asked, in minutes, for the two catalogs and the app
-    /// alike: Settings › Updates chooses it (AutoSettings.intervals), and any other
+    /// How often the releases are asked, in minutes, for the catalogs:
+    /// Settings › Updates chooses it (AutoSettings.intervals), and any other
     /// value written into this file is kept and said as it is. One pass asks GitHub's
     /// API once (Updater.release), and GitHub gives an address without an account 60
     /// answers an hour, so nothing under ten minutes is taken.
@@ -163,7 +160,6 @@ struct AutoSettings: Codable {
         askFirst = try c.decodeIfPresent(Bool.self, forKey: .askFirst) ?? false
         modulesUpdates = try c.decodeIfPresent(Bool.self, forKey: .modulesUpdates) ?? true
         modulesAskFirst = try c.decodeIfPresent(Bool.self, forKey: .modulesAskFirst) ?? false
-        appUpdates = try c.decodeIfPresent(Bool.self, forKey: .appUpdates) ?? true
         updateMinutes = try c.decodeIfPresent(Int.self, forKey: .updateMinutes) ?? 60
         modulesKept = try c.decodeIfPresent([String].self, forKey: .modulesKept) ?? []
         modulesDeclined = try c.decodeIfPresent([String].self, forKey: .modulesDeclined) ?? []
@@ -301,18 +297,10 @@ struct AgentState: Codable {
     var lastPluginsCheck = Date.distantPast
     var lastPluginsUpdate = ""
     var availablePlugins = 0
-    /// The same for the app itself: when the releases were last asked, what was said,
-    /// and the newer MacGameFix found, with its release's page; "" for none.
-    var lastAppCheck = Date.distantPast
-    var lastApp = ""
-    var availableApp = ""
-    var availableAppPage = ""
-    /// What each thing that waits brings, as its publisher wrote it (Notes): the two
-    /// catalogs asked about first, and the newer MacGameFix.
+    /// What each catalog asked about first brings, as its publisher wrote it (Notes).
     var availableNotes = ""
     var availableModulesNotes = ""
     var availablePluginsNotes = ""
-    var availableAppNotes = ""
     /// The CrossOver folders the agent has seen, to tell a new NotProton runner
     /// from one the user simply never chose; and what it last said of each.
     var engineSeen: [String]?
@@ -339,13 +327,8 @@ struct AgentState: Codable {
         lastPluginsUpdate = try c.decodeIfPresent(String.self, forKey: .lastPluginsUpdate) ?? ""
         availablePlugins = try c.decodeIfPresent(Int.self, forKey: .availablePlugins) ?? 0
         availablePluginsNotes = try c.decodeIfPresent(String.self, forKey: .availablePluginsNotes) ?? ""
-        lastAppCheck = try c.decodeIfPresent(Date.self, forKey: .lastAppCheck) ?? .distantPast
-        lastApp = try c.decodeIfPresent(String.self, forKey: .lastApp) ?? ""
-        availableApp = try c.decodeIfPresent(String.self, forKey: .availableApp) ?? ""
-        availableAppPage = try c.decodeIfPresent(String.self, forKey: .availableAppPage) ?? ""
         availableNotes = try c.decodeIfPresent(String.self, forKey: .availableNotes) ?? ""
         availableModulesNotes = try c.decodeIfPresent(String.self, forKey: .availableModulesNotes) ?? ""
-        availableAppNotes = try c.decodeIfPresent(String.self, forKey: .availableAppNotes) ?? ""
         engineSeen = try c.decodeIfPresent([String].self, forKey: .engineSeen)
         engineNoted = try c.decodeIfPresent([String: String].self, forKey: .engineNoted) ?? [:]
         gamesCatalog = try c.decodeIfPresent(Int.self, forKey: .gamesCatalog) ?? 0
@@ -364,42 +347,24 @@ struct AgentState: Codable {
     }
     /// Whether a catalog of any kind waits.
     var catalogsWait: Bool { waiting != nil || waitingModules != nil || waitingPlugins != nil }
-    /// The newer MacGameFix found, while it is still newer than the one running: the
-    /// app that took its place no longer has it waiting.
-    var waitingApp: String? {
-        !availableApp.isEmpty && Catalog.versionLess(Catalog.appVersion, availableApp) ? availableApp : nil
-    }
-
-    /// When anything new was last looked for, by the agent or by the window: the latest
-    /// of the four questions, which one pass asks together. Nil before the first.
+    /// When a catalog was last looked for, by the agent or by the window. Nil before the first.
     var lastLook: Date? {
-        let latest = max(lastUpdateCheck, lastModulesCheck, lastPluginsCheck, lastAppCheck)
+        let latest = max(lastUpdateCheck, lastModulesCheck, lastPluginsCheck)
         return latest > Date(timeIntervalSince1970: 0) ? latest : nil
     }
 
-    /// Everything the releases bring, in one line: what waits for the user, or that
+    /// Everything the catalogs bring, in one line: what waits for the user, or that
     /// nothing does. The menu's line, and the notification after Check for Updates.
     var updateSummary: String {
         var parts: [String] = []
-        if let version = waitingApp { parts.append("MacGameFix \(version)") }
         if waiting != nil { parts.append("new fixes") }
         if waitingModules != nil { parts.append("new Wine modules") }
         if waitingPlugins != nil { parts.append("new NotProton plugins") }
         if !parts.isEmpty { return "An update is available: " + parts.joined(separator: ", ") + "." }
-        if let failed = [lastUpdate, lastModulesUpdate, lastPluginsUpdate, lastApp].first(where: { $0.hasPrefix("Update check failed") }) {
+        if let failed = [lastUpdate, lastModulesUpdate, lastPluginsUpdate].first(where: { $0.hasPrefix("Update check failed") }) {
             return failed
         }
-        return "MacGameFix \(Catalog.appVersion) and its fixes are up to date."
-    }
-
-    /// What a look at the releases found of the app, kept for the menu and the window.
-    mutating func note(app offer: AppUpdate.Offer?, at now: Date) {
-        lastAppCheck = now
-        availableApp = offer?.version ?? ""
-        availableAppPage = offer?.page?.absoluteString ?? ""
-        availableAppNotes = offer?.notes ?? ""
-        lastApp = offer.map { "MacGameFix \($0.version) is available." }
-            ?? "MacGameFix is up to date (\(Catalog.appVersion))."
+        return "Fixes, Wine modules and NotProton plugins are up to date."
     }
 
     /// Where each kind's check is remembered.
@@ -513,26 +478,6 @@ enum Agent {
             }
         } catch {
             state[keyPath: AgentState.line(kind)] = "Update check failed: \(error.localizedDescription)"
-        }
-    }
-
-    /// A newer MacGameFix, when it is time or when asked: said once for each version,
-    /// and never installed from here. The window does that, when the user asks.
-    private static func lookForApp(now: Date, force: Bool, on: Bool, every: TimeInterval,
-                                   state: inout AgentState, events: inout [AgentEvent]) async {
-        guard force || (on && now.timeIntervalSince(state.lastAppCheck) > every) else { return }
-        do {
-            let offer = try await AppUpdate.check()
-            if let offer, state.availableApp != offer.version {
-                let brings = Notes.line(offer.notes)
-                events.append(AgentEvent(date: now, game: "",
-                                         message: "MacGameFix \(offer.version) is available. Open MacGameFix to update."
-                                             + (brings.isEmpty ? "" : " " + brings), failed: false))
-            }
-            state.note(app: offer, at: now)
-        } catch {
-            state.lastAppCheck = now
-            state.lastApp = "Update check failed: \(error.localizedDescription)"
         }
     }
 
@@ -952,7 +897,7 @@ enum Agent {
     /// `updateNow` asks the releases at once; the menu's two commands.
     /// Returns what it did, for the log and the tests.
     static func pass(now: Date = Date(), notify: Bool, everything: Bool = false,
-                     updateNow: Bool = false, modulesNow: Bool = false, appNow: Bool = false) async -> [AgentEvent] {
+                     updateNow: Bool = false, modulesNow: Bool = false) async -> [AgentEvent] {
         let settings = AutoSettings.load()
         var state = AgentState.load()
         var events: [AgentEvent] = []
@@ -966,7 +911,6 @@ enum Agent {
         // what it brings into NotProton.
         await updateCatalog(.plugins, now: now, force: updateNow, on: settings.updates, ask: settings.askFirst,
                             every: every, state: &state, events: &events)
-        await lookForApp(now: now, force: appNow, on: settings.appUpdates, every: every, state: &state, events: &events)
         var kept = settings
         events += await Engine.keep(&kept, state: &state, now: now)
         if kept.modulesKept != settings.modulesKept || kept.rosettaKept != settings.rosettaKept
@@ -1465,8 +1409,7 @@ enum Updater {
         return (try named("\(stem).json"), try named("\(stem).json.sig"), try named("\(stem).zip"))
     }
 
-    /// A release as GitHub's API gives it: what the catalogs and the app (AppUpdate.swift)
-    /// read of it.
+    /// A release as GitHub's API gives it for catalog updates.
     struct Release: Decodable {
         struct Asset: Decodable { let name: String; let browser_download_url: URL }
         let tag_name: String?

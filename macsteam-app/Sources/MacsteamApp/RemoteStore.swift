@@ -206,7 +206,7 @@ enum RemoteStore {
 
     private static func parse(_ data: Data, base: URL) -> [Entry] {
         guard let document = try? XMLDocument(data: data) else { return [] }
-        let responses = (try? document.nodes(forXPath: "//*[local-name()='response']")) as? [XMLNode] ?? []
+        let responses = (try? document.nodes(forXPath: "//*[local-name()='response']")) ?? []
         let basePath = base.path.hasSuffix("/") ? base.path : base.path + "/"
 
         var entries: [Entry] = []
@@ -229,7 +229,7 @@ enum RemoteStore {
     }
 
     private static func firstNode(_ node: XMLNode, _ localName: String) -> XMLNode? {
-        let found = (try? node.nodes(forXPath: "descendant::*[local-name()='\(localName)']")) as? [XMLNode]
+        let found = try? node.nodes(forXPath: "descendant::*[local-name()='\(localName)']")
         return found?.first
     }
 

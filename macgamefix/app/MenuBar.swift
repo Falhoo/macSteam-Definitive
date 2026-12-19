@@ -179,8 +179,8 @@ final class MenuBarAgent: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !looking else { return }
         looking = true
         Task {
-            let events = await Agent.pass(notify: true, everything: everything, updateNow: updates, modulesNow: updates,
-                                          appNow: updates)
+            let events = await Agent.pass(notify: true, everything: everything, updateNow: updates,
+                                          modulesNow: updates)
             for e in events { print("\(e.date) \(e.game): \(e.message)") }
             if updates { Notifier.post(AgentEvent(date: Date(), game: "", message: AgentState.load().updateSummary, failed: false)) }
             lastLook = Date()
@@ -224,10 +224,6 @@ final class MenuBarAgent: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let lines = KeptLine.all(settings: settings, state: state)
 
         menu.addItem(note("MacGameFix", bold: true))
-        // A newer MacGameFix the agent found: the window is where it is installed.
-        if let version = state.waitingApp {
-            menu.addItem(action("Update to MacGameFix \(version)…", #selector(openWindowItem)))
-        }
         // A fix installed from the window only that needs installing again (Agent.byHandPass): the
         // window opens on the games to review, as "to review" does.
         for line in KeptLine.byHand(settings: settings, state: state) {
@@ -267,9 +263,8 @@ final class MenuBarAgent: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         menu.addItem(.separator())
-        // One line and one command for everything the releases bring. Asked first, the
-        // catalogs the agent verified wait for the command; a new MacGameFix waits for
-        // the window, above.
+        // One line and one command for catalog updates. Asked first, the catalogs the
+        // agent verified wait for this command.
         menu.addItem(note(state.updateSummary))
         let lookNow = action("Look at the Games Now", #selector(lookNow))
         let check = action(state.catalogsWait ? "Install the Update" : "Check for Updates",

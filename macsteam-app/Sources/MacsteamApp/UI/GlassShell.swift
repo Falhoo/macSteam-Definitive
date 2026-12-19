@@ -98,9 +98,8 @@ enum SidebarSection: String, CaseIterable, Identifiable {
 
     var pages: [Page] {
         switch self {
-        // The games are one page now (GamesPage): the list, OnlineFix's halves and
-        // importing a file all live behind its switch, and the Fixes catalog is
-        // opened per game from the Store.
+        // The Games page contains the library and OnlineFix list. Store owns game
+        // discovery and file imports; Fixes opens for a selected game.
         case .library: [.store, .apps]
         case .onlineFix: []
         case .macSteam: [.install, .repairSteam, .settings, .cloudSaves]
@@ -186,6 +185,7 @@ final class ShellModel: ObservableObject {
 }
 
 struct GlassShell: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var model: ShellModel
     @StateObject private var gate = InstallGate.shared
     @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .dark
@@ -211,7 +211,7 @@ struct GlassShell: View {
                     .id(page)
                     .transition(PageTransition())
             }
-            .animation(.smooth(duration: 0.38), value: page)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.34), value: page)
             .navigationTitle(page.title)
             .background { FrostedBackground() }
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
@@ -316,6 +316,7 @@ final class PageContainer: NSViewController {
 
 /// Light / dark switch pinned to the bottom of the sidebar.
 struct AppearanceToggle: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var appearance: AppAppearance
 
     private let options = AppAppearance.allCases
@@ -330,7 +331,7 @@ struct AppearanceToggle: View {
                 } label: {
                     Label(option.title, systemImage: option.symbol)
                         .font(.callout.weight(.medium))
-                        .symbolEffect(.bounce, value: isSelected)
+                        .symbolEffect(.bounce, value: isSelected && !reduceMotion)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
                         .contentShape(.capsule)
@@ -349,14 +350,14 @@ struct AppearanceToggle: View {
                     .offset(x: segment * CGFloat(selectedIndex))
             }
         }
-        .animation(.spring(duration: 0.4, bounce: 0.25), value: appearance)
+        .animation(reduceMotion ? nil : .spring(duration: 0.4, bounce: 0.25), value: appearance)
         .padding(4)
         .glassEffect(.regular.interactive(), in: .capsule)
     }
 
     private func select(_ option: AppAppearance) {
         guard option != appearance else { return }
-        AppearanceTransition.crossfade(to: option)
+        if !reduceMotion { AppearanceTransition.crossfade(to: option) }
         appearance = option
     }
 }

@@ -75,32 +75,9 @@ final class SettingsModel: ObservableObject {
         mgf = MacGameFixEmbed.updateSettings()
     }
 
-    func setMacGameFixAgent(_ on: Bool) {
-        MacGameFixEmbed.setMenuBarAgent(on)
-        refreshMacGameFix()
-    }
-
     func setMacGameFixUpdateMode(_ id: String) {
         MacGameFixEmbed.setUpdateMode(id)
         refreshMacGameFix()
-    }
-
-    func checkMacGameFixUpdates() {
-        MacGameFixEmbed.updateNow()
-        refreshMacGameFix()
-    }
-
-    var macGameFixDetail: String {
-        if mgf.busy { return "Looking for updates…\n" + mgf.catalogLines }
-        var lines = [mgf.catalogLines]
-        if let last = mgf.lastLook {
-            lines.append("Last looked: " + last.formatted(date: .abbreviated, time: .shortened))
-        } else {
-            lines.append("Not looked for updates yet.")
-        }
-        if mgf.hasNotice { lines.append(mgf.noticeLine) }
-        else if !mgf.updateLine.isEmpty { lines.append(mgf.updateLine) }
-        return lines.joined(separator: "\n")
     }
 
     var macGameFixModeDetail: String {
@@ -282,16 +259,6 @@ struct SettingsPage: View {
             }
 
             GlassSection(title: "MacGameFix") {
-                GlassRow(
-                    title: "Run from the menu bar",
-                    subtitle: "MacGameFix's background agent: puts a kept fix back after Steam updates or "
-                        + "verifies a game, and keeps the fixes up to date while macSteam is closed."
-                ) {
-                    Toggle("Run from the menu bar", isOn: Binding(get: { model.mgf.agentOn },
-                                                                  set: { model.setMacGameFixAgent($0) }))
-                        .labelsHidden()
-                }
-                RowDivider()
                 GlassRow(title: "Updates", subtitle: model.macGameFixModeDetail) {
                     Picker("Updates", selection: Binding(get: { model.mgf.modeID },
                                                          set: { model.setMacGameFixUpdateMode($0) })) {
@@ -300,12 +267,6 @@ struct SettingsPage: View {
                     .labelsHidden()
                     .pickerStyle(.menu)
                     .fixedSize()
-                }
-                RowDivider()
-                GlassRow(title: "MacGameFix \(model.mgf.appVersion)", subtitle: model.macGameFixDetail) {
-                    Button("Check Now") { model.checkMacGameFixUpdates() }
-                        .buttonStyle(.glass)
-                        .disabled(model.mgf.busy)
                 }
             }
 

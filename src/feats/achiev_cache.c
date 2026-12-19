@@ -1095,7 +1095,7 @@ void sx_achiev_cache_sync_later(int app_id) {
         g_retry_ids[g_retry_count] = app_id;
         g_retry_attempts[g_retry_count] = 0;
         g_retry_count++;
-        SX_LOG("[achiev] app %d: no schema yet, will retry", app_id);
+        SX_LOG("[achiev] app %d: queued for background cache sync", app_id);
     }
     pthread_mutex_unlock(&g_retry_lock);
 }
@@ -1352,15 +1352,14 @@ void sx_achiev_cache_watch(sx_config_t *cfg) {
         // there, and show the result without waiting for a restart.
         int retries[ACHIEV_RETRY_MAX];
         int retry_count = take_retries(retries, ACHIEV_RETRY_MAX);
-        int wrote_retry = 0;
         for (int i = 0; i < retry_count; i++) {
             int rc = sync_app(retries[i], root, cache_dir, userdir);
             if (rc == 0) continue;             // still no schema: keep trying
             retry_done(retries[i]);
             SX_LOG("[achiev] retry: app %d synced (rc=%d)", retries[i], rc);
-            if (rc == 1) wrote_retry = 1;
+            if (rc == 1)
+                sx_reconcile_arm_library_refresh_app(retries[i]);
         }
-        if (wrote_retry) sx_reconcile_arm_library_refresh();
     }
 
     free(live);

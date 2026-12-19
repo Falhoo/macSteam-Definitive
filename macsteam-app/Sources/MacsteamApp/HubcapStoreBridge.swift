@@ -369,7 +369,7 @@ private final class HubcapStorePage {
                 NSWorkspace.shared.open(Bundle.main.bundleURL)
                 response = ["opened": true]
             case "onlinefix-uninstall":
-                response = try Self.encode(OnlineFixEmbed.storeUninstall(appID: request.appID))
+                response = try Self.encode(await OnlineFixEmbed.storeUninstall(appID: request.appID))
                 // The game left My Games, so its AppID 480 routing has to leave
                 // config.yaml too, or Steam keeps starting it as Spacewar.
                 syncOnlineFixRouting()
@@ -406,7 +406,7 @@ private final class HubcapStorePage {
             case "onlinefix-route":
                 // "still route my game through spacewar": no files, just the identity
                 // Steam starts it with. Works for a game that has no OnlineFix at all.
-                let host = OnlineFixEmbed.storeRouteAsSpacewar(
+                let host = await OnlineFixEmbed.storeRouteAsSpacewar(
                     appID: request.appID,
                     name: request.name ?? "",
                     on: request.confirmed ?? true)
@@ -417,7 +417,7 @@ private final class HubcapStorePage {
                     : "The game could not be added to My Games."
                 response = reply
             case "onlinefix-status":
-                var status = try Self.encode(OnlineFixEmbed.storeStatus(appID: request.appID))
+                var status = try Self.encode(await OnlineFixEmbed.storeStatus(appID: request.appID))
                 // A game that went back to a native launch keeps NotProton's
                 // `NAME=value` prefix, which Steam's macOS client cannot run: it
                 // fails with "Failed to start process ... OS error 260". Clear it
@@ -450,7 +450,7 @@ private final class HubcapStorePage {
                 let changed = OnlineFixEmbed.storeKeepRealAppID(
                     appID: request.appID, name: request.name ?? "", keep: keep)
                 syncOnlineFixRouting()
-                var reply = try Self.encode(OnlineFixEmbed.storeStatus(appID: request.appID))
+                var reply = try Self.encode(await OnlineFixEmbed.storeStatus(appID: request.appID))
                 reply["message"] = changed
                     ? (keep
                         ? "This game now starts as its own AppID. Restart Steam and launch it again."

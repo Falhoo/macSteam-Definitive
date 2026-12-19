@@ -63,7 +63,7 @@ PRERELEASE_TAG=""
 # From 2.1.0 the catalogs ask for 2.1.0 (the user, 2026-12-12): their installers are made for its
 # app (the Game fix row's way, the agent that adopts and waits for Steam), and their table asks for
 # NotProton 1.3.1 (notproton-versions.json). A 2.0.x app keeps the catalogs it has, for NotProton
-# 1.3.0, until it updates to 2.1.0, which it offers by itself; nothing it has is taken away.
+# 1.3.0, until the app is replaced with a newer release; nothing it has is taken away.
 CATALOG_MIN_APP="2.1.0"
 # The modules' catalog asks for the app that knows a CrossOver MacGameFix no longer keeps up
 # (Engine.notKeptUp, "left" and Take Out): from 2026-12-08 the catalog has no modules for the stable
@@ -90,19 +90,6 @@ PLUGINS_MIN_APP="2.1.1"
 # The private half of the key whose public half Automation.swift carries. It
 # never enters the repository; without it the build writes no release catalog.
 SIGNING_KEY="${MACGAMEFIX_SIGNING_KEY:-$HOME/.config/macgamefix/catalog-signing.key}"
-
-# Where the service that keeps the table of the app's versions is, and the key of the
-# app's OAuth client there (AppUpdate.swift): two lines, BASE=https://… and SECRET=…,
-# in a file that never enters the repository. Without it the app asks GitHub whether
-# there is a newer MacGameFix, as a build of anybody else's does.
-UPDATES_CONF="${MACGAMEFIX_UPDATES_CONF:-$HOME/.config/macgamefix/updates.conf}"
-UPDATES_BASE=""
-UPDATES_SECRET=""
-if [ -f "$UPDATES_CONF" ]; then
-  UPDATES_BASE="$(sed -n 's/^BASE=//p' "$UPDATES_CONF" | head -1)"
-  UPDATES_SECRET="$(sed -n 's/^SECRET=//p' "$UPDATES_CONF" | head -1)"
-  case "$UPDATES_BASE$UPDATES_SECRET" in *[\<\>\&]*) echo "error: $UPDATES_CONF holds a character an Info.plist cannot" >&2; exit 1 ;; esac
-fi
 
 SIGN_ID="${MACGAMEFIX_CODESIGN_IDENTITY:-}"
 SIGN_WHY=""
@@ -382,7 +369,7 @@ mkdir -p "$MACOS" "$RES" "$CACHE"
 
 echo "==> compiling"
 if [ "${MGF_RESOURCES_ONLY:-0}" != 1 ]; then
-swiftc "$HERE/GamesReport.swift" "$HERE/LibraryFolders.swift" "$HERE/Core.swift" "$HERE/Engine.swift" "$HERE/GameMode.swift" "$HERE/ShaderCache.swift" "$HERE/Fans.swift" "$HERE/PrefixRunner.swift" "$HERE/ProcessorsRow.swift" "$HERE/GeneralRows.swift" "$HERE/NotProtonPlugins.swift" "$HERE/NotProtonVersion.swift" "$HERE/RowsByGame.swift" "$HERE/Pad.swift" "$HERE/PadTester.swift" "$HERE/Probe.swift" "$HERE/Automation.swift" "$HERE/AppUpdate.swift" "$HERE/MenuBar.swift" "$HERE/Instructions.swift" "$HERE/NativePort.swift" "$HERE/NativeInstallers.swift" "$HERE/MacGameFix.swift" -O -parse-as-library \
+swiftc "$HERE/GamesReport.swift" "$HERE/LibraryFolders.swift" "$HERE/Core.swift" "$HERE/Engine.swift" "$HERE/GameMode.swift" "$HERE/ShaderCache.swift" "$HERE/Fans.swift" "$HERE/PrefixRunner.swift" "$HERE/ProcessorsRow.swift" "$HERE/GeneralRows.swift" "$HERE/NotProtonPlugins.swift" "$HERE/NotProtonVersion.swift" "$HERE/RowsByGame.swift" "$HERE/Pad.swift" "$HERE/PadTester.swift" "$HERE/Probe.swift" "$HERE/Automation.swift" "$HERE/MenuBar.swift" "$HERE/Instructions.swift" "$HERE/NativePort.swift" "$HERE/NativeInstallers.swift" "$HERE/MacGameFix.swift" -O -parse-as-library \
   -o "$MACOS/MacGameFix" \
   -framework SwiftUI -framework AppKit -framework IOKit -framework UserNotifications -framework GameController \
   -framework AVFoundation -framework CoreAudio -framework AudioToolbox \
@@ -402,18 +389,11 @@ if [ "$SIGN_ID" != - ]; then
 fi
 
 echo "==> Info.plist"
-if [ -n "$UPDATES_BASE" ] && [ -n "$UPDATES_SECRET" ]; then
-  echo "    a newer MacGameFix is asked of $UPDATES_BASE"
-else
-  echo "    note: no $UPDATES_CONF with BASE and SECRET, so this build asks GitHub whether there is a newer MacGameFix"
-fi
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>MacGameFixPrereleaseTag</key><string>$PRERELEASE_TAG</string>
-  <key>MacGameFixUpdatesBase</key><string>$UPDATES_BASE</string>
-  <key>MacGameFixUpdatesSecret</key><string>$UPDATES_SECRET</string>
   <key>MacGameFixRowsSchemaVersion</key><integer>1</integer>
   <key>CFBundleName</key><string>MacGameFix</string>
   <key>CFBundleDisplayName</key><string>MacGameFix</string>

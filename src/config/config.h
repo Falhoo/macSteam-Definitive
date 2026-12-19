@@ -20,6 +20,10 @@ typedef struct {
 typedef struct sx_config {
     int  *app_ids;
     int   app_count;
+    // Open-addressed app_ids index for hot ownership/subscription lookups.
+    // app_ids remains in config order for library enumeration.
+    int  *app_lookup;
+    size_t app_lookup_capacity;
 
     int  *package_ids;
     int   pkg_count;

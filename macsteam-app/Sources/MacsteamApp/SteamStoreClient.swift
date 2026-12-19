@@ -16,6 +16,7 @@ actor SteamStoreClient {
     private static let metadataTTL: TimeInterval = 7 * 24 * 60 * 60
     private static let imageTTL: TimeInterval = 60 * 24 * 60 * 60
     private static let imageCacheCap = 5 << 20
+    static let metadataBatchSize = 20
 
     private struct MetaRecord: Codable {
         let info: StoreAppInfo
@@ -85,17 +86,27 @@ actor SteamStoreClient {
         }
         guard !missing.isEmpty else { return result }
 
-        guard let url = Self.getItemsURL(for: missing) else { return result }
-        do {
-            let (data, response) = try await session.data(from: url)
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { return result }
-            for (id, info) in Self.parseGetItems(data) {
-                metaCache[id] = MetaRecord(info: info, fetchedAt: now)
-                result[id] = info
+        for batch in Self.metadataBatches(missing) {
+            guard let url = Self.getItemsURL(for: batch) else { continue }
+            do {
+                let (data, response) = try await session.data(from: url)
+                guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { continue }
+                for (id, info) in Self.parseGetItems(data) {
+                    metaCache[id] = MetaRecord(info: info, fetchedAt: now)
+                    result[id] = info
+                }
+            } catch {
+                continue
             }
-            saveMetaCache()
-        } catch {}
+        }
+        saveMetaCache()
         return result
+    }
+
+    static func metadataBatches(_ appIDs: [Int]) -> [[Int]] {
+        stride(from: 0, to: appIDs.count, by: metadataBatchSize).map { start in
+            Array(appIDs[start..<min(start + metadataBatchSize, appIDs.count)])
+        }
     }
 
     private static func getItemsURL(for appIDs: [Int]) -> URL? {

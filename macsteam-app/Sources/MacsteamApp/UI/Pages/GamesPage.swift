@@ -1,20 +1,15 @@
 // Games page: everything about the games on this Mac, in one place.
 //
-// The sidebar used to have four entries for this — Apps (what macSteam unlocks),
-// My Games and Add Games (OnlineFix's two halves) and Import Apps (files) — and
-// picking between them meant knowing which of them a game was "in" before you
-// could see it. They are one page now: the list, the OnlineFix list, and adding,
-// behind a segmented switch at the top. Each half is still its own view, so
-// nothing about them changed except where they are reached from.
+// Library games, OnlineFix games, and fixes share one page. Store owns game discovery
+// and file imports, so the Games switch only selects existing game views.
 import AppKit
 import GlassUI
 import OnlineFixApp
 import SwiftUI
 
-/// Which half of the page is showing. The sidebar's old entries map onto these, so
-/// a link that used to open "Add Games" still lands on adding.
+/// Which game view is showing.
 enum GamesTab: String, CaseIterable, Identifiable {
-    case library, onlineFix, add, fixes
+    case library, onlineFix, fixes
 
     var id: Self { self }
 
@@ -22,7 +17,6 @@ enum GamesTab: String, CaseIterable, Identifiable {
         switch self {
         case .library: "Library"
         case .onlineFix: "OnlineFix"
-        case .add: "Add"
         case .fixes: "Fixes"
         }
     }
@@ -57,7 +51,6 @@ final class GamesModel: ObservableObject {
 struct GamesPage: View {
     @ObservedObject var model: GamesModel
     @ObservedObject var apps: AppsModel
-    @ObservedObject var imports: ImportModel
     @ObservedObject var fixes: FixesModel
 
     var body: some View {
@@ -72,8 +65,7 @@ struct GamesPage: View {
         HStack(spacing: 12) {
             PageHeader(
                 title: "Games",
-                subtitle: "Everything macSteam does with a game: the ones it unlocks, the ones "
-                    + "OnlineFix patches, and adding more from Steam or from a file."
+                subtitle: "Your library and OnlineFix games, together in one place."
             )
             Spacer(minLength: 24)
             Picker("Section", selection: $model.tab) {
@@ -84,10 +76,11 @@ struct GamesPage: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .frame(width: 340)
-            .padding(.trailing, 32)
         }
+        .padding(.horizontal, 32)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 24)
-        .padding(.bottom, 14)
+        .padding(.bottom, 18)
     }
 
     @ViewBuilder
@@ -97,55 +90,8 @@ struct GamesPage: View {
             AppsPage(model: apps)
         case .onlineFix:
             OnlineFixEmbed.view(for: .myGames)
-        case .add:
-            AddGamesPane(imports: imports) { model.tab = .library }
         case .fixes:
             FixesPage(model: fixes)
-        }
-    }
-}
-
-/// Adding a game: from Steam (OnlineFix's own list) or from a file. The file half is
-/// the Import page unchanged, in a sheet, because it is a three-step flow of its own
-/// and squeezed inline it had nowhere to put the review list.
-private struct AddGamesPane: View {
-    @ObservedObject var imports: ImportModel
-    let onDone: () -> Void
-
-    @State private var importing = false
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Text("Add from Steam below, or bring a game in from a file.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 16)
-                Button {
-                    importing = true
-                } label: {
-                    Label("Import a file…", systemImage: "square.and.arrow.down")
-                }
-                .buttonStyle(.glass)
-            }
-            .padding(.horizontal, 32)
-            .padding(.vertical, 12)
-            OnlineFixEmbed.view(for: .addGames)
-        }
-        .sheet(isPresented: $importing) {
-            VStack(spacing: 0) {
-                HStack {
-                    Text("Import a file")
-                        .font(.title3.weight(.semibold))
-                    Spacer()
-                    Button("Done") { importing = false }
-                        .keyboardShortcut(.defaultAction)
-                }
-                .padding(16)
-                Divider()
-                ImportPage(model: imports)
-            }
-            .frame(width: 760, height: 580)
         }
     }
 }

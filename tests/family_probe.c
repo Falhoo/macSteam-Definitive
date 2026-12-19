@@ -1,5 +1,6 @@
 // Family-sharing handling (SLSsteam's Apps::unlockApp) and the family packet drop
 #include "config/config.h"
+#include "constants.h"
 #include "core/session.h"
 #include "feats/apps.h"
 #include "feats/family.h"
@@ -38,17 +39,26 @@ static void test_drop_packet(void) {
     vt[11] = (const void *)fake_pubdata;
     vt[12] = (const void *)fake_cubdata;
 
-    char wire[] = "\x08\xF1\x01\x12\x26" "FamilyGroupsClient.NotifyRunningApps#1";
+    // Synthetic protobuf fields: field 12 is target_job_name. These bytes do
+    // not assert the Steam packet framing returned by PubData() on macOS.
+    char wire[] = "\x08\xF1\x01\x62\x26" "FamilyGroupsClient.NotifyRunningApps#1";
     FakeNetPacket packet = { vt, (const uint8_t *)wire, strlen(wire) };
-    assert(sx_family_drop_packet(&packet) == 1);
+    assert(sx_family_drop_packet(EMSG_SERVICE_METHOD, &packet) == 1);
 
-    strcpy(wire, "\x08\xF1\x01\x12\x0B" "FriendInvite#1");
+    // Matching text in a different protobuf message type is not a family event.
+    assert(sx_family_drop_packet(780, &packet) == 0);
+
+    strcpy(wire, "\x08\xF1\x01\x62\x11" "NotifyRunningApps");
     packet.len = strlen(wire);
-    assert(sx_family_drop_packet(&packet) == 0);
+    assert(sx_family_drop_packet(EMSG_SERVICE_METHOD, &packet) == 0);
+
+    strcpy(wire, "\x08\xF1\x01\x62\x0E" "FriendInvite#1");
+    packet.len = strlen(wire);
+    assert(sx_family_drop_packet(EMSG_SERVICE_METHOD, &packet) == 0);
 
     packet.len = 0;
-    assert(sx_family_drop_packet(&packet) == 0);
-    assert(sx_family_drop_packet(NULL) == 0);
+    assert(sx_family_drop_packet(EMSG_SERVICE_METHOD, &packet) == 0);
+    assert(sx_family_drop_packet(EMSG_SERVICE_METHOD, NULL) == 0);
 }
 
 static void test_unlock(void) {
@@ -82,6 +92,8 @@ static void test_unlock(void) {
     info.owner = 1;
     info.realOwner = 999;
     info.familyShared = 1;   // what the overwritten state left behind
+    info.subId = 77;
+    info.purchaseTime = 1234;
     info.licenseExpired = 1;
     info.licenseLocked = 1;
     info.licensePending = 1;
@@ -97,9 +109,9 @@ static void test_unlock(void) {
     info.licensePermanent = 0;
     assert(sx_apps_spoof_ownership(bareApp, 0, &info, myAccount) == 1);
     assert(info.owner == 1 && info.realOwner == 999 && info.familyShared == 1); // untouched when shared
-    assert(info.subId == 20200);
+    assert(info.subId == 77); // preserve the borrowed licence's package provenance
     assert(info.releaseState == RELEASE_STATE_RELEASED);
-    assert(info.purchaseTime == FAKE_PURCHASE_TIME);
+    assert(info.purchaseTime == 1234); // preserve the borrowed licence's purchase time
     assert(info.ownsLicense == 1);
     assert(info.licensePermanent == 0);
     assert(info.freeLicense == 1);

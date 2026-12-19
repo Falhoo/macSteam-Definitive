@@ -82,8 +82,8 @@ public enum OnlineFixEmbed {
 
     // The Steam store page's "Use OnlineFix" card.
     @MainActor
-    public static func storeStatus(appID: Int) -> OnlineFixStoreStatus {
-        model.storeStatus(appID: appID)
+    public static func storeStatus(appID: Int) async -> OnlineFixStoreStatus {
+        await model.storeStatus(appID: appID)
     }
 
     @MainActor
@@ -126,8 +126,8 @@ public enum OnlineFixEmbed {
     }
 
     @MainActor
-    public static func storeUninstall(appID: Int) -> OnlineFixStoreOutcome {
-        model.uninstallFromStore(appID: appID)
+    public static func storeUninstall(appID: Int) async -> OnlineFixStoreOutcome {
+        await model.uninstallFromStore(appID: appID)
     }
 
     /// What online-fix.me has for a game, for the store card before anything is
@@ -146,8 +146,8 @@ public enum OnlineFixEmbed {
     @MainActor
     @discardableResult
     public static func storeRouteAsSpacewar(appID: Int, name: String, on: Bool)
-        -> OnlineFixStoreStatus {
-        model.storeRouteAsSpacewar(on, appID: appID, name: name)
+        async -> OnlineFixStoreStatus {
+        await model.storeRouteAsSpacewar(on, appID: appID, name: name)
     }
 
     /// Starts the game as its own AppID instead of Spacewar (480), which is what a
@@ -182,6 +182,5 @@ private struct OnlineFixRoot: View {
             PatchSheetView(gameID: target.id)
                 .environmentObject(model)
         }
-        .onAppear { model.refresh() }
     }
 }

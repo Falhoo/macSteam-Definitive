@@ -38,6 +38,7 @@ protected:
     const char* AuthFailureName() const override { return "Google Drive"; }
     std::string BuildRefreshBody(const std::string& refreshToken) const override;
     bool IsRateLimited(int status, const std::string& body) const override;
+    uint64_t MinApiCallSpacingMs() const override { return 120; }
 
 private:
     // Google Drive folder/file ID cache

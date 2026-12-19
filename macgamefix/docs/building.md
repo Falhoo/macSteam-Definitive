@@ -4,7 +4,7 @@
 
 | Folder | What it holds |
 | --- | --- |
-| `app/` | The application: `Core.swift` (installers, games, libraries), `Engine.swift` (the Wine modules), `Pad.swift` (the Game Feel tab's options and what it writes for the modules), `Probe.swift` (the Report tab: what a game is made of, and its report; and a fix's report, which Games saves), `pad-presets.json` (options measured per title), `Automation.swift` (the background agent, signed catalog updates, reports), `AppUpdate.swift` (a newer MacGameFix found, checked and put in this one's place), `MenuBar.swift` (the agent's menu bar item), `MacGameFix.swift` (the window), `AppIcon.icon` (the icon); `build-app.sh`, `test-automation.sh`, `notarize.sh` (Apple's notarisation and the release's app zip) and `test-notarize.sh`. |
+| `app/` | The application: `Core.swift` (installers, games, libraries), `Engine.swift` (the Wine modules), `Pad.swift` (the Game Feel tab's options and what it writes for the modules), `Probe.swift` (the Report tab: what a game is made of, and its report; and a fix's report, which Games saves), `pad-presets.json` (options measured per title), `Automation.swift` (the background agent, signed catalog updates, reports), `MenuBar.swift` (the agent's menu bar item), `MacGameFix.swift` (the window), `AppIcon.icon` (the icon); `build-app.sh`, `test-automation.sh`, `notarize.sh` (Apple's notarisation and the release's app zip) and `test-notarize.sh`. |
 | `fixes/` | One installer per fix (`install-*.sh`), the DLLs they put in place, Cyberpunk 2077's recipe for each build of the game (`cp2077-denoiser.recipes`), the C source of each DLL and the scripts that build them (`build-proxy.sh`, `build-asf-reader.sh`, `check-builds.sh`), and the third-party notices. |
 | `process-features.json` | The table: per game executable, its symptom, backend, toolkit, codec and engine needs. The app is built from it. |
 | `tools/` | The probes and capture scripts the fixes were found with: video and Media Foundation observers, HID traces, a game survey; `capture-performance.sh`, which records two minutes of a game that runs slowly from outside it, and `read-performance.py`, which reads what it recorded ([how a player uses it](performance-capture.md)); `vibration-md.py`, which writes the list of games played for vibration from its JSON; and `sign-payload.sh` and `check-signatures.sh`, which sign the Mach-O files the app carries with its Developer ID and check them. |
@@ -91,21 +91,6 @@ from the build Mac four times, with nothing in this repository deleting it.
   `Automation.swift`. Losing it means a new key in a new app, since catalogs
   signed with another key are refused. `MacGameFix --new-signing-key <file>`
   makes one and prints the public half.
-
-**The service that says whether there is a newer app.**
-- **What the build needs:** `~/.config/macgamefix/updates.conf` (or
-  `$MACGAMEFIX_UPDATES_CONF`) with two lines, `BASE=https://…` for where the
-  service is and `SECRET=…` for the key of the app's OAuth client there. The
-  build writes both into the app's `Info.plist` and says which service it
-  named.
-- **Without it:** the build says so, and the app asks GitHub's latest release
-  instead. Nothing else changes.
-- **The key is not a secret once it ships:** it is in every copy of the app.
-  It names the app to the service, which lets that client read the table of
-  versions and nothing more. It never enters the repository.
-- **The tests never reach it:** with `MACGAMEFIX_APP_SOURCE` set, as
-  `test-automation.sh` sets it, the app leaves the address it was built with
-  alone and asks only a service the test names (`MACGAMEFIX_UPDATES_BASE`).
 
 **What an update brings.** `fixes/WHATS-NEW.txt`, `engine/WHATS-NEW.txt` and
 `fixes/PLUGINS-WHATS-NEW.txt` hold,

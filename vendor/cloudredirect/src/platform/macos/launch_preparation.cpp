@@ -123,7 +123,12 @@ void WarmStartup(uint32_t requestedAccount, uint32_t firstApp) {
             }
         };
         std::vector<std::thread> pool;
-        for (size_t i = 1; i < std::min<size_t>(4, apps.size()); ++i) pool.emplace_back(fetch);
+        // Startup inventory reads are background prefetch. Keep their provider
+        // request burst small so a throttled cloud API does not compete with a
+        // game's foreground FileDownload.
+        constexpr size_t kMaxWarmWorkers = 2;
+        for (size_t i = 1; i < std::min(kMaxWarmWorkers, apps.size()); ++i)
+            pool.emplace_back(fetch);
         fetch();
         for (auto& worker : pool) worker.join();
         LOG("[StartupSync] Prepared %zu installed game inventories in %lldms", apps.size(),
@@ -149,7 +154,11 @@ std::optional<CloudStorage::StateFetchResult> State(uint32_t requestedAccount, u
         std::lock_guard<std::mutex> lock(mutex);
         canceled = entry->canceled;
     }
-    if (canceled) { entry->done.wait(); return {}; }
+    if (canceled) return {};
+    if (entry->ready.wait_for(std::chrono::milliseconds(250)) != std::future_status::ready) {
+        LOG("[LaunchPrep] app=%u prepared state not ready; RPC will use live fetch", app);
+        return {};
+    }
     const auto result = entry->ready.get();
     if (result.status != CloudStorage::SessionAcquireStatus::Acquired) return {};
     LOG("[LaunchPrep] app=%u using reserved cloud state for launch sync", app);

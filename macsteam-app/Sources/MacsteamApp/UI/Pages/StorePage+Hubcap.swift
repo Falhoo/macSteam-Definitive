@@ -107,8 +107,7 @@ final class HubcapStoreModel: ObservableObject {
     }
 
     private func validateHubcapKey(_ raw: String) throws -> String {
-        let key = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard key.range(of: #"^smm_[0-9a-f]{96}$"#, options: .regularExpression) != nil else {
+        guard let key = HubcapCredentialStore.validatedKey(raw) else {
             throw HubcapClientError.invalidAPIKey
         }
         return key
@@ -558,7 +557,7 @@ struct HubcapStoreView: View {
             }
         }
         .frame(maxWidth: .infinity, minHeight: 200, maxHeight: .infinity)
-        .glassEffect(.regular, in: .rect(cornerRadius: 34))
+        .glassSurface(cornerRadius: 34)
         .animation(.smooth(duration: 0.3), value: model.games.isEmpty)
     }
 
@@ -629,7 +628,7 @@ struct HubcapStoreView: View {
 /// The Hubcap "Settings" dialog: an NSAlert with the API key field, a link to get a key,
 /// and Connect / Disconnect / Cancel. Ported unchanged from the old view controller.
 @MainActor
-private final class HubcapKeyDialog: NSObject {
+final class HubcapKeyDialog: NSObject {
     enum Result {
         case connect(String)
         case disconnect

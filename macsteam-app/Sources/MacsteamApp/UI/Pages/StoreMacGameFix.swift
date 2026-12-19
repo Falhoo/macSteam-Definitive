@@ -66,7 +66,7 @@ final class StoreMacGameFixModel: ObservableObject {
 
     /// Opens the recomp's installer, which builds the game from the copy owned here.
     func installRecomp(appID: Int) {
-        guard var row = rows[appID], let recomp = row.recomp, row.busy == nil else { return }
+        guard var row = rows[appID], row.recomp != nil, row.busy == nil else { return }
         row.busy = "Getting its installer…"
         row.message = nil
         rows[appID] = row
@@ -78,7 +78,6 @@ final class StoreMacGameFixModel: ObservableObject {
             if let folder = row.folder {
                 row.recomp = await MacGameFixEmbed.storeRecomp(appID: appID, folder: folder)
             }
-            _ = recomp
             self.rows[appID] = row
         }
     }
