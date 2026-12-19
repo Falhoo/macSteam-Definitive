@@ -350,8 +350,12 @@ static void *loader_worker(void *unused) {
     if (installed == 0)
         SX_WARN("no hooks installed, check signature database and config");
 
-    // On late injection GetSubscribedApps already occured
-    sx_hooks_apps_force_ready();
+    // SLSsteam only unlocks apps once GetSubscribedApps has populated the
+    // subscribed list (applistRequested). Steam may already have called it
+    // before our hooks went in on a late injection, so only then turn the
+    // ownership gate on early; otherwise let the hook itself flip it.
+    if (late_injection)
+        sx_hooks_apps_force_ready();
 
     setup_library_refresh(&resolved, &cfg);
     if (late_injection)

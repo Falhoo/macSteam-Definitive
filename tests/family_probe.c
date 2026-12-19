@@ -107,6 +107,8 @@ static void test_unlock(void) {
     info.siteLicense = 1;
     info.ownsLicense = 0;
     info.licensePermanent = 0;
+    info.recurring = 1;
+    info.canceled = 1;
     assert(sx_apps_spoof_ownership(bareApp, 0, &info, myAccount) == 1);
     assert(info.owner == 1 && info.realOwner == 999 && info.familyShared == 1); // untouched when shared
     assert(info.subId == 77); // preserve the borrowed licence's package provenance
@@ -119,6 +121,8 @@ static void test_unlock(void) {
     assert(info.retailLicense == 0 && info.lowViolence == 0 && info.regionRestricted == 0);
     assert(info.autoGrant == 0 && info.trialTime == 0 && info.fromFreeWeekend == 0);
     assert(info.siteLicense == 0);
+    // SLSsteam's unlockApp clears recurrence/cancellation flags too.
+    assert(info.recurring == 0 && info.canceled == 0);
 
     // A title Steam does not know: owner becomes this account, permanent.
     memset(&info, 0, sizeof(info));

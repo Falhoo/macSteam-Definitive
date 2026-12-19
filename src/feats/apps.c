@@ -39,6 +39,11 @@ static void app_ownership_unlock(const sx_config_t *cfg, AppOwnershipInfo_t *inf
     info->licenseExpired = 0;
     info->licensePending = 0;
     info->licenseLocked = 0;
+    // SLSsteam's unlockApp also clears the borrowed-licence recurrence and
+    // cancellation flags; left set, the client keeps treating a shared title
+    // as a recurring/cancelled loan.
+    info->recurring = 0;
+    info->canceled = 0;
 
     info->ownsLicense = 1;
     info->lowViolence = 0;

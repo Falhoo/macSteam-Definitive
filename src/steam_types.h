@@ -31,8 +31,9 @@ typedef struct __attribute__((packed)) {
     uint8_t  _pad30;            // 0x30
     uint8_t  _pad31;            // 0x31
     uint8_t  siteLicense;       // 0x32
-    uint8_t  _pad33[0x35 - 0x33];
-    uint8_t  familyShared;      // 0x35
+    uint8_t  recurring;         // 0x33  SLSsteam: cleared on unlock
+    uint8_t  canceled;          // 0x34  SLSsteam: cleared on unlock
+    uint8_t  familyShared;      // 0x35  (SLSsteam calls this `borrowed`)
     uint8_t  _pad36[0x38 - 0x36];
 } AppOwnershipInfo_t;
 
@@ -56,6 +57,8 @@ _Static_assert(offsetof(AppOwnershipInfo_t, retailLicense)    == 0x2D, "retailLi
 _Static_assert(offsetof(AppOwnershipInfo_t, autoGrant)        == 0x2E, "autoGrant");
 _Static_assert(offsetof(AppOwnershipInfo_t, licensePermanent) == 0x2F, "licensePermanent");
 _Static_assert(offsetof(AppOwnershipInfo_t, siteLicense)      == 0x32, "siteLicense");
+_Static_assert(offsetof(AppOwnershipInfo_t, recurring)        == 0x33, "recurring");
+_Static_assert(offsetof(AppOwnershipInfo_t, canceled)         == 0x34, "canceled");
 _Static_assert(offsetof(AppOwnershipInfo_t, familyShared)     == 0x35, "familyShared");
 
 // CLicense
