@@ -6,7 +6,7 @@
     <language>en</language>
     <item>
       <title>Version 0.8.48</title>
-      <pubDate>Sat, 19 Dec 2026 16:49:06 GMT</pubDate>
+      <pubDate>Sat, 19 Dec 2026 17:01:40 GMT</pubDate>
       <sparkle:version>0.8.48</sparkle:version>
       <sparkle:shortVersionString>0.8.48</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
@@ -28,8 +28,8 @@ Achievements should appear on the library cards now too, should be working great
 Generally just a lot of hotfixes which are really good</div>]]></description>
       <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.48/macSteam-0.8.48.dmg"
                  type="application/octet-stream"
-                 sparkle:edSignature="zwG+ZBQdCJ3BVGdJcvSJGISQB/cBajW5eVKTlMr9jgj1YDMlgmrR7tTfhFvySaZPtIt93iWN8drMFZZWs0F3Ag=="
-                 length="105687757" />
+                 sparkle:edSignature="1sqOhFAUiwdfMcvONuhT5FjaWxMVkKDBf0qr3plxGZvnarWKMIgZAGgF8Ci9ip0mv3snhjqz9TSlOhcVObHgBw=="
+                 length="105687881" />
     </item>
     <item>
       <title>Version 0.8.36</title>
