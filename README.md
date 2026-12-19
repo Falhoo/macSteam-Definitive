@@ -57,7 +57,7 @@
 | **macSteam** | Steam injection, the LuaTools and Hubcap storefronts, LuaTools game fixes, the merged Games hub, store cards inside Steam's own store pages, achievement lists and badges, Steam Cloud fixes, launch-option and compatibility controls, repair tools and Steam build pinning. |
 | **OnlineFix** | My Games and Add Games, per-game OnlineFix patch routing, PE-level diagnosis, install plans, post-install audit, repair packs, launch-test runs, Photon multiplayer routing and AppID 480 handling with a per-game **Keep real AppID** escape hatch. |
 | **NotProton** | Steam Play on macOS through CrossOver, prefix and backup management, plugin-host coverage and a guided CrossOver install/activation step. |
-| **MacGameFix** | Per-game fixes with an optional background agent, NotProton plugin improvements, Wine modules, DualSense Game Feel, fan control, native Apple silicon recomps and privacy-friendly game reports. |
+| **MacGameFix** | Per-game fixes, NotProton plugin improvements, Wine modules, DualSense Game Feel, fan control, native Apple silicon recomps and privacy-friendly game reports. |
 | **CloudRedirect** | A cloud-save runtime deployed into Steam with local, custom-folder, Google Drive, OneDrive, Cloudflare R2 and S3-compatible storage, plus its own window for games, backups and migration. |
 | **Liquid Glass shell** | A native SwiftUI sidebar with light and dark appearance, shared state across pages, signed Sparkle automatic updates and a pinned Steam client build. |
 
@@ -68,6 +68,31 @@
 <p align="center">
   <img src="docs/images/screenshots/store.png" alt="Store page" width="100%">
   <br><sub><strong>Store</strong> — search Steam with LuaTools or browse the Hubcap library, right inside macSteam</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/screenshots/steam-store-onlinefix.png" alt="Steam store page card with Add to library and Use OnlineFix" width="100%">
+  <br><sub><strong>Steam store card</strong> — Add to library and Use OnlineFix directly on Steam's own store page</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/screenshots/steam-store-onlinefix-missing.png" alt="Steam store page OnlineFix card when no online-fix.me folder is available" width="100%">
+  <br><sub><strong>OnlineFix card states</strong> — clear status and install actions, including when no online-fix.me folder is found</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/screenshots/game-fixes.png" alt="MacGameFix Game Fixes page" width="100%">
+  <br><sub><strong>Game Fixes</strong> — MacGameFix's per-game fix manager with filters, fix state, special instructions and one-click install</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/screenshots/status.png" alt="NotProton Status page" width="100%">
+  <br><sub><strong>Status</strong> — Steam, NotProton and CrossOver status with repair, update blocking and compatibility controls</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/screenshots/cloud-redirect.png" alt="Cloud Redirect overview window" width="100%">
+  <br><sub><strong>Cloud Redirect</strong> — save sync overview across this Mac and cloud providers, with backups and migration tools</sub>
 </p>
 
 ---
@@ -128,7 +153,7 @@ OnlineFix Manager's pages live in the **Games** hub through the **OnlineFix** an
 | Area | Capabilities |
 | --- | --- |
 | **Game Fixes** | Finds supported games across Steam libraries, CrossOver bottles and extra folders, reports each game's fix state (absent, installed, outdated, partial, broken, not needed…) and installs or removes fixes with their installers. Search, filter, read special instructions and report whether a fix works. |
-| **Fixes that stay fixed** | An optional menu-bar agent keeps marked fixes in place after a Steam update, game verification or update, reinstalling them when it is safe. |
+| **Fix management** | Keeps Marked fixes selected on their launch-option and plugin rows, reports when a fix or Steam update changes game files, and lets you reinstall fixes or restore them after a Steam update or game verification. |
 | **Improvements** | Installs and manages NotProton plugins, engine fixes, Wine modules, video codecs, D3DMetal and DualSense support, compiled shader-cache options, and optional fans-at-full-speed while a game or recomp runs. |
 | **Recomp** | Builds or installs native Apple silicon ports from the copy you own (Batman: Arkham Asylum, BioShock Infinite, DOOM, DOOM Eternal, Wolfenstein titles, Ori titles and more), with size and hash checks, updates, and optional Steam shortcuts. |
 | **Game Feel** | Configures DualSense/DualSense Edge haptics, adaptive triggers, XInput vibration, Bluetooth-as-cable, full motor power and DualShock 4 mode globally or per game, with an effect tester and settings export. |

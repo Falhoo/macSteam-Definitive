@@ -50,7 +50,7 @@
 
   <rect x="322" y="68" width="392" height="34" rx="17" fill="rgba(59,130,246,0.15)" stroke="rgba(96,165,250,0.42)" stroke-width="1"/>
   <circle cx="343" cy="85" r="4.5" fill="#34D399"/>
-  <text x="357" y="90" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" letter-spacing="1.25" fill="#BFDBFE">v0.8.40  ·  THE DEFINITIVE STEAM COMPANION</text>
+  <text x="357" y="90" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" letter-spacing="1.25" fill="#BFDBFE">v0.8.48  ·  THE DEFINITIVE STEAM COMPANION</text>
 
   <text x="320" y="188" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="70" font-weight="800" letter-spacing="-2.2" fill="#FFFFFF">macSteam Definitive</text>
   <text x="324" y="228" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="23" font-weight="500" fill="#CBD5E1">Steam, unlocked and finished on Apple silicon.</text>
