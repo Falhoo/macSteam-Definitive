@@ -6,7 +6,7 @@
     <language>en</language>
     <item>
       <title>Version 0.8.48</title>
-      <pubDate>Sat, 19 Dec 2026 10:54:11 GMT</pubDate>
+      <pubDate>Sat, 19 Dec 2026 11:01:12 GMT</pubDate>
       <sparkle:version>0.8.48</sparkle:version>
       <sparkle:shortVersionString>0.8.48</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
@@ -15,6 +15,7 @@
 **UI fixes**
 - Library and OnlineFix pages are now left-aligned.
 - Game Fixes now opens on the first click instead of needing a second click.
+- Removed the OnlineFix/LuaTools recommendation prompts from the Steam store card and the app.
 - Restored smooth page transitions, sidebar selection spring, and hover timing while keeping the UI responsive.
 
 **Faster, smoother UI**
@@ -33,8 +34,8 @@
 - OnlineFix, Steam compatibility, CloudRedirect and sign-in/credential updates.</div>]]></description>
       <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.48/macSteam-0.8.48.dmg"
                  type="application/octet-stream"
-                 sparkle:edSignature="ICiw6DHCqTDeV41tW1np3RjiS/nXWCQ3TMDAyD5PhAVANvl/yL7o/mdOBD83LIDFY7RsomzOXy7ZTQqplEWmAQ=="
-                 length="105632425" />
+                 sparkle:edSignature="NLzgskFf8k38+fdHqiMBvM/hM543N/h2N9+PKIW56KGc9k4LOn9iBpwhwqJ7wLxJPttPDbk06c1ovMwC6GanCQ=="
+                 length="105630103" />
     </item>
     <item>
       <title>Version 0.8.36</title>
