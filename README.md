@@ -29,10 +29,10 @@ and there may or may not be a crossover crack, MAY (wink wink ;) )
 macSteam Definitive is a fork of [macSteam](https://github.com/crghofficial/macsteam) with NotProton, OnlineFix, MacGameFix and CloudRedirect built in, a Liquid Glass shell, and fixes and performance work on top. Credit and thanks to [Selectively11](https://github.com/crghofficial/macsteam), [NotProtonNot](https://github.com/NotProtonNot/NotProton), [MathiasKowoll](https://github.com/MathiasKowoll/MacGameFix) and [ElfariaKensington](https://github.com/ElfariaKensington).
 
 > [!IMPORTANT]
-> Requires **Apple silicon** and **macOS 26 or later**. A Steam installation at `/Applications/Steam.app` is required for everything macSteam installs into Steam. A valid original game licence is still required for the games you play.
+> Requires **Apple silicon** and **macOS 26 or later**. A Steam installation at `/Applications/Steam.app` is required for everything macSteam installs into Steam. 
 
 > [!WARNING]
-> Release builds are **ad hoc signed and not Apple-notarized**. On first launch macOS may ask you to approve the app in **System Settings → Privacy & Security**. Only approve a download you trust. OnlineFix, CloudRedirect and the CrossOver activation are experimental and not condoned as a replacement for buying the games and CrossOver you use.
+>  On first launch macOS may ask you to approve the app in **System Settings → Privacy & Security**. Only approve a download you trust. OnlineFix, CloudRedirect and the CrossOver activation are experimental and not condoned as a replacement for buying the games and CrossOver you use.
 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
