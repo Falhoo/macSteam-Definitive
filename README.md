@@ -5,6 +5,21 @@
 **Steam, very _Definitive_.**
 
 macSteam Definitive works with the native steam app for mac. use luagames and add games directly to your lirbary (some even have onlinefix, wink wink)
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+alr the rest is kinda boring heres some quick steps
+
+to add games - go on the steam store page of ur desired game, and click add to library lmao
+
+for onlinefix - if a game has a fix just go to its store page and click add lmao
+
+for cloud redirect just go in app and set it up, kinda simple, google drive might not work btw, i use onedrive
+
+steam family bypass should just work no issues
+
+and there may or may not be a crossover crack, MAY (wink wink ;) )
+
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 
 **[⬇ Download the latest version](https://github.com/Falhoo/macSteam-Definitive/releases/latest)**
@@ -17,6 +32,9 @@ macSteam Definitive is a fork of [macSteam](https://github.com/crghofficial/macs
 > [!WARNING]
 > Release builds are **ad hoc signed and not Apple-notarized**. On first launch macOS may ask you to approve the app in **System Settings → Privacy & Security**. Only approve a download you trust. OnlineFix, CloudRedirect and the CrossOver activation are experimental and not condoned as a replacement for buying the games and CrossOver you use.
 
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+
 ## What it does
 
 - **Unlock and add games.** Search Steam with LuaTools or browse Hubcap, add by App ID, or import a `.lua`, `.zip` or folder. The macSteam card on Steam's own store page adds a game with one click.
@@ -26,6 +44,7 @@ macSteam Definitive is a fork of [macSteam](https://github.com/crghofficial/macs
 - **Achievements and cloud saves.** Refreshes achievement lists for unlocked games and syncs saves through CloudRedirect to local folders, Google Drive, OneDrive, R2 and S3-compatible storage.
 - **Stays out of your way.** One SwiftUI sidebar keeps Library, OnlineFix, macSteam, NotProton and MacGameFix together, with shared state across pages, Sparkle updates and a pinned Steam client build.
 
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 ## Screenshots
 
 <p align="center">
@@ -46,6 +65,7 @@ macSteam Definitive is a fork of [macSteam](https://github.com/crghofficial/macs
 </p>
 <p align="center"><sub><strong>Steam store cards</strong> — Add to library and Use OnlineFix right on Steam's store page</sub></p>
 
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 ## What you need
 
 - A Mac with Apple Silicon (M1 or later)
@@ -63,18 +83,8 @@ macSteam Definitive is a fork of [macSteam](https://github.com/crghofficial/macs
 5. **Choose your Lua source** in **Settings**: sign in with **LuaTools** through Discord, or use **Hubcap** with an access key.
 6. **Restart Steam** after installing or updating the dylib so the injected libraries take effect.
 
-That's it. You only do this once.
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-alr the rest is kinda boring heres some quick steps
 
-to add games - go on the steam store page of ur desired game, and click add to library lmao
-
-for onlinefix - if a game has a fix just go to its store page and click add lmao
-
-for cloud redirect just go in app and set it up, kinda simple, google drive might not work btw, i use onedrive
-
-steam family bypass should just work no issues
-
-and there may or may not be a crossover crack, MAY (wink wink ;) )
-
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 e-2.0); see `LICENSE` and the `LICENSE` files inside each component folder for details.
