@@ -5,6 +5,22 @@
     <description>Combined macSteam + NotProton releases. Add each one with scripts/appcast-add.sh.</description>
     <language>en</language>
     <item>
+      <title>Version 0.8.51</title>
+      <pubDate>Sun, 20 Dec 2026 09:15:09 GMT</pubDate>
+      <sparkle:version>0.8.51</sparkle:version>
+      <sparkle:shortVersionString>0.8.51</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<div style="white-space: pre-wrap">Achievements earned in-game now appear on the Steam library page immediately, without restarting Steam.
+
+- macSteam&#x27;s achievement cache writer now touches a small live-update marker whenever it refreshes an app&#x27;s library cache or progress entry, and watches the local stats file mtimes so unlocks are picked up within about a second.
+- The Steam UI patch bootstraps a tiny polling script from the account&#x27;s librarycache; when the marker changes it reloads the achievement progress cache and app-details entry reactively through MobX.
+- Fixed the achievement watcher thread receiving the config before it was published, and raised its app-list cap so games imported later in the config (including 4150720) are watched too.</div>]]></description>
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.51/macSteam-0.8.51.dmg"
+                 type="application/octet-stream"
+                 sparkle:edSignature="mg5rBht9BaN1xcYnVa3SKs428yr9exgOeJvDheqF5S7RRGEiYqczoCUJmPtiSqy+ZCtXGfSncUQ2QQsamcuABQ=="
+                 length="105688298" />
+    </item>
+    <item>
       <title>Version 0.8.50</title>
       <pubDate>Sun, 20 Dec 2026 06:24:51 GMT</pubDate>
       <sparkle:version>0.8.50</sparkle:version>
