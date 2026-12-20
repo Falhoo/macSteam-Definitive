@@ -5,6 +5,21 @@
     <description>Combined macSteam + NotProton releases. Add each one with scripts/appcast-add.sh.</description>
     <language>en</language>
     <item>
+      <title>Version 0.8.50</title>
+      <pubDate>Sun, 20 Dec 2026 06:24:51 GMT</pubDate>
+      <sparkle:version>0.8.50</sparkle:version>
+      <sparkle:shortVersionString>0.8.50</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<div style="white-space: pre-wrap">Fixed Steam Family games still locking when another family member is playing the same shared copy.
+
+- The Family running-apps notification drop was hooked in `CProtoBufMsg::InitFromPacket`, whose return value Steam ignores, so `FamilyGroupsClient.NotifyRunningApps#1` was still parsed and applied. macSteam now hooks `CCMInterface::RecvPkt` (the same drop SLSsteam performs) and returns before Steam parses or dispatches that packet.
+- Added the `CCMInterface::RecvPkt` signature to the pinned 1794536281 profile and updated the family probe for the native `CNetPacket` layout.</div>]]></description>
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.50/macSteam-0.8.50.dmg"
+                 type="application/octet-stream"
+                 sparkle:edSignature="cRjKuUI1QdHA5f0/DFY9iCkf1DJvQbXOLIiiAblfeLuyt819O/aF1AZS49KIIwpe19Ce2RoDaUgKudASxQOADw=="
+                 length="105688736" />
+    </item>
+    <item>
       <title>Version 0.8.49</title>
       <pubDate>Sat, 19 Dec 2026 22:35:04 GMT</pubDate>
       <sparkle:version>0.8.49</sparkle:version>
