@@ -9,6 +9,10 @@
 // rewritten when its contents change.
 int sx_achiev_cache_sync_app(int app_id);
 
+// Write the small Steam UI script that watches for cache updates, into the
+// current account's librarycache so sp.js can fetch it.
+void sx_achiev_cache_install_ui(void);
+
 /// Queue an app for background cache sync. Apps whose schema is not on disk yet
 /// remain queued for another attempt.
 void sx_achiev_cache_sync_later(int app_id);

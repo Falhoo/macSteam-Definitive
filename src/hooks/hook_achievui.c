@@ -352,6 +352,146 @@ static void patch_local_fallback(const char *path) {
         SX_WARN("Achievements: could not patch the local fallback in %s", path);
 }
 
+
+// The library UI keeps achievement progress in a MobX store loaded once at
+// startup, so files rewritten after an unlock stay invisible until Steam
+// restarts. This patch keeps LoadCacheFile's original body, drops its version
+// migration debug string to make room, and bootstraps a tiny polling script
+// from the account's librarycache. The script reloads the progress cache and
+// app-details entry whenever feats/achiev_cache.c updates its marker file.
+#define SX_ACHIEV_LIVE_FIND "async LoadCacheFile("
+#define SX_ACHIEV_LIVE_NEXT "async SaveCacheFile("
+#define SX_ACHIEV_LIVE_MARK "macsteam_achiev_live_ui.json"
+#define SX_ACHIEV_LIVE_MAX_SPAN 2048
+#define SX_ACHIEV_LIVE_BOOT \
+    ";(function f(){fetch(\"/appdetails/macsteam_achiev_live_ui.json\").then(r=>r.ok?r.text():Promise.reject()).then(eval).catch(()=>setTimeout(f,2e3))})()"
+
+static int build_live_refresh_patch(const uint8_t *start, const uint8_t *next,
+                                    char *patch, size_t patch_size,
+                                    size_t *patch_len) {
+    size_t span = (size_t)(next - start);
+    char *work = malloc(span + 1);
+    if (!work) return 0;
+    memcpy(work, start, span);
+    work[span] = '\0';
+    size_t len = strlen(work);
+
+    char *dbg = strstr(work, "Debug(\"Loaded achievement cache at version ");
+    if (!dbg) { free(work); return 0; }
+    char *open = dbg;
+    while (open > work && open[-1] != '(') open--;
+    if (open == work || open[-1] != '(') { free(work); return 0; }
+    open--;
+    char *tail = strstr(dbg, ",this.m_achievementProgress=void 0)");
+    if (!tail) { free(work); return 0; }
+    tail += strlen(",this.m_achievementProgress=void 0)");
+    static const char kReplacement[] = "this.m_achievementProgress=void 0";
+    size_t old_len = (size_t)(tail - open);
+    size_t rep_len = sizeof(kReplacement) - 1;
+    if (old_len < rep_len) { free(work); return 0; }
+    memmove(open + rep_len, tail, (work + len) - tail);
+    memcpy(open, kReplacement, rep_len);
+    len -= old_len - rep_len;
+
+    // The endpoint is fixed; use it directly and drop redundant assignments so
+    // the retrying bootstrap fits inside the original method span.
+    char *file = strstr(work, "achievement_progress.json");
+    if (!file) { free(work); return 0; }
+    char *bt = file;
+    while (bt > work && *bt != '`') bt--;
+    if (*bt != '`') { free(work); return 0; }
+    char *close = strchr(file, '`');
+    if (!close) { free(work); return 0; }
+    char *arg_end = close + 1;
+    static const char kWithCreds[] = ",{withCredentials:!1}";
+    if ((size_t)(work + len - arg_end) >= sizeof(kWithCreds) - 1 &&
+        memcmp(arg_end, kWithCreds, sizeof(kWithCreds) - 1) == 0)
+        arg_end += sizeof(kWithCreds) - 1;
+    static const char kFixedPath[] = "`/appdetails/achievement_progress.json`";
+    size_t old_path = (size_t)(arg_end - bt);
+    size_t new_path = sizeof(kFixedPath) - 1;
+    if (new_path >= old_path) { free(work); return 0; }
+    memmove(bt + new_path, arg_end, (work + len) - arg_end);
+    memcpy(bt, kFixedPath, new_path);
+    len -= old_path - new_path;
+
+    static const char kOldVersion[] = ",this.m_achievementProgress.nVersion=j.data.nVersion";
+    char *ver = strstr(work, kOldVersion);
+    if (ver) {
+        size_t vl = sizeof(kOldVersion) - 1;
+        memmove(ver, ver + vl, (work + len) - (ver + vl));
+        len -= vl;
+    }
+
+    if (len == 0 || work[len - 1] != '}') { free(work); return 0; }
+    size_t boot_len = strlen(SX_ACHIEV_LIVE_BOOT);
+    size_t out_len = len - 1 + boot_len + 1;
+    if (out_len > span || out_len >= patch_size) { free(work); return 0; }
+    memcpy(patch, work, len - 1);
+    memcpy(patch + len - 1, SX_ACHIEV_LIVE_BOOT, boot_len);
+    patch[out_len - 1] = '}';
+    free(work);
+    *patch_len = out_len;
+    return 1;
+}
+
+static void patch_live_refresh(const char *path) {
+    size_t size = 0;
+    uint8_t *buf = sx_slurp_file(path, &size);
+    if (!buf) return;
+
+    uint8_t *start = memmem(buf, size, SX_ACHIEV_LIVE_FIND,
+                            sizeof(SX_ACHIEV_LIVE_FIND) - 1);
+    if (!start) {
+        SX_DBG("Achievements: no progress cache loader in sp.js (bundle changed)");
+        free(buf);
+        return;
+    }
+    size_t at = (size_t)(start - buf);
+    size_t search_size = size - at;
+    if (search_size > SX_ACHIEV_LIVE_MAX_SPAN) search_size = SX_ACHIEV_LIVE_MAX_SPAN;
+    size_t prefix = sizeof(SX_ACHIEV_LIVE_FIND) - 1;
+    uint8_t *next = memmem(start + prefix, search_size - prefix,
+                           SX_ACHIEV_LIVE_NEXT, sizeof(SX_ACHIEV_LIVE_NEXT) - 1);
+    if (!next) {
+        SX_WARN("Achievements: could not locate the progress cache loader end");
+        free(buf);
+        return;
+    }
+    size_t span = (size_t)(next - buf) - at;
+    if (memmem(start, span, SX_ACHIEV_LIVE_MARK, sizeof(SX_ACHIEV_LIVE_MARK) - 1)) {
+        free(buf);
+        return;
+    }
+
+    char patch[SX_ACHIEV_LIVE_MAX_SPAN];
+    size_t repl = 0;
+    if (!build_live_refresh_patch(start, next, patch, sizeof(patch), &repl)) {
+        SX_WARN("Achievements: could not build the live-refresh patch");
+        free(buf);
+        return;
+    }
+
+    char *out = malloc(span);
+    if (!out) { free(buf); return; }
+    memcpy(out, patch, repl);
+    memset(out + repl, ' ', span - repl);
+
+    FILE *f = fopen(path, "r+b");
+    if (!f) {
+        SX_WARN("Achievements: could not open %s for the live-refresh patch", path);
+        free(out); free(buf);
+        return;
+    }
+    int ok = fseek(f, (long)at, SEEK_SET) == 0 && fwrite(out, 1, span, f) == span;
+    if (fclose(f) != 0) ok = 0;
+    free(out); free(buf);
+    if (ok)
+        SX_LOG("Achievements: library progress refreshes live after cache writes");
+    else
+        SX_WARN("Achievements: could not patch live refresh in %s", path);
+}
+
 void sx_achiev_patch_installed_js(void) {
     const char *home = sx_resolve_home();
     if (!home) return;
@@ -364,6 +504,7 @@ void sx_achiev_patch_installed_js(void) {
 
     patch_my_achievements(path);
     patch_local_fallback(path);
+    patch_live_refresh(path);
 
     size_t size = 0;
     uint8_t *buf = sx_slurp_file(path, &size);

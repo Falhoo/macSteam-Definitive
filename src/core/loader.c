@@ -249,9 +249,8 @@ static void setup_library_refresh(const sx_resolve_result_t *resolved,
 }
 
 // Retries apps that had no cached schema yet; see feats/achiev_cache.c.
-static void *achiev_watch_worker(void *unused) {
-    (void)unused;
-    sx_achiev_cache_watch(sx_config_current);
+static void *achiev_watch_worker(void *cfg) {
+    sx_achiev_cache_watch((sx_config_t *)cfg);
     return NULL;
 }
 
@@ -312,7 +311,7 @@ static void *loader_worker(void *unused) {
     sx_cloud_start();
 
     pthread_t achiev_thread;
-    if (pthread_create(&achiev_thread, NULL, achiev_watch_worker, NULL) == 0)
+    if (pthread_create(&achiev_thread, NULL, achiev_watch_worker, &cfg) == 0)
         pthread_detach(achiev_thread);
 
     sx_sigdb_t sigdb = {0};
@@ -421,6 +420,7 @@ static void sx_init(void) {
     // next launch tries to patch an already-patched bundle. The achievements and shared-library
     // patches are fixed-size edits that are no-ops once applied, so they run first.
     // scripts/tests/ui_patch_order.py enforces this order.
+    sx_achiev_cache_install_ui();
     sx_achiev_patch_installed_js();
     sx_librarysharing_patch_installed_js();
     remove_crash_sentinel();

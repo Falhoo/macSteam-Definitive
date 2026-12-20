@@ -49,6 +49,13 @@ int main(void) { sx_achiev_patch_installed_js(); return 0; }
     assert len(patched) == len(original), 'Steam bundle size changed'
     assert 'could not locate the end of the achievements page method' not in first_log
     assert 'page falls back to the cache' in first_log
+    assert 'library progress refreshes live after cache writes' in first_log
+    assert 'macsteam_achiev_live_ui.json' in text
+    assert 'async LoadCacheFile(' in text
+    cache_source = (repo / 'src/feats/achiev_cache.c').read_text()
+    assert '/appdetails/macsteam_achiev_live.json' in cache_source
+    assert '%s/macsteam_achiev_live_ui.json' in cache_source
+    assert 'WATCH_MAX = 4096' in cache_source
     assert 'async LoadMyAchievements(T){' in text
     assert 'GetCachedDataForApp(T+"","achievements",2))?.vecAll||[]' in text
     assert 'this.m_mapMyAchievements.set(T,{data:h(L.data)})' in text
@@ -62,5 +69,6 @@ int main(void) { sx_achiev_patch_installed_js(); return 0; }
     second_log = second_result.stdout + second_result.stderr
     assert target.read_bytes() == patched, 'patch changed on the next launch'
     assert 'page falls back to the cache' not in second_log, 'already-patched method was rewritten'
+    assert 'library progress refreshes live after cache writes' not in second_log, 'already-patched live refresh was rewritten'
 
 print('PASS: pristine 1794536281 bundle hash verified; page method patched with build-local aliases, vecAll fallback, unchanged size, valid JS, and idempotent second launch.')

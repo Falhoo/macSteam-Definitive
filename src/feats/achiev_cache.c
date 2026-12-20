@@ -968,13 +968,120 @@ static void set_bool(cJSON *object, const char *name, int value) {
 // tile says "No achievements" even though the game's page has the list. Write
 // the same numbers from the local schema and stats, leaving an entry that
 // already carries a real total (an owned game) untouched.
-static void write_progress_cache(const char *cache_dir, int app_id,
-                                 int total, int achieved) {
-    if (!cache_dir || total <= 0) return;
+static const char k_live_ui_js[] =
+    "(function(){\n"
+    "  if(window.__macsteamAchievLive)return;\n"
+    "  window.__macsteamAchievLive=1;\n"
+    "  var last=\"\";\n"
+    "  var busy=false;\n"
+    "  function getText(url){\n"
+    "    var sep=url.indexOf(\"?\")<0?\"?\":\"&\";\n"
+    "    return fetch(url+sep+\"_=\"+Date.now(),{cache:\"no-store\"}).then(function(r){\n"
+    "      return r.ok?r.text():null;\n"
+    "    }).catch(function(){return null});\n"
+    "  }\n"
+    "  function reloadProgress(){\n"
+    "    var pc=window.appAchievementProgressCache;\n"
+    "    if(pc&&typeof pc.LoadCacheFile===\"function\")return pc.LoadCacheFile();\n"
+    "    return Promise.resolve();\n"
+    "  }\n"
+    "  function applyAppDetails(app,data){\n"
+    "    var dc=window.appDetailsCache;\n"
+    "    if(dc&&dc.m_mapAppDetailsCache){\n"
+    "      var map=dc.m_mapAppDetailsCache.get(app)||dc.m_mapAppDetailsCache.get(String(app));\n"
+    "      if(map)map.set(\"achievements\",{version:2,data:data});\n"
+    "    }\n"
+    "    var ds=window.appDetailsStore;\n"
+    "    if(ds&&typeof ds.GetAppData===\"function\"){\n"
+    "      var has=(!ds.m_mapAppData)||typeof ds.m_mapAppData.has!==\"function\"||ds.m_mapAppData.has(app)||ds.m_mapAppData.has(String(app));\n"
+    "      if(!has)return;\n"
+    "      var ad=ds.GetAppData(app);\n"
+    "      var old=ad&&ad.details;\n"
+    "      if(!old)return;\n"
+    "      var next=Object.assign({},old,{achievements:data});\n"
+    "      ad.details=next;\n"
+    "      if(Array.isArray(ad.listeners)){\n"
+    "        ad.listeners.forEach(function(fn){try{fn(next)}catch(e){}});\n"
+    "      }\n"
+    "    }\n"
+    "  }\n"
+    "  function reloadApp(app){\n"
+    "    return getText(\"/appdetails/\"+app+\".json\").then(function(text){\n"
+    "      if(!text)return;\n"
+    "      var doc;\n"
+    "      try{doc=JSON.parse(text)}catch(e){return}\n"
+    "      if(!Array.isArray(doc))return;\n"
+    "      var data=null;\n"
+    "      for(var i=0;i<doc.length;i++){\n"
+    "        var pair=doc[i];\n"
+    "        if(Array.isArray(pair)&&pair[0]===\"achievements\"&&pair[1]&&pair[1].data){\n"
+    "          data=pair[1].data;break;\n"
+    "        }\n"
+    "      }\n"
+    "      if(data)applyAppDetails(app,data);\n"
+    "    });\n"
+    "  }\n"
+    "  function check(){\n"
+    "    if(busy)return;\n"
+    "    busy=true;\n"
+    "    getText(\"/appdetails/macsteam_achiev_live.json\").then(function(text){\n"
+    "      if(!text||text===last)return;\n"
+    "      last=text;\n"
+    "      var app=0;\n"
+    "      try{app=parseInt(JSON.parse(text).app,10)||0}catch(e){}\n"
+    "      return reloadProgress().then(function(){if(app>0)return reloadApp(app)});\n"
+    "    }).finally(function(){busy=false});\n"
+    "  }\n"
+    "  setInterval(check,500);\n"
+    "  setTimeout(check,250);\n"
+    "})();\n";
+
+static void install_live_script(const char *cache_dir) {
+    if (!cache_dir) return;
+    char path[1500];
+    int n = snprintf(path, sizeof(path), "%s/macsteam_achiev_live_ui.json", cache_dir);
+    if (n < 0 || (size_t)n >= sizeof(path)) return;
+
+    size_t len = strlen(k_live_ui_js);
+    size_t old_len = 0;
+    uint8_t *old = sx_slurp_file(path, &old_len);
+    if (old) {
+        int same = old_len == len && memcmp(old, k_live_ui_js, len) == 0;
+        free(old);
+        if (same) return;
+    }
+    if (write_file_atomic(path, k_live_ui_js, 0644) == 0)
+        SX_LOG("[achiev] installed library live-refresh UI");
+}
+
+void sx_achiev_cache_install_ui(void) {
+    char cache_dir[1400], userdir[1400];
+    if (find_librarycache(cache_dir, sizeof(cache_dir), userdir, sizeof(userdir)))
+        install_live_script(cache_dir);
+}
+
+static unsigned g_live_marker_seq;
+
+// A tiny file the patched Steam UI polls so it knows when its in-memory
+// library caches are older than the files on disk.
+static void write_live_marker(const char *cache_dir, int app_id) {
+    if (!cache_dir || app_id <= 0) return;
+    char path[1500], text[128];
+    int n = snprintf(path, sizeof(path), "%s/macsteam_achiev_live.json", cache_dir);
+    if (n < 0 || (size_t)n >= sizeof(path)) return;
+    unsigned seq = __sync_add_and_fetch(&g_live_marker_seq, 1);
+    snprintf(text, sizeof(text), "{\"app\":%d,\"seq\":%u,\"t\":%lld}",
+             app_id, seq, (long long)time(NULL));
+    write_file_atomic(path, text, 0644);
+}
+
+static int write_progress_cache(const char *cache_dir, int app_id,
+                                int total, int achieved) {
+    if (!cache_dir || total <= 0) return 0;
 
     char path[1500];
     int n = snprintf(path, sizeof(path), "%s/achievement_progress.json", cache_dir);
-    if (n < 0 || (size_t)n >= sizeof(path)) return;
+    if (n < 0 || (size_t)n >= sizeof(path)) return 0;
 
     struct stat st;
     mode_t mode = stat(path, &st) == 0 ? (st.st_mode & 0777) : 0644;
@@ -990,7 +1097,7 @@ static void write_progress_cache(const char *cache_dir, int app_id,
         if (doc) cJSON_Delete(doc);
         doc = cJSON_CreateObject();
     }
-    if (!doc) return;
+    if (!doc) return 0;
 
     set_number(doc, "nVersion", 4);
 
@@ -1000,7 +1107,7 @@ static void write_progress_cache(const char *cache_dir, int app_id,
         cache = NULL;
     }
     if (!cache) cache = cJSON_AddArrayToObject(doc, "mapCache");
-    if (!cache) { cJSON_Delete(doc); return; }
+    if (!cache) { cJSON_Delete(doc); return 0; }
 
     cJSON *entry = NULL;
     for (int i = 0; i < cJSON_GetArraySize(cache); i++) {
@@ -1021,7 +1128,7 @@ static void write_progress_cache(const char *cache_dir, int app_id,
             // Steam's own count (an owned game). Refresh it only when the local
             // stats know more than that cached reply does: progress a game saved
             // while Steam was not running never reaches the CM cache.
-            if (json_int(entry, "unlocked") >= achieved) { cJSON_Delete(doc); return; }
+            if (json_int(entry, "unlocked") >= achieved) { cJSON_Delete(doc); return 0; }
             cached_total = cached;
         }
     } else {
@@ -1031,7 +1138,7 @@ static void write_progress_cache(const char *cache_dir, int app_id,
             cJSON_Delete(pair);
             cJSON_Delete(entry);
             cJSON_Delete(doc);
-            return;
+            return 0;
         }
         set_number(entry, "appid", app_id);
         set_bool(entry, "vetted", 1);
@@ -1053,9 +1160,10 @@ static void write_progress_cache(const char *cache_dir, int app_id,
 
     char *text = cJSON_PrintUnformatted(doc);
     cJSON_Delete(doc);
-    if (!text) return;
-    write_file_atomic(path, text, mode);
+    if (!text) return 0;
+    int rc = write_file_atomic(path, text, mode);
     cJSON_free(text);
+    return rc == 0;
 }
 
 
@@ -1218,7 +1326,7 @@ static int sync_app(int app_id, const char *root, const char *cache_dir,
     if (!entry) { cJSON_Delete(doc); free(before); return 0; }
 
     // The grid badge reads this, whether or not the library cache changed.
-    write_progress_cache(cache_dir, app_id, count, achieved);
+    int progress_written = write_progress_cache(cache_dir, app_id, count, achieved);
 
     if (at >= 0)
         cJSON_ReplaceItemInArray(doc, at, entry);
@@ -1234,6 +1342,8 @@ static int sync_app(int app_id, const char *root, const char *cache_dir,
         rc = write_file_atomic(path, text, mode) == 0 ? 1 : 0;
     cJSON_free(text);
     free(before);
+    if (rc == 1 || progress_written)
+        write_live_marker(cache_dir, app_id);
     return rc;
 }
 
@@ -1244,6 +1354,7 @@ int sx_achiev_cache_sync_app(int app_id) {
         SX_DBG("[achiev] app %d: no userdata library cache yet", app_id);
         return 0;
     }
+    install_live_script(cache_dir);
     int rc = sync_app(app_id, root, cache_dir, userdir);
     if (rc == 1)
         SX_LOG("[achiev] app %d: achievement list written to the library cache", app_id);
@@ -1276,7 +1387,7 @@ void sx_achiev_cache_sync(sx_config_t *cfg) {
 // Every VERIFY_EVERY rounds the whole list is synced again, in case Steam has
 // rewritten an entry in the meantime.
 void sx_achiev_cache_watch(sx_config_t *cfg) {
-    enum { WATCH_MAX = 512, VERIFY_EVERY = 30 };
+    enum { WATCH_MAX = 4096, VERIFY_EVERY = 600 };
     static int done[WATCH_MAX];
     int done_count = 0;
 
@@ -1287,6 +1398,10 @@ void sx_achiev_cache_watch(sx_config_t *cfg) {
     int *live = calloc(WATCH_MAX, sizeof(int));
     int live_count = 0;
     if (!live) return;
+    struct stats_seen { int app; time_t mtime; off_t size; } *seen =
+        calloc(WATCH_MAX, sizeof(*seen));
+    int seen_count = 0;
+    if (!seen) { free(live); return; }
     if (cfg && cfg->app_ids && cfg->app_count > 0) {
         live_count = cfg->app_count < WATCH_MAX ? cfg->app_count : WATCH_MAX;
         memcpy(live, cfg->app_ids, (size_t)live_count * sizeof(int));
@@ -1296,14 +1411,14 @@ void sx_achiev_cache_watch(sx_config_t *cfg) {
     sx_file_config_path(config_path, sizeof(config_path));
     time_t cfg_mtime = 0;
     off_t cfg_size = -1;
+    time_t watch_start = time(NULL);
 
     for (int round = 0;; round++) {
-        // Soon after launch, then slower — but quickly while an app is waiting
-        // for the schema its first sync could not find yet.
+        // Poll often so an unlock reaches the open library UI within a second.
         pthread_mutex_lock(&g_retry_lock);
         int retrying = g_retry_count > 0;
         pthread_mutex_unlock(&g_retry_lock);
-        sleep(retrying ? 2 : (round < 12 ? 5 : 20));
+        sleep(retrying ? 1 : 1);
 
         // The config app rewrites this file when it imports a game.
         struct stat cst;
@@ -1333,7 +1448,61 @@ void sx_achiev_cache_watch(sx_config_t *cfg) {
         steam_root_path(root, sizeof(root));
         if (!find_librarycache(cache_dir, sizeof(cache_dir), userdir, sizeof(userdir)))
             continue;
+        install_live_script(cache_dir);
 
+        // Local stats are rewritten by Steam/CloudRedirect as soon as an
+        // achievement unlocks. Watch their mtimes so the library cache and the
+        // live UI marker follow without waiting for a stats IPC round-trip.
+        char stats_dir[1200];
+        snprintf(stats_dir, sizeof(stats_dir), "%s/appcache/stats", root);
+        const char *acct = strrchr(userdir, '/');
+        acct = acct ? acct + 1 : userdir;
+        char prefix[96];
+        snprintf(prefix, sizeof(prefix), "UserGameStats_%s_", acct);
+        size_t plen = strlen(prefix);
+        DIR *sd = opendir(stats_dir);
+        if (sd) {
+            struct dirent *ent;
+            while ((ent = readdir(sd)) != NULL) {
+                if (strncmp(ent->d_name, prefix, plen) != 0) continue;
+                const char *p = ent->d_name + plen;
+                char *endp = NULL;
+                long app = strtol(p, &endp, 10);
+                if (app <= 0 || !endp || strcmp(endp, ".bin") != 0) continue;
+                char spath[1500];
+                snprintf(spath, sizeof(spath), "%s/%s", stats_dir, ent->d_name);
+                struct stat sst;
+                if (stat(spath, &sst) != 0) continue;
+                int idx = -1;
+                for (int k = 0; k < seen_count; k++)
+                    if (seen[k].app == (int)app) { idx = k; break; }
+                if (idx < 0) {
+                    if (seen_count >= WATCH_MAX) continue;
+                    seen[seen_count].app = (int)app;
+                    seen[seen_count].mtime = sst.st_mtime;
+                    seen[seen_count].size = sst.st_size;
+                    seen_count++;
+                    // Files that predate this process were handled by the
+                    // startup sync; freshly written ones still need a pass.
+                    if (sst.st_mtime + 2 < watch_start) continue;
+                } else {
+                    if (seen[idx].mtime == sst.st_mtime && seen[idx].size == sst.st_size)
+                        continue;
+                    seen[idx].mtime = sst.st_mtime;
+                    seen[idx].size = sst.st_size;
+                }
+                int configured = 0;
+                for (int i = 0; i < live_count; i++)
+                    if (live[i] == (int)app) { configured = 1; break; }
+                if (!configured) continue;
+                int src = sync_app((int)app, root, cache_dir, userdir);
+                if (src == 1) {
+                    SX_LOG("[achiev] app %ld: stats updated, achievement list refreshed", app);
+                    sx_reconcile_arm_library_refresh_app((int)app);
+                }
+            }
+            closedir(sd);
+        }
 
         if (round > 0 && round % VERIFY_EVERY == 0) done_count = 0;
 
@@ -1362,6 +1531,7 @@ void sx_achiev_cache_watch(sx_config_t *cfg) {
         }
     }
 
+    free(seen);
     free(live);
 }
 
