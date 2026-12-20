@@ -6,16 +6,11 @@
 // of that the client applies the borrowed-licence timer and closes the game
 // after two minutes when the owner starts theirs.
 //
-// SLSsteam's fix has two halves:
-//   1. Every added app is unlocked with an ownership answer that says the
-//      account holds the licence (see app_ownership_unlock in apps.c, which
-//      mirrors SLSsteam's Apps::unlockApp).
-//   2. Steam Families' running-apps notification is dropped, so the client
-//      never learns another member started a shared copy. SLSsteam drops it in
-//      CCMInterface::RecvPkt; macSteam has no signature for that vtable slot, so
-//      the same packet is dropped in CProtoBufMsg::InitFromPacket instead — the
-//      point where the client parses every incoming message, before its job is
-//      dispatched.
+// SLSsteam's fix drops Steam Families' running-apps notification at the
+// network layer in CCMInterface::RecvPkt, so the client never learns another
+// member started a shared copy. This is the same CNetPacket struct SLSsteam
+// inspects: body pointer at 0x10, byte size at 0x18, then CNetPacketBody
+// {uint32 type; uint32 headerSize;} followed by the protobuf header and body.
 #include "family.h"
 #include "../constants.h"
 #include "../util/log.h"
@@ -29,6 +24,17 @@
 // specific enough to match nothing else, and a false positive would only mean
 // one dropped notification.
 #define FAMILY_PACKET_SCAN_MAX 4096
+#define FAMILY_PROTOBUF_MASK   0x80000000u
+#define FAMILY_NET_BODY_OFFSET 0x10u
+#define FAMILY_NET_SIZE_OFFSET 0x18u
+#define FAMILY_NET_HEADER_BYTES 8u
+
+typedef struct {
+    uint8_t  pad[FAMILY_NET_BODY_OFFSET];
+    const uint8_t *body;
+    uint32_t size;
+    int32_t  refs;
+} sx_family_netpacket_t;
 
 static int family_packet_holds(const uint8_t *p, size_t len, const char *needle) {
     size_t n = strlen(needle);
@@ -39,40 +45,26 @@ static int family_packet_holds(const uint8_t *p, size_t len, const char *needle)
     return 0;
 }
 
-// IMsgNetPacket is a ref-counted C++ interface, not a CNetPacket struct: the
-// packet bytes come from its vtable. The client's interface carries more
-// entries than the public SDK header, so the accessors sit at slots 11/12
-// (steamclient: slot 11 = PubData(), slot 12 = CubData()). Reading the
-// object as a CNetPacket_t read a refcount as a pointer and crashed Steam.
-typedef uint64_t (*sx_family_vfn_t)(const void *);
-
-static int family_packet_data(const void *netPacket, const uint8_t **data, size_t *len) {
+int sx_family_drop_packet(const void *netPacket) {
+    // SLSsteam only suppresses protobuf service-method messages.
     if (!netPacket) return 0;
-    const void *vt0 = *(const void *const *)netPacket;
-    if (!vt0) return 0;
-    const void *const *vt = (const void *const *)vt0;
-    uint64_t p = ((sx_family_vfn_t)(uintptr_t)vt[11])(netPacket);
-    uint64_t n = ((sx_family_vfn_t)(uintptr_t)vt[12])(netPacket);
-    if (p == 0 || n == 0 || n > (1u << 20)) return 0;
-    *data = (const uint8_t *)(uintptr_t)p;
-    *len = (size_t)n;
-    return 1;
-}
+    const sx_family_netpacket_t *pkt = (const sx_family_netpacket_t *)netPacket;
+    if (!pkt->body || pkt->size <= FAMILY_NET_HEADER_BYTES ||
+        pkt->size > (1u << 20))
+        return 0;
 
-int sx_family_drop_packet(uint32_t eMsg, const void *netPacket) {
-    // SLSsteam only suppresses service-method messages. CProtoBufMsg exposes the
-    // parsed EMsg after the original parser returns, so avoid searching unrelated
-    // protobuf message bodies for the method name.
-    if ((eMsg & EMSG_MASK) != EMSG_SERVICE_METHOD) return 0;
+    uint32_t type;
+    memcpy(&type, pkt->body, sizeof(type));
+    if ((type & FAMILY_PROTOBUF_MASK) == 0) return 0;
+    if ((type & EMSG_MASK) != EMSG_SERVICE_METHOD) return 0;
 
-    const uint8_t *data = NULL;
-    size_t len = 0;
-    if (!family_packet_data(netPacket, &data, &len)) return 0;
-
+    const uint8_t *data = pkt->body + FAMILY_NET_HEADER_BYTES;
+    size_t len = (size_t)(pkt->size - FAMILY_NET_HEADER_BYTES);
     if (len > FAMILY_PACKET_SCAN_MAX) len = FAMILY_PACKET_SCAN_MAX;
+
     // Match the complete method name SLSsteam checks in the decoded protobuf
-    // header. Scanning raw packet bytes is the macOS fallback because this
-    // build profile has no validated CCMInterface::RecvPkt hook.
+    // header. Scanning the raw header bytes is the same fallback SLSsteam's
+    // packet drop relies on, without needing protobuf generation in C.
     if (!family_packet_holds(data, len,
                              "FamilyGroupsClient.NotifyRunningApps#1"))
         return 0;

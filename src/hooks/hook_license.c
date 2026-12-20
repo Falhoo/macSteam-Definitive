@@ -74,21 +74,24 @@ static uint64_t hook_InitFromPacket(void *self, void *packet) {
         return result;
     }
 
-    // SLSsteam drops Steam Families' running-apps notification in RecvPkt so the
-    // group's single-running-copy rule never fires. This is the same packet at
-    // the point macSteam can reach: a notification, so nothing waits for a
-    // reply, and the client skips a message it could not parse.
-    uint32_t eMsg = self ? ((CProtoBufMsg_t *)self)->eMsg : 0;
-    if (sx_family_drop_packet(eMsg, packet)) {
-        uint64_t family_checked = packet_hook_clock_ns();
-        log_slow_packet_hook(started, parsed, family_checked, family_checked);
-        return 0;
-    }
-    uint64_t family_checked = packet_hook_clock_ns();
-
     sx_license_inject_from_packet((CProtoBufMsg_t *)self);
-    log_slow_packet_hook(started, parsed, family_checked, packet_hook_clock_ns());
+    log_slow_packet_hook(started, parsed, parsed, packet_hook_clock_ns());
     return result;
+}
+
+// SLSsteam drops Steam Families' running-apps notification in
+// CCMInterface::RecvPkt, before the packet is parsed into a message and
+// dispatched. CProtoBufMsg::InitFromPacket is a void-style helper whose return
+// value its callers ignore, so it cannot suppress a message; RecvPkt can simply
+// not be called for this one packet.
+static void *orig_RecvPkt = NULL;
+typedef void (*fn_RecvPkt)(void *self, void *packet);
+
+static void hook_RecvPkt(void *self, void *packet) {
+    fn_RecvPkt orig = (fn_RecvPkt)orig_RecvPkt;
+    if (!sx_hook_passthrough("RecvPkt") && sx_family_drop_packet(packet))
+        return;
+    orig(self, packet);
 }
 
 
@@ -120,6 +123,13 @@ static sx_hook_def_t g_hooks[] = {
         .sig_name = "CProtoBufMsg::InitFromPacket",
         .hook_fn  = (void *)hook_InitFromPacket,
         .orig_fn  = &orig_InitFromPacket,
+        .optional = 0,
+    },
+    {
+        .name     = "RecvPkt",
+        .sig_name = "CCMInterface::RecvPkt",
+        .hook_fn  = (void *)hook_RecvPkt,
+        .orig_fn  = &orig_RecvPkt,
         .optional = 0,
     },
     {

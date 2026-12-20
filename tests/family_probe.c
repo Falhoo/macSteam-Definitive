@@ -18,47 +18,67 @@ static const uint32_t sharedApp = 1229490;
 static const uint32_t bareApp = 220440;
 static const uint32_t otherApp = 504230;
 
-// IMsgNetPacket as the client hands it to CProtoBufMsg::InitFromPacket: an
-// interface whose vtable slots 11/12 return the packet bytes and length.
+// CNetPacket as handed to CCMInterface::RecvPkt: body pointer at 0x10, size at
+// 0x18, then CNetPacketBody {uint32 type; uint32 headerSize;} and the protobuf
+// header + message body. SLSsteam checks the decoded header's target_job_name.
 typedef struct {
-    const void **vt;
-    const uint8_t *data;
-    size_t len;
-} FakeNetPacket;
+    uint8_t pad[0x10];
+    const uint8_t *body;
+    uint32_t size;
+    int32_t refs;
+} FakeCNetPacket;
 
-static uint64_t fake_pubdata(const void *p) {
-    return (uint64_t)(uintptr_t)((const FakeNetPacket *)p)->data;
-}
-static uint64_t fake_cubdata(const void *p) {
-    return (uint64_t)((const FakeNetPacket *)p)->len;
+static uint8_t packet_body[256];
+static uint32_t packet_len;
+
+static void make_packet(uint32_t eMsg, const char *wire, int protobuf) {
+    size_t n = strlen(wire);
+    assert(n + 8 <= sizeof(packet_body));
+    uint32_t type = eMsg | (protobuf ? 0x80000000u : 0);
+    uint32_t header_size = (uint32_t)n;
+    memcpy(packet_body, &type, sizeof(type));
+    memcpy(packet_body + 4, &header_size, sizeof(header_size));
+    memcpy(packet_body + 8, wire, n);
+    packet_len = (uint32_t)(n + 8);
 }
 
 static void test_drop_packet(void) {
-    const void *vt[13];
-    memset(vt, 0, sizeof(vt));
-    vt[11] = (const void *)fake_pubdata;
-    vt[12] = (const void *)fake_cubdata;
+    FakeCNetPacket packet;
+    memset(&packet, 0, sizeof(packet));
+    packet.body = packet_body;
+    packet.size = packet_len;
 
-    // Synthetic protobuf fields: field 12 is target_job_name. These bytes do
-    // not assert the Steam packet framing returned by PubData() on macOS.
-    char wire[] = "\x08\xF1\x01\x62\x26" "FamilyGroupsClient.NotifyRunningApps#1";
-    FakeNetPacket packet = { vt, (const uint8_t *)wire, strlen(wire) };
-    assert(sx_family_drop_packet(EMSG_SERVICE_METHOD, &packet) == 1);
+    char wire[96];
+    strcpy(wire, "\x08\xF1\x01\x62\x26" "FamilyGroupsClient.NotifyRunningApps#1");
+    make_packet(EMSG_SERVICE_METHOD, wire, 1);
+    packet.size = packet_len;
+    assert(sx_family_drop_packet(&packet) == 1);
 
     // Matching text in a different protobuf message type is not a family event.
-    assert(sx_family_drop_packet(780, &packet) == 0);
+    make_packet(780, wire, 1);
+    packet.size = packet_len;
+    assert(sx_family_drop_packet(&packet) == 0);
 
-    strcpy(wire, "\x08\xF1\x01\x62\x11" "NotifyRunningApps");
-    packet.len = strlen(wire);
-    assert(sx_family_drop_packet(EMSG_SERVICE_METHOD, &packet) == 0);
+    // Non-protobuf service-method traffic is left alone.
+    make_packet(EMSG_SERVICE_METHOD, wire, 0);
+    packet.size = packet_len;
+    assert(sx_family_drop_packet(&packet) == 0);
 
-    strcpy(wire, "\x08\xF1\x01\x62\x0E" "FriendInvite#1");
-    packet.len = strlen(wire);
-    assert(sx_family_drop_packet(EMSG_SERVICE_METHOD, &packet) == 0);
+    make_packet(EMSG_SERVICE_METHOD, "\x08\xF1\x01\x62\x11" "NotifyRunningApps", 1);
+    packet.size = packet_len;
+    assert(sx_family_drop_packet(&packet) == 0);
 
-    packet.len = 0;
-    assert(sx_family_drop_packet(EMSG_SERVICE_METHOD, &packet) == 0);
-    assert(sx_family_drop_packet(EMSG_SERVICE_METHOD, NULL) == 0);
+    make_packet(EMSG_SERVICE_METHOD, "\x08\xF1\x01\x62\x0E" "FriendInvite#1", 1);
+    packet.size = packet_len;
+    assert(sx_family_drop_packet(&packet) == 0);
+
+    make_packet(EMSG_SERVICE_METHOD, wire, 1);
+    packet.size = 0;
+    assert(sx_family_drop_packet(&packet) == 0);
+    packet.size = packet_len;
+    packet.body = NULL;
+    assert(sx_family_drop_packet(&packet) == 0);
+    assert(sx_family_drop_packet(NULL) == 0);
 }
 
 static void test_unlock(void) {
