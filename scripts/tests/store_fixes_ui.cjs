@@ -221,6 +221,22 @@ const oneFix = flags => ({ gameInstalled: true, manifestInstalled: false,
     assert.ok(!doneCard.querySelectorAll('button').some(b => /test/i.test(b.children[0].textContent)),
         'installed card has no test button');
 
+    // No game folder yet: the card says to install the game first instead of
+    // appending the missing-folder and probe messages together.
+    const noFolder = page();
+    await noFolder.answer('fixes', { gameInstalled: false, manifestInstalled: false, fixes: [] });
+    await noFolder.answer('onlinefix-status', { inList: false, fixInstalled: false, gameInstalled: false });
+    const noFolderCard = noFolder.host.children.find(c => c.id === 'macsteam-onlinefix');
+    assert.ok(noFolderCard, 'OnlineFix card is shown without a game folder');
+    const noFolderStatus = noFolderCard.querySelectorAll('div').find(c => c.role === 'status');
+    assert.equal(noFolderStatus.textContent,
+        'theres no folder right now, install the game first, then we can add the fix');
+    assert.equal(noFolderStatus.style.color, '#e8a54b', 'the missing-folder message is orange');
+    assert.doesNotMatch(text(noFolderCard), /No OnlineFix folder was found/,
+        'the probe message does not pile on while the game folder is missing');
+    assert.ok(noFolderCard.querySelectorAll('button').find(b => b.children[0].textContent === 'Install').disabled,
+        'Install is disabled without a game folder');
+
     const failPage = page();
     await failPage.answer('fixes', { gameInstalled: true, manifestInstalled: false,
         fixes: [{ id: 'f1', title: 'Denuvo fix', hasFix: true, hasManifest: false, applied: false }] });

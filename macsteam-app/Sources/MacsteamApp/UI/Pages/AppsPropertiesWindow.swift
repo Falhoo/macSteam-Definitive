@@ -163,6 +163,14 @@ final class AppsPropertiesModel: ObservableObject {
     }
 
     private func applyOnlineFixStatus(_ status: OnlineFixStoreStatus) {
+        if !status.gameInstalled {
+            onlineState = "theres no folder right now, install the game first, then we can add the fix"
+            onlineStateTone = .warning
+            onlineInstallTitle = status.fixInstalled ? "Reinstall OnlineFix" : "Install OnlineFix"
+            canInstallOnlineFix = false
+            canUninstallOnlineFix = status.fixInstalled
+            return
+        }
         var text: String
         if status.fixInstalled {
             text = "OnlineFix is installed."
@@ -171,21 +179,18 @@ final class AppsPropertiesModel: ObservableObject {
         } else {
             text = "Not in My Games yet. Installing adds it."
         }
-        if !status.gameInstalled {
-            text += " The game folder was not found — install the game in Steam first."
-        }
         if let issue = status.photonIssue {
             text += " " + issue
         }
         onlineState = text
-        onlineStateTone = status.fixInstalled ? .good : (status.gameInstalled ? .secondary : .warning)
+        onlineStateTone = status.fixInstalled ? .good : .secondary
         // A fix whose Photon chain never loads still counts as installed, but the game
         // fails with CustomAuthenticationError, so say it here rather than in game.
         if status.photonIssue != nil {
             onlineStateTone = .warning
         }
         onlineInstallTitle = status.fixInstalled ? "Reinstall OnlineFix" : "Install OnlineFix"
-        canInstallOnlineFix = status.gameInstalled
+        canInstallOnlineFix = true
         canUninstallOnlineFix = status.fixInstalled
     }
 

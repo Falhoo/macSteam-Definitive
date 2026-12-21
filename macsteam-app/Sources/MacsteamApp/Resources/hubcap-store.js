@@ -955,7 +955,7 @@
         }
         // Say what the probe found, once it has answered.
         if (onlineProbeFor === appID && onlineProbe && !result.fixInstalled && !onlineProbe.gdk
-            && !onlineNative) {
+            && !onlineNative && result.gameInstalled) {
             const found = document.createElement('div');
             found.style.cssText = 'font-size:11px;margin-top:8px;max-width:560px;line-height:1.4;'
                 + (onlineProbe.available ? 'color:#a4d007' : 'color:#8f98a0');
@@ -1039,7 +1039,8 @@
         onlineStatus.setAttribute('aria-live', 'polite');
         onlineStatus.style.cssText = 'font-size:12px;color:#acb2b8;margin-top:6px';
         if (!result.gameInstalled) {
-            onlineStatus.textContent = 'You can only install an OnlineFix once the game is installed: the fix is built from the game\'s own files, so there has to be something there to scan.';
+            onlineStatus.style.color = '#e8a54b';
+            onlineStatus.textContent = 'theres no folder right now, install the game first, then we can add the fix';
         }
         onlineStatus.hidden = !onlineStatus.textContent;
         onlineRoot.appendChild(onlineStatus);

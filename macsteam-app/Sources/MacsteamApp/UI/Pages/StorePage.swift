@@ -628,6 +628,9 @@ final class StoreModel: ObservableObject {
         guard let status = onlineStatus else {
             return onlineChecking ? "Checking OnlineFix…" : "OnlineFix status isn't available yet."
         }
+        if !status.gameInstalled {
+            return "theres no folder right now, install the game first, then we can add the fix"
+        }
         var text: String
         if status.fixInstalled {
             text = "OnlineFix is installed."
@@ -635,9 +638,6 @@ final class StoreModel: ObservableObject {
             text = "In My Games, but its fix is not installed."
         } else {
             text = "Not in My Games yet. Installing adds it."
-        }
-        if !status.gameInstalled {
-            text += " The game folder was not found — install the game in Steam first."
         }
         if let issue = status.photonIssue {
             text += " " + issue
@@ -655,8 +655,9 @@ final class StoreModel: ObservableObject {
 
     var onlineStateTone: StatusTone {
         guard let status = onlineStatus else { return .neutral }
+        if !status.gameInstalled { return .warn }
         if status.fixInstalled && status.photonIssue == nil { return .ok }
-        if status.photonIssue != nil || !status.gameInstalled { return .warn }
+        if status.photonIssue != nil { return .warn }
         if onlineProbe?.available == false { return .warn }
         if onlineProbe?.gdk == true || status.gdkRestricted { return .warn }
         return .neutral
