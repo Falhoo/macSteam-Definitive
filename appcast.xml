@@ -5,6 +5,26 @@
     <description>Combined macSteam + NotProton releases. Add each one with scripts/appcast-add.sh.</description>
     <language>en</language>
     <item>
+      <title>Version 0.8.53</title>
+      <pubDate>Mon, 21 Dec 2026 12:47:08 GMT</pubDate>
+      <sparkle:version>0.8.53</sparkle:version>
+      <sparkle:shortVersionString>0.8.53</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<div style="white-space: pre-wrap">macSteam 0.8.53 brings the reworked OnlineFix installer and the Windows Wine launch fixes.
+
+- OnlineFix installs work automatically from the store card again: it checks online-fix.me, downloads and extracts the fix, applies the original SomeAppOnlineFix Photon patches, and converts native Mac bundles into dylibs without the old converter GUI.
+- Windows OnlineFix games now get the complete Wine launch override in Steam:
+  `WINEDLLOVERRIDES=&quot;OnlineFix64=n;SteamOverlay64=n;winmm=n,b;dnet=n;steam_api64=n;winhttp=n,b&quot; %command%`
+  Existing custom launch arguments, other environment prefixes, and unrelated `WINEDLLOVERRIDES` entries are preserved.
+- Installing waits for Steam to accept the merged launch options, and store status checks no longer strip the OnlineFix overrides from Windows games.
+- Install progress uses a single percentage bar that finishes at 100%, with no automatic launch test afterwards.
+- Updated OnlineFix diagnostics and removed stale launch/plugin warnings.</div>]]></description>
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.53/macSteam-0.8.53.dmg"
+                 type="application/octet-stream"
+                 sparkle:edSignature="eVymFM6i0oyzzQGluNBR9Is8dLsb/9v2VhPf4mPgx6lWAC0CICZOO2GNDCIfoz4HzfVjjuLgXqa61je6dqvgDA=="
+                 length="105323538" />
+    </item>
+    <item>
       <title>Version 0.8.52</title>
       <pubDate>Mon, 21 Dec 2026 06:57:57 GMT</pubDate>
       <sparkle:version>0.8.52</sparkle:version>
