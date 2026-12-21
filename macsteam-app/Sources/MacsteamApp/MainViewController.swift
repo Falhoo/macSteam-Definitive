@@ -32,17 +32,18 @@ final class MainViewController: NSHostingController<GlassShell> {
         view.window?.delegate = self
     }
 
-    /// Show the Fixes pane for one game. The Steam store page hands a game over this way.
+    /// Show the Library for a game. The Steam store page hands a game over this way;
+    /// the old Fixes sub-tab is gone, so the Store/Library is the landing page.
     func openFixes(appID: Int) {
-        pages.gamesModel.show(.fixes)
+        pages.gamesModel.show(.library)
         model.select(.apps)
         pages.fixesModel.focus(appID: appID)
     }
 
-    /// Show a game's settings on the merged OnlineFix page. The Apps pane's
+    /// Show a game's settings in the merged OnlineFix Manager. The Apps pane's
     /// OnlineFix dialog hands the game over this way.
     func openOnlineFix(appID: Int) {
-        pages.gamesModel.show(.onlineFix)
+        pages.gamesModel.show(.library)
         model.select(.apps)
         OnlineFixEmbed.openPatch(appID: appID)
     }
@@ -116,7 +117,7 @@ final class PageControllers {
         case .importApps: .native(AnyView(ImportPage(model: importModel)))
         // The older sidebar entries all land on the one Games page now, Fixes too.
         case .apps, .myGames, .fixes:
-            .native(AnyView(GamesPage(model: gamesModel, apps: appsModel, fixes: fixesModel)))
+            .native(AnyView(GamesPage(model: gamesModel, apps: appsModel)))
         case .addGames: .native(AnyView(StorePage(model: storeModel, imports: importModel)))
         case .install: .native(AnyView(InstallPage(model: installModel)))
         case .repairSteam: .native(AnyView(RepairPage(model: repairModel)))

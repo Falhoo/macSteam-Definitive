@@ -782,7 +782,7 @@ final class AppsCommandResponder: NSResponder, NSMenuItemValidation {
 
 /// Invisible view that puts the page's AppsCommandResponder into its window's responder
 /// chain for as long as the page is in the window.
-private struct AppsResponderBridge: NSViewRepresentable {
+struct AppsResponderBridge: NSViewRepresentable {
     let responder: AppsCommandResponder
 
     func makeNSView(context: Context) -> AppsResponderHostView {
@@ -792,7 +792,7 @@ private struct AppsResponderBridge: NSViewRepresentable {
     func updateNSView(_ view: AppsResponderHostView, context: Context) {}
 }
 
-private final class AppsResponderHostView: NSView {
+final class AppsResponderHostView: NSView {
     private let responder: AppsCommandResponder
     private var attached = false
 
