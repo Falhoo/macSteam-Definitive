@@ -4,7 +4,7 @@
 
 **Steam, very _Definitive_.**
 
-macSteam Definitive works with the native steam app for mac. use luagames and add games directly to your lirbary (some even have onlinefix, wink wink)
+macSteam Definitive works with the native steam app for mac. use luagames and add games directly to your lirbary (we even have onlinefix, wink wink)
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 alr the rest is kinda boring heres some quick steps
@@ -92,7 +92,15 @@ macSteam Definitive is a fork of [macSteam](https://github.com/crghofficial/macs
 6. **Restart Steam** after installing or updating the dylib so the injected libraries take effect.
 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+here are some quick credits, and thanks, not possible without chyall :)
 
+- @Selectively11 (not on git anymore, thanks for cloudredirect and macsteam)
+- @ElfariaKensington (ty for the cloudredirect port)
+- @NotProtonNot (notproton is such a fucking cool software, thank you)
+- @MathiasKowoll (MacGameFix is so so cool thanks for making that)
+- @SkillzNoLogic (idk why hes credited so much, he made the ui i supose lol)
+
+thanks guys, even tho i didnt ask for permission lol
 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 e-2.0); see `LICENSE` and the `LICENSE` files inside each component folder for details.
