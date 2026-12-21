@@ -114,13 +114,12 @@ public enum OnlineFixEmbed {
     public static func storeInstall(appID: Int, name: String,
                                     folderName: String? = nil,
                                     confirmed: Bool = false,
-                                    progress: @escaping @Sendable (String) -> Void,
-                                    fraction: @escaping @Sendable (Double) -> Void = { _ in })
+                                    progress: @escaping @Sendable (String) -> Void)
         async -> OnlineFixStoreOutcome {
         await model.installFromStore(appID: appID, name: name,
                                      folderName: folderName, confirmed: confirmed,
                                      testAfterInstall: false,
-                                     progress: progress, fraction: fraction)
+                                     progress: progress)
     }
 
     /// True when the game's folder holds a Mac build the fix can patch *and* no

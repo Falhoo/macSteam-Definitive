@@ -1315,15 +1315,33 @@
             void switchToWindowsBuild();
             return;
         }
+        // Native build (or any package routed through the converter): the download
+        // finished and the converter installer window is open. Nothing is installed
+        // until the player confirms there, so do not reload the card as installed.
+        if (reply.converterOpened) {
+            clearOnlineInstallGuard();
+            hideOnlineProgress();
+            onlineButton.disabled = wasDisabled;
+            onlineStatus.style.color = '#a4d007';
+            onlineStatus.hidden = false;
+            onlineStatus.textContent = reply.message || 'Opened the DLL → dylib installer window.';
+            if (onlineNote) onlineNote.hidden = true;
+            return;
+        }
         clearOnlineInstallGuard();
         hideOnlineProgress();
         // The fix is in place now: ask for the fresh status rather than re-rendering
-        // the flags from before the install. Conversion/install already ran with no
-        // window; the card only reports the outcome.
+        // the flags from before the install.
         await loadOnlineFix();
         onlineStatus.style.color = '#a4d007';
         onlineStatus.hidden = false;
-        onlineStatus.textContent = reply.message || 'OnlineFix installed.';
+        // The install asks the game's own Photon client to connect, so the answer to
+        // "is this patch right" arrives without the player touching a menu.
+        onlineStatus.textContent = (reply.message || 'OnlineFix installed.')
+            + ' macSteam opened the game and had its own Photon client try the connection, '
+            + 'which is what proves the auth it wrote is the one this game\'s app takes. '
+            + 'If a game resists being connected early, open its online screen yourself — '
+            + 'the installer reads the answer either way.';
         if (onlineNote) onlineNote.hidden = true;
     }
     // A game added while Steam runs only gets its achievement list the next time

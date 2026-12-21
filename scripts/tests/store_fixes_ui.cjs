@@ -181,18 +181,11 @@ const oneFix = flags => ({ gameInstalled: true, manifestInstalled: false,
     assert.equal(bar.querySelectorAll('span')[0].textContent, '21%', 'percentage label matches');
     assert.equal(bar.querySelectorAll('div').find(c => c.style.width).style.width, '21%', 'bar fill width matches');
     progressPage.window.__macsteamHubcap.reply(installRequest.id,
-        { installed: true, message: 'OnlineFix installed for Buckshot Roulette. Launch it from Steam.' });
-    await flush(); await flush();
-    const statusRequests = progressPage.sent.filter(r => r.action === 'onlinefix-status');
-    assert.ok(statusRequests.length >= 1, 'success refreshes the card status');
-    progressPage.window.__macsteamHubcap.reply(statusRequests.at(-1).id,
-        { inList: true, fixInstalled: true, gameInstalled: true });
-    await installingOnline; await flush();
-    const refreshedCard = progressPage.host.children.find(c => c.id === 'macsteam-onlinefix');
-    const refreshedBar = refreshedCard.querySelectorAll('div').find(c => c.role === 'progressbar');
-    assert.equal(refreshedBar.hidden, true, 'progress bar hides when the install finishes');
-    const onlineStatus = refreshedCard.querySelectorAll('div').find(c => c.role === 'status');
-    assert.match(onlineStatus.textContent, /OnlineFix installed for Buckshot Roulette/);
+        { converterOpened: true, message: 'Opened the DLL → dylib installer window.' });
+    await flush(); await installingOnline;
+    assert.equal(bar.hidden, true, 'progress bar hides when the converter opens');
+    const onlineStatus = onlineCard.querySelectorAll('div').find(c => c.role === 'status');
+    assert.match(onlineStatus.textContent, /Opened the DLL/);
 
     const failPage = page();
     await failPage.answer('fixes', { gameInstalled: true, manifestInstalled: false,

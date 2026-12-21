@@ -131,7 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// The Steam store card runs in the headless store bridge and cannot show the
-    /// install progress. It leaves a request here; the windowed
+    /// install progress or converter windows. It leaves a request here; the windowed
     /// app displays the progress window and performs the install.
     private func observeOnlineFixInstallHandoff() {
         DistributedNotificationCenter.default().addObserver(
