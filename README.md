@@ -22,8 +22,14 @@ MacGameFix - will allow you to patch some games that have some issues (like buck
 and there may or may not be a crossover crack, MAY (wink wink ;) )
 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+real quick
 
+will you get banned?
 
+**probably not, everything that gets added is locally on steam, nothing is uploaded to valve, however you are still downloading the game from them, so theres always a risk, but 99.99999999999999999% they dont really care, also you wont get banned from using the onlinefix**
+
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+real quick
 **[⬇ Download the latest version](https://github.com/Falhoo/macSteam-Definitive/releases/latest)**
 
 macSteam Definitive is a fork of [macSteam](https://github.com/crghofficial/macsteam) with NotProton, OnlineFix, MacGameFix and CloudRedirect built in, a Liquid Glass shell, and fixes and performance work on top. Credit and thanks to [Selectively11](https://github.com/crghofficial/macsteam), [NotProtonNot](https://github.com/NotProtonNot/NotProton), [MathiasKowoll](https://github.com/MathiasKowoll/MacGameFix) and [ElfariaKensington](https://github.com/ElfariaKensington).
