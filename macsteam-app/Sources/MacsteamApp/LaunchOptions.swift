@@ -40,28 +40,36 @@ enum LaunchOptions {
     // MARK: - One compatibility variable
 
     /// Adds or updates `NAME=value` before `%command%`, keeping the rest of the
-    /// line. Entries passed here replace the old `WINEDLLOVERRIDES` list, so old
-    /// partial names do not accumulate beside the exact OnlineFix guide list.
+    /// line. Existing entries for other DLLs and for other launch commands are
+    /// preserved; only the required OnlineFix entries are merged into the list.
     static func mergingEnvironment(_ name: String, entries: [String],
                                    into options: String) -> String {
         var words = tokens(options)
         let prefix = "\(name)="
+        var existing: [(String, String)] = []
         if let index = words.firstIndex(where: {
-            $0.hasPrefix(prefix) || $0.range(of: prefix, options: .caseInsensitive) != nil
+            $0.lowercased().hasPrefix(prefix.lowercased())
         }) {
+            let raw = String(words[index].dropFirst(prefix.count))
+            existing = environmentEntries(unquoted(raw))
             words.remove(at: index)
         }
-        var list: [(String, String)] = []
+        var required: [(String, String)] = []
         for entry in entries {
             let pair = environmentEntry(entry)
             guard !pair.0.isEmpty else { continue }
-            if let index = list.firstIndex(where: { $0.0.caseInsensitiveCompare(pair.0) == .orderedSame }) {
-                list[index].1 = pair.1
+            if let index = required.firstIndex(where: {
+                canonicalDLL($0.0) == canonicalDLL(pair.0)
+            }) {
+                required[index] = (pair.0, pair.1)
             } else {
-                list.append(pair)
+                required.append(pair)
             }
         }
-        let value = list.map { "\($0.0)=\($0.1)" }.joined(separator: ";")
+        let requiredKeys = Set(required.map { canonicalDLL($0.0) })
+        var list = existing.filter { !requiredKeys.contains(canonicalDLL($0.0)) }
+        list.append(contentsOf: required)
+        let value = shellValue(list.map { "\($0.0)=\($0.1)" }.joined(separator: ";"))
         if !value.isEmpty {
             let command = words.firstIndex(of: "%command%") ?? words.count
             words.insert("\(prefix)\(value)", at: command)
@@ -76,18 +84,60 @@ enum LaunchOptions {
                                     from options: String) -> String {
         var words = tokens(options)
         let prefix = "\(name)="
-        guard let index = words.firstIndex(where: { $0.hasPrefix(prefix) }) else {
+        guard let index = words.firstIndex(where: {
+            $0.lowercased().hasPrefix(prefix.lowercased())
+        }) else {
             return options
         }
-        let drop = Set(entries.map { environmentEntry($0).0.lowercased() })
-        var list = environmentEntries(String(words[index].dropFirst(prefix.count)))
-        list.removeAll { drop.contains($0.0.lowercased()) }
+        let drop = Set(entries.map { canonicalDLL(environmentEntry($0).0) })
+        let raw = String(words[index].dropFirst(prefix.count))
+        var list = environmentEntries(unquoted(raw))
+        list.removeAll { drop.contains(canonicalDLL($0.0)) }
         if list.isEmpty {
             words.remove(at: index)
         } else {
-            words[index] = prefix + list.map { "\($0.0)=\($0.1)" }.joined(separator: ";")
+            words[index] = prefix + shellValue(
+                list.map { "\($0.0)=\($0.1)" }.joined(separator: ";"))
         }
         return words.joined(separator: " ")
+    }
+
+    /// Steam runs launch options through `/bin/sh -c`; a semicolon list needs
+    /// one shell word. Double quotes match the OnlineFix CrossOver guide.
+    private static func shellValue(_ value: String) -> String {
+        let special = CharacterSet(charactersIn: " \t\n;|&<>()$`\\\"'*?[]{}~#")
+        guard value.rangeOfCharacter(from: special) != nil else { return value }
+        let escaped = value
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        return "\"\(escaped)\""
+    }
+
+    private static func canonicalDLL(_ name: String) -> String {
+        var lower = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if lower.hasSuffix(".dll") { lower.removeLast(4) }
+        return lower
+    }
+
+    private static func unquoted(_ raw: String) -> String {
+        guard raw.count >= 2, let first = raw.first,
+              (first == "\"" || first == "'"), raw.last == first else { return raw }
+        let inner = String(raw.dropFirst().dropLast())
+        guard first == "\"" else { return inner }
+        var result = ""
+        var escaped = false
+        for character in inner {
+            if escaped {
+                result.append(character)
+                escaped = false
+            } else if character == "\\" {
+                escaped = true
+            } else {
+                result.append(character)
+            }
+        }
+        if escaped { result.append("\\") }
+        return result
     }
 
     private static func environmentEntry(_ text: String) -> (String, String) {
@@ -136,12 +186,13 @@ enum LaunchOptions {
             let body = result[block.range]
             guard let key = body.range(of: "\"LaunchOptions\""),
                   let open = body[key.upperBound...].firstIndex(of: "\""),
-                  let close = body[body.index(after: open)...].firstIndex(of: "\"")
+                  let close = closingQuote(in: body, from: open)
             else { continue }
-            let value = String(body[body.index(after: open)..<close])
+            let raw = String(body[body.index(after: open)..<close])
+            let value = unescape(raw)
             let clean = stripped(value)
             guard clean != value else { continue }
-            result.replaceSubrange(body.index(after: open)..<close, with: clean)
+            result.replaceSubrange(body.index(after: open)..<close, with: escape(clean))
         }
         return result
     }
@@ -152,13 +203,11 @@ enum LaunchOptions {
     static func setting(_ options: String, appID: Int, in text: String) -> String {
         guard let block = appBlocks(in: text).first(where: { $0.appID == appID }) else { return text }
         let body = text[block.range]
-        let escaped = options
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
+        let escaped = escape(options)
         var result = text
         if let key = body.range(of: "\"LaunchOptions\""),
            let open = body[key.upperBound...].firstIndex(of: "\""),
-           let close = body[body.index(after: open)...].firstIndex(of: "\"") {
+           let close = closingQuote(in: body, from: open) {
             result.replaceSubrange(body.index(after: open)..<close, with: escaped)
             return result
         }
@@ -246,11 +295,19 @@ enum LaunchOptions {
         var result: [String] = []
         var current = ""
         var quote: Character?
+        var escaped = false
         for character in options {
             if let open = quote {
-                if character == open { quote = nil } else { current.append(character) }
+                current.append(character)
+                if open == "\"" && character == "\\" && !escaped {
+                    escaped = true
+                    continue
+                }
+                if character == open && !escaped { quote = nil }
+                escaped = false
             } else if character == "\"" || character == "'" {
                 quote = character
+                current.append(character)
             } else if character == " " {
                 if !current.isEmpty { result.append(current); current = "" }
             } else {
@@ -267,8 +324,47 @@ enum LaunchOptions {
         guard let range = block.range(of: "\"\(key)\"") else { return nil }
         let rest = block[range.upperBound...]
         guard let open = rest.firstIndex(of: "\""),
-              let close = rest[rest.index(after: open)...].firstIndex(of: "\"") else { return nil }
-        return String(rest[rest.index(after: open)..<close])
+              let close = closingQuote(in: rest, from: open) else { return nil }
+        return unescape(String(rest[rest.index(after: open)..<close]))
+    }
+
+    private static func escape(_ value: String) -> String {
+        value.replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+    }
+
+    private static func unescape(_ value: String) -> String {
+        var result = ""
+        var escaped = false
+        for character in value {
+            if escaped {
+                result.append(character)
+                escaped = false
+            } else if character == "\\" {
+                escaped = true
+            } else {
+                result.append(character)
+            }
+        }
+        if escaped { result.append("\\") }
+        return result
+    }
+
+    private static func closingQuote(in text: Substring, from open: String.Index) -> String.Index? {
+        var escaped = false
+        var index = text.index(after: open)
+        while index < text.endIndex {
+            let character = text[index]
+            if escaped {
+                escaped = false
+            } else if character == "\\" {
+                escaped = true
+            } else if character == "\"" {
+                return index
+            }
+            index = text.index(after: index)
+        }
+        return nil
     }
 
     private static func appBlock(in text: String, appID: Int) -> String? {

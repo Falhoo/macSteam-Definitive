@@ -130,6 +130,39 @@ struct LaunchOptionsStoreTests {
     }
 
     @Test
+    func applyKeepsCustomLaunchCommandsAndUnrelatedOverrides() throws {
+        let root = try steamRoot()
+        let file = root.appendingPathComponent("userdata/123456/config/localconfig.vdf")
+        var text = try String(contentsOf: file, encoding: .utf8)
+        let initial = "NOTPROTON_MGF_GAME_FIX=1 D3DM_MAX_FPS=60 "
+            + "WINEDLLOVERRIDES=\"d3d9=n,b;winmm=n,b;custom=n\" "
+            + "%command% -windowed --custom \"some arg\""
+        text = LaunchOptionsStore.setting(initial, appID: 4001890, in: text)
+        try text.write(to: file, atomically: true, encoding: .utf8)
+
+        #expect(LaunchOptionsStore.apply(appID: 4001890,
+                                         assignments: WineOverride.launchAssignments,
+                                         steamRoot: root))
+        let updated = try String(contentsOf: file, encoding: .utf8)
+        let merged = LaunchOptionsStore.current(appID: 4001890, in: updated)
+        #expect(merged == "NOTPROTON_MGF_GAME_FIX=1 D3DM_MAX_FPS=60 "
+                + "WINEDLLOVERRIDES=\"d3d9=n,b;custom=n;OnlineFix64=n;SteamOverlay64=n;winmm=n,b;dnet=n;steam_api64=n;winhttp=n,b\" "
+                + "%command% -windowed --custom \"some arg\"")
+        #expect(LaunchOptionsStore.has(appID: 4001890,
+                                      assignments: WineOverride.launchAssignments,
+                                      steamRoot: root))
+
+        #expect(LaunchOptionsStore.clear(appID: 4001890,
+                                        assignments: WineOverride.launchAssignments,
+                                        steamRoot: root))
+        let cleared = try String(contentsOf: file, encoding: .utf8)
+        #expect(LaunchOptionsStore.current(appID: 4001890, in: cleared)
+                == "NOTPROTON_MGF_GAME_FIX=1 D3DM_MAX_FPS=60 "
+                + "WINEDLLOVERRIDES=\"d3d9=n,b;custom=n\" "
+                + "%command% -windowed --custom \"some arg\"")
+    }
+
+    @Test
     func hasAcceptsTheExactQuotedWindowsList() throws {
         let root = try steamRoot()
         let file = root.appendingPathComponent("userdata/123456/config/localconfig.vdf")

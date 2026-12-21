@@ -84,30 +84,36 @@ enum LaunchOptionsStore {
     // MARK: - One compatibility variable
 
     /// Adds or updates `NAME=value` before `%command%`, keeping the rest of the
-    /// line. Entries passed here are authoritative: stale entries for other DLLs
-    /// are dropped and the new list follows the order given, so the Windows
-    /// OnlineFix line is exactly the CrossOver guide's list.
+    /// line. Existing entries for other DLLs are preserved and the OnlineFix
+    /// entries are merged in the fixed order and spelling from the CrossOver
+    /// guide, so an existing custom override or launch command is not lost.
     static func mergingEnvironment(_ name: String, entries: [String],
                                    into options: String) -> String {
         var words = tokens(options)
         let prefix = "\(name)="
+        var existing: [(String, String)] = []
         if let index = words.firstIndex(where: {
-            $0.hasPrefix(prefix) || $0.range(of: prefix, options: .caseInsensitive) != nil
+            $0.lowercased().hasPrefix(prefix.lowercased())
         }) {
+            let raw = String(words[index].dropFirst(prefix.count))
+            existing = environmentEntries(unquoted(raw))
             words.remove(at: index)
         }
-        var list: [(String, String)] = []
+        var required: [(String, String)] = []
         for entry in entries {
             let pair = environmentEntry(entry)
             guard !pair.0.isEmpty else { continue }
-            if let index = list.firstIndex(where: {
-                $0.0.caseInsensitiveCompare(pair.0) == .orderedSame
+            if let index = required.firstIndex(where: {
+                canonicalDLL($0.0) == canonicalDLL(pair.0)
             }) {
-                list[index].1 = pair.1
+                required[index] = (pair.0, pair.1)
             } else {
-                list.append(pair)
+                required.append(pair)
             }
         }
+        let requiredKeys = Set(required.map { canonicalDLL($0.0) })
+        var list = existing.filter { !requiredKeys.contains(canonicalDLL($0.0)) }
+        list.append(contentsOf: required)
         let value = shellValue(list.map { "\($0.0)=\($0.1)" }.joined(separator: ";"))
         if !value.isEmpty {
             let command = words.firstIndex(of: "%command%") ?? words.count
@@ -121,12 +127,15 @@ enum LaunchOptionsStore {
                                     from options: String) -> String {
         var words = tokens(options)
         let prefix = "\(name)="
-        guard let index = words.firstIndex(where: { $0.hasPrefix(prefix) }) else {
+        guard let index = words.firstIndex(where: {
+            $0.lowercased().hasPrefix(prefix.lowercased())
+        }) else {
             return options
         }
-        let drop = Set(entries.map { environmentEntry($0).0.lowercased() })
-        var list = environmentEntries(String(words[index].dropFirst(prefix.count)))
-        list.removeAll { drop.contains($0.0.lowercased()) }
+        let drop = Set(entries.map { canonicalDLL(environmentEntry($0).0) })
+        let raw = String(words[index].dropFirst(prefix.count))
+        var list = environmentEntries(unquoted(raw))
+        list.removeAll { drop.contains(canonicalDLL($0.0)) }
         if list.isEmpty {
             words.remove(at: index)
         } else {
@@ -134,6 +143,34 @@ enum LaunchOptionsStore {
                 list.map { "\($0.0)=\($0.1)" }.joined(separator: ";"))
         }
         return words.joined(separator: " ")
+    }
+
+    private static func canonicalDLL(_ name: String) -> String {
+        var lower = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if lower.hasSuffix(".dll") { lower.removeLast(4) }
+        return lower
+    }
+
+    /// Removes one layer of shell quoting from an existing assignment value.
+    private static func unquoted(_ raw: String) -> String {
+        guard raw.count >= 2, let first = raw.first,
+              (first == "\"" || first == "'"), raw.last == first else { return raw }
+        let inner = String(raw.dropFirst().dropLast())
+        guard first == "\"" else { return inner }
+        var result = ""
+        var escaped = false
+        for character in inner {
+            if escaped {
+                result.append(character)
+                escaped = false
+            } else if character == "\\" {
+                escaped = true
+            } else {
+                result.append(character)
+            }
+        }
+        if escaped { result.append("\\") }
+        return result
     }
 
     /// Steam runs launch options through `/bin/sh -c`. A semicolon list has to be
@@ -234,11 +271,19 @@ enum LaunchOptionsStore {
         var result: [String] = []
         var current = ""
         var quote: Character?
+        var escaped = false
         for character in options {
             if let open = quote {
-                if character == open { quote = nil } else { current.append(character) }
+                current.append(character)
+                if open == "\"" && character == "\\" && !escaped {
+                    escaped = true
+                    continue
+                }
+                if character == open && !escaped { quote = nil }
+                escaped = false
             } else if character == "\"" || character == "'" {
                 quote = character
+                current.append(character)
             } else if character == " " {
                 if !current.isEmpty { result.append(current); current = "" }
             } else {

@@ -72,13 +72,23 @@ final class NotProtonCompatibilityTests: XCTestCase {
         XCTAssertFalse(NotProtonCompatibility.isSet(row: row, appID: 4_949_040))
     }
 
-    func testOnlineFixLaunchOptionsReplaceOldOverridesAndKeepArguments() {
+    func testOnlineFixLaunchOptionsMergeOverridesAndKeepArguments() {
         let options = LaunchOptions.mergingEnvironment(
             "WINEDLLOVERRIDES",
             entries: ["OnlineFix64=n", "SteamOverlay64=n", "winmm=n,b", "dnet=n",
                       "steam_api64=n", "winhttp=n,b"],
             into: "NOTPROTON_MGF_GAME_FIX=1 WINEDLLOVERRIDES=onlinefix64.dll=n;steam_api64.dll=n %command% -windowed")
         XCTAssertEqual(options,
-                       "NOTPROTON_MGF_GAME_FIX=1 WINEDLLOVERRIDES=OnlineFix64=n;SteamOverlay64=n;winmm=n,b;dnet=n;steam_api64=n;winhttp=n,b %command% -windowed")
+                       "NOTPROTON_MGF_GAME_FIX=1 WINEDLLOVERRIDES=\"OnlineFix64=n;SteamOverlay64=n;winmm=n,b;dnet=n;steam_api64=n;winhttp=n,b\" %command% -windowed")
+    }
+
+    func testOnlineFixLaunchOptionsPreserveCustomOverridesAndCommands() {
+        let options = LaunchOptions.mergingEnvironment(
+            "WINEDLLOVERRIDES",
+            entries: ["OnlineFix64=n", "SteamOverlay64=n", "winmm=n,b", "dnet=n",
+                      "steam_api64=n", "winhttp=n,b"],
+            into: "D3DM_MAX_FPS=60 WINEDLLOVERRIDES=\"d3d9=n,b;winmm=n,b;custom=n\" %command% -windowed --custom \"some arg\"")
+        XCTAssertEqual(options,
+                       "D3DM_MAX_FPS=60 WINEDLLOVERRIDES=\"d3d9=n,b;custom=n;OnlineFix64=n;SteamOverlay64=n;winmm=n,b;dnet=n;steam_api64=n;winhttp=n,b\" %command% -windowed --custom \"some arg\"")
     }
 }

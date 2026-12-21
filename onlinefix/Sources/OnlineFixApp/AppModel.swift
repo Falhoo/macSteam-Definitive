@@ -323,6 +323,7 @@ final class AppModel: ObservableObject {
             appID: session.appID, name: session.name,
             gameFolder: session.gameFolder, bundle: nil)
         if let note = original.note { recorded.notes.append(note) }
+        await FixService.confirmLaunchOverrides(appID: session.appID, name: session.name)
         if games.contains(where: { $0.id == game.id }) {
             recordFix(recorded, for: game)
             storeSetKeepRealAppID(recorded.keepRealAppID, appID: game.id, name: game.name)
@@ -383,6 +384,7 @@ final class AppModel: ObservableObject {
                 appID: appID, name: name, gameFolder: folder, bundle: nil)
             if let note = original.note { outcome.notes.append(note) }
         }
+        await FixService.confirmLaunchOverrides(appID: appID, name: name)
         if let game = games.first(where: { $0.id == appID }) {
             recordFix(outcome, for: game)
             storeSetKeepRealAppID(outcome.keepRealAppID, appID: appID, name: name)

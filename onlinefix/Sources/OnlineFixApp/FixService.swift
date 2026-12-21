@@ -426,7 +426,7 @@ enum FixService {
         }
         // Retired launch-test findings and notes can still sit in old recipes.
         // They are not part of the fix's state and must never appear in a repair.
-        let retiredFindings = ["OF060", "OF114"]
+        let retiredFindings = ["OF060", "OF114", "OF115"]
         recipe.findings.removeAll { retiredFindings.contains($0.code) }
         outcome.findings = recipe.findings
         let beforeNotes = recipe.notes.count
@@ -583,8 +583,8 @@ enum FixService {
               let recipe = FixPack.read(in: folder) else { return [] }
         let assignments = launchAssignments(recipe: recipe, folder: folder)
         guard !assignments.isEmpty else { return [] }
-        let names = PluginOverrides.names(from: assignments)
-        return PluginOverrides.has(appID: appID, names: names) ? [] : assignments
+        return LaunchOptionsStore.has(appID: appID, assignments: assignments)
+            ? [] : assignments
     }
 
     /// Writes the fix's DLL names into the launch options and says whether they
@@ -595,6 +595,21 @@ enum FixService {
               let recipe = FixPack.read(in: folder) else { return false }
         prepareLaunchOverrides(recipe: recipe, folder: folder)
         return missingLaunchOverrides(appID: appID, name: name).isEmpty
+    }
+
+    /// Waits for the live Steam UI to accept the merged launch options before an
+    /// install reports success. The synchronous file write already exists; this
+    /// keeps Steam's in-memory copy in step so the next launch sees the overrides.
+    static func confirmLaunchOverrides(appID: Int, name: String) async {
+        guard let folder = Store.gameFolder(for: appID, name: name),
+              let recipe = FixPack.read(in: folder) else { return }
+        let assignments = launchAssignments(recipe: recipe, folder: folder)
+        guard !assignments.isEmpty else { return }
+        _ = LaunchOptionsStore.apply(appID: appID, assignments: assignments)
+        guard let writer = OnlineFixLaunchBridge.writer else { return }
+        if !(await writer(appID, assignments)) {
+            _ = LaunchOptionsStore.apply(appID: appID, assignments: assignments)
+        }
     }
 
     /// The same, but it waits: Steam's own copy is asked directly and the client is
@@ -613,12 +628,19 @@ enum FixService {
               let recipe = FixPack.read(in: folder) else { return true }
         let assignments = launchAssignments(recipe: recipe, folder: folder)
         guard !assignments.isEmpty else { return true }
-        let names = PluginOverrides.names(from: assignments)
-        // A plugin row is read by NotProton's runner as the game starts, so the write
-        // lands on the launch that follows without Steam being touched at all.
-        let written = PluginOverrides.apply(appID: appID, names: names)
-        _ = LaunchOptionsStore.clear(appID: appID, assignments: assignments)
-        return written
+        // The launch options are the source of truth; Steam is asked directly when
+        // available and the file is the fallback. Existing arguments and unrelated
+        // overrides are merged, never replaced.
+        let written: Bool
+        if let ensurer = OnlineFixLaunchBridge.ensurer {
+            written = await ensurer(appID, assignments)
+        } else {
+            written = LaunchOptionsStore.apply(appID: appID, assignments: assignments)
+        }
+        if !written {
+            _ = LaunchOptionsStore.apply(appID: appID, assignments: assignments)
+        }
+        return LaunchOptionsStore.has(appID: appID, assignments: assignments)
     }
 
     /// Runs `work` with Steam shut down, then starts it again. A game already running
@@ -872,7 +894,10 @@ enum FixService {
     /// with the spelling and order from the CrossOver OnlineFix guide, including
     /// `dnet` and `steam_api64` even when the game does not import every name.
     private static func launchAssignments(recipe: FixRecipe, folder: URL) -> [String] {
-        WineOverride.launchAssignments
+        // A native Mac build was converted to dylibs and launched natively; Wine
+        // override assignments would make macOS reject the launch options.
+        guard recipe.macBuild != true else { return [] }
+        return WineOverride.launchAssignments
     }
 
     /// The proxy DLLs only load when Wine prefers the copies beside the game, and

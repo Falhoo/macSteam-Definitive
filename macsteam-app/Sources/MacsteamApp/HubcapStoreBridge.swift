@@ -421,8 +421,10 @@ private final class HubcapStorePage {
                 // A game that went back to a native launch keeps NotProton's
                 // `NAME=value` prefix, which Steam's macOS client cannot run: it
                 // fails with "Failed to start process ... OS error 260". Clear it
-                // through Steam so the change sticks.
-                if let stale = LaunchOptions.stale(appID: request.appID) {
+                // through Steam so the change sticks. Never do this for a Windows
+                // game: its OnlineFix WINEDLLOVERRIDES line is the fix itself.
+                if NativeMacGames.installedNative(appID: request.appID),
+                   let stale = LaunchOptions.stale(appID: request.appID) {
                     let clean = LaunchOptions.stripped(stale)
                     var fixed = await SteamUICompat.setLaunchOptions(appID: request.appID,
                                                                     options: clean)
