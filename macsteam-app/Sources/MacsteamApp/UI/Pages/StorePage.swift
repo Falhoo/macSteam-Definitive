@@ -41,6 +41,7 @@ final class StoreModel: ObservableObject {
 
     @Published private(set) var provider = LuaProvider.current
     @Published var showingImport = false
+    @Published var showingWelcome = false
     @Published var query = ""
     @Published private(set) var mode: BrowseMode = .trending
     @Published private(set) var sections: [TrendingSection] = []
@@ -138,6 +139,10 @@ final class StoreModel: ObservableObject {
         store.load()
         refreshConfigured()
         refreshUsage()
+        if !Self.welcomeSeen {
+            Self.markWelcomeSeen()
+            showingWelcome = true
+        }
         Task { await StoreCurrencyModel.shared.refreshRates() }
         if sections.isEmpty && !trendingLoading {
             loadTrending(refresh: false)
@@ -151,6 +156,20 @@ final class StoreModel: ObservableObject {
     }
 
     func showImport() { showingImport = true }
+
+    static let welcomeDefaultsKey = "storeWelcomeSeen"
+
+    static var welcomeSeen: Bool {
+        isWelcomeSeen(in: .standard)
+    }
+
+    static func isWelcomeSeen(in defaults: UserDefaults) -> Bool {
+        defaults.bool(forKey: welcomeDefaultsKey)
+    }
+
+    static func markWelcomeSeen(in defaults: UserDefaults = .standard) {
+        defaults.set(true, forKey: welcomeDefaultsKey)
+    }
 
     private func providerDidChange() {
         provider = LuaProvider.current
@@ -1031,6 +1050,9 @@ struct StorePage: View {
                 ImportPage(model: imports)
             }
             .frame(width: 760, height: 580)
+        }
+        .sheet(isPresented: $model.showingWelcome) {
+            StoreWelcomeSheet()
         }
         .onAppear { model.appear() }
     }

@@ -10,4 +10,14 @@ final class StoreSteamFirstTests: XCTestCase {
         XCTAssertEqual(StoreModel.steamFirstBlockMessage(isSteamRunning: false),
                        StoreModel.steamFirstMessage)
     }
+
+    func testStoreWelcomeIsShownOncePerDefaultsSuite() {
+        let suiteName = "store-welcome-tests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        XCTAssertFalse(StoreModel.isWelcomeSeen(in: defaults))
+        StoreModel.markWelcomeSeen(in: defaults)
+        XCTAssertTrue(StoreModel.isWelcomeSeen(in: defaults))
+    }
 }
