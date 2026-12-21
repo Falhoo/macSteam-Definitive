@@ -165,15 +165,14 @@ static int build_my_achievements_patch(const uint8_t *start, const uint8_t *end,
 
     int n = snprintf(patch, patch_size,
         "async LoadMyAchievements(%s){"
-        "this.m_mapInflightMyAchievementsRequests.set(%s,1);"
+        "window.appAchievementsStore=this;"
         "let %s=await SteamClient.Apps.GetMyAchievementsForApp(%s+\"\");"
         "if(%s.result!==e.R)%s.data={rgAchievements:(await window.appDetailsCache"
         ".GetCachedDataForApp(%s+\"\",\"achievements\",2))?.vecAll||[]};"
         "(0,%s.h5)(()=>{this.m_mapMyAchievements.set(%s,{data:%s(%s.data)}),"
-        "this.m_mapGlobalAchievements.set(%s,{data:%s(%s.data)}),"
-        "this.m_mapInflightMyAchievementsRequests.delete(%s)})}",
-        app, app, result, app, result, result, app, scheduler, app,
-        transform_my, result, app, transform_global, result, app);
+        "this.m_mapGlobalAchievements.set(%s,{data:%s(%s.data)})})}",
+        app, result, app, result, result, app, scheduler, app,
+        transform_my, result, app, transform_global, result);
     if (n < 0 || (size_t)n >= patch_size) return 0;
     *patch_len = (size_t)n;
     return 1;

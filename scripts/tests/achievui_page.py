@@ -56,11 +56,17 @@ int main(void) { sx_achiev_patch_installed_js(); return 0; }
     assert '/appdetails/macsteam_achiev_live.json' in cache_source
     assert '%s/macsteam_achiev_live_ui.json' in cache_source
     assert 'WATCH_MAX = 4096' in cache_source
+    assert 'window.appAchievementsStore' in cache_source
+    assert 'm_mapMyAchievements' in cache_source
+    assert 'm_queryClient' in cache_source
+    assert 'q.setData(nextLocal' in cache_source
+    assert 'computeSummary(' in cache_source
+    assert 'if(!window.appAchievementsStore)return;' not in cache_source
     assert 'async LoadMyAchievements(T){' in text
     assert 'GetCachedDataForApp(T+"","achievements",2))?.vecAll||[]' in text
     assert 'this.m_mapMyAchievements.set(T,{data:h(L.data)})' in text
     assert 'this.m_mapGlobalAchievements.set(T,{data:F(L.data)})' in text
-    assert 'this.m_mapInflightMyAchievementsRequests.delete(T)})}' in text
+    assert 'window.appAchievementsStore=this;' in text
     assert 'GetGlobalAchievements(T){' in text
     assert 'console.warn(`Failed to GetMyAchievementsForApp:' not in text
     subprocess.run(['node', '--check', str(target)], check=True)
