@@ -118,7 +118,7 @@ public enum OnlineFixEmbed {
         async -> OnlineFixStoreOutcome {
         await model.installFromStore(appID: appID, name: name,
                                      folderName: folderName, confirmed: confirmed,
-                                     testAfterInstall: true,
+                                     testAfterInstall: false,
                                      progress: progress)
     }
 

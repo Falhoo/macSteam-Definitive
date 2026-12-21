@@ -54,8 +54,16 @@ public enum OnlineFixCommand {
         await model.finishPhotonPatch(appID: appID, name: display)
         if !model.fixMessage.isEmpty { print(model.fixMessage) }
         if outcome.installed {
-            let tested = await model.testInstalledFix(appID: appID, name: display) { print($0) }
-            print(tested)
+            let converted = Store.gameFolder(for: appID, name: display)
+                .map { DLLToDylib.hasConversion(inGameFolder: $0) } ?? false
+            if converted {
+                // The converter already verified every exported symbol with its
+                // dlopen/dlsym probe; no automatic game launch test is needed.
+                print("Converted dylibs passed the export probe; skipping the automatic game launch test.")
+            } else {
+                let tested = await model.testInstalledFix(appID: appID, name: display) { print($0) }
+                print(tested)
+            }
             print("The fix for \(display) is installed.")
         }
         return outcome.installed ? 0 : 1

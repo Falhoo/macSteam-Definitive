@@ -736,7 +736,21 @@ enum DLLToDylib {
 
         var photonIDs: [String] = []
         var photonPatched = false
-        if options.patchPhoton, MacBundlePatch.canPatch(bundle) {
+        var originalPhotonApplied = false
+        if options.patchPhoton {
+            let report = SomeAppPhotonPatches.apply(
+                appID: session.appID, name: session.name,
+                gameFolder: session.gameFolder, bundle: bundle)
+            if report.applied {
+                originalPhotonApplied = true
+                photonPatched = true
+                photonIDs = report.photonIDs
+                if let note = report.note { notes.append(note) }
+            } else if let note = report.note {
+                notes.append(note)
+            }
+        }
+        if options.patchPhoton, !originalPhotonApplied, MacBundlePatch.canPatch(bundle) {
             do {
                 _ = try MacBundlePatch.setEnabled(true, app: bundle)
                 photonPatched = true
@@ -744,7 +758,7 @@ enum DLLToDylib {
             } catch {
                 notes.append("Photon patch skipped: \(error.localizedDescription)")
             }
-        } else if session.config.photonIntegration {
+        } else if options.patchPhoton, !originalPhotonApplied, session.config.photonIntegration {
             notes.append("Photon integration is requested by OnlineFix.ini; no Photon app id was found to patch, so Spacewar (480) routing is the native fix.")
         }
 
@@ -849,7 +863,10 @@ enum DLLToDylib {
             + "(\(converted.reduce(0) { $0 + $1.resolvedExports })/"
             + "\(converted.reduce(0) { $0 + $1.expectedExports.count }) exports verified) "
             + "and installed them into \(bundle.lastPathComponent)."
-            + (photonPatched ? " Photon app id patched." : " Spacewar (480) routing is set.")
+            + (originalPhotonApplied
+                ? " Applied the original SomeAppOnlineFix Photon patch."
+                : (photonPatched ? " Photon app id patched." : " Spacewar (480) routing is set."))
+            + " The dylibs passed their export probe, so the game was not launched for an automatic test."
         return Result(sessionID: session.id, outputRoot: session.outputRoot,
                       converted: converted, installed: true, bundle: bundle,
                       written: written, photonIDs: photonIDs,
@@ -911,11 +928,19 @@ enum DLLToDylib {
                 restored += 1
             }
         }
+        // The original SomeAppOnlineFix game-specific Photon patches keep their own
+        // backups (and, for PICO PARK 2, live outside the converter's written list).
+        // Ask their own C implementations to put those files back too.
+        var originalRestored = false
+        if let id = info?.appID ?? record?.id {
+            SomeAppPhotonPatches.restore(appID: id, gameFolder: folder, bundle: bundle)
+            originalRestored = true
+        }
         let dylibDir = bundle.appendingPathComponent("Contents/Frameworks/OnlineFixDylibs", isDirectory: true)
         if Paths.fm.fileExists(atPath: dylibDir.path) {
             try? Paths.fm.removeItem(at: dylibDir)
         }
-        if restored > 0 {
+        if restored > 0 || originalRestored {
             try? PhotonPatch.resign(bundle)
         }
         return restored

@@ -1221,16 +1221,10 @@ struct PatchSheetView: View {
                 Button("Install from archive") { model.importFix() }
                     .buttonStyle(.glass)
                     .disabled(model.busy || model.archiveURL == nil || OnlineFixAvailability.isBroken)
-                Toggle("Test the game after install", isOn: Binding(
-                    get: { model.testAfterInstall },
-                    set: { model.setTestAfterInstall($0) }))
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .disabled(model.busy)
-                Text("The game opens once for up to two minutes so the fix can be checked. "
-                     + "You can cancel.")
+                Text("The game is not launched automatically after install. The converter verifies every converted dylib export in-process before installing; use Test later if you want to check the game's online connection.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 15)

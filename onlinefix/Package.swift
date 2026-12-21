@@ -15,8 +15,17 @@ let package = Package(
     ],
     targets: [
         .target(
+            name: "OnlineFixPatches",
+            path: "Sources/OnlineFixPatches",
+            publicHeadersPath: "include",
+            linkerSettings: [.linkedFramework("CoreFoundation")]
+        ),
+        .target(
             name: "OnlineFixApp",
-            dependencies: [.product(name: "GlassUI", package: "glass-ui")],
+            dependencies: [
+                .product(name: "GlassUI", package: "glass-ui"),
+                "OnlineFixPatches",
+            ],
             path: "Sources/OnlineFixApp",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),

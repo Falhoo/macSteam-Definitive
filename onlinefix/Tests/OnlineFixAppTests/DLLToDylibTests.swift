@@ -261,4 +261,26 @@ struct DLLToDylibTests {
         #expect(plan.converted.count == 1)
         #expect(plan.converted[0].resolvedExports == 193)
     }
+
+    @Test
+    func originalSomeAppPhotonPatchesAreLinkedAndValidateInputs() throws {
+        // The original SomeAppOnlineFix C patches are compiled unchanged into the
+        // package. These checks exercise the bridge and the same guards the C
+        // implementations enforce before touching any game files.
+        #expect(SomeAppPhotonPatches.validRepoIDs(realtime: "12345678-1234-4321-abcd-123456789abc",
+                                                 voice: ""))
+        #expect(!SomeAppPhotonPatches.validRepoIDs(realtime: "bad", voice: ""))
+        #expect(!SomeAppPhotonPatches.validRepoIDs(realtime: "", voice: ""))
+        #expect(!SomeAppPhotonPatches.validRepoIDs(
+            realtime: "99515094-45b7-4c98-ab70-a448c548c83d", voice: ""))
+        let missing = FileManager.default.temporaryDirectory
+            .appendingPathComponent("of-missing-\(UUID().uuidString)", isDirectory: true)
+        #expect(SomeAppPhotonPatches.phasmophobiaAppID(folder: missing) == nil)
+        #expect(SomeAppPhotonPatches.repoAppIDs(folder: missing) == nil)
+        #expect(SomeAppPhotonPatches.picoPark2Enabled(app: missing.appendingPathComponent("Game.app")) == nil)
+        let report = SomeAppPhotonPatches.apply(appID: 424242, name: "Test",
+                                                gameFolder: missing, bundle: nil)
+        #expect(!report.applied)
+        #expect(report.note == nil)
+    }
 }

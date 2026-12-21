@@ -823,15 +823,8 @@ final class AppModel: ObservableObject {
     private func applyFix(game: ManagedGame, folder: FixSource.FolderMatch,
                           note: @escaping @Sendable (String) -> Void) async {
         var downloadDir: URL?
-        let control = LaunchTest.Control()
-        if testAfterInstall {
-            launchTestControl = control
-            launchTestRunning = true
-        }
         defer {
             if let downloadDir { try? Paths.fm.removeItem(at: downloadDir) }
-            launchTestRunning = false
-            launchTestControl = nil
         }
         do {
             let archives = try await FixSource.fixArchives(inFolder: folder.url, progress: note)
@@ -1593,12 +1586,17 @@ final class AppModel: ObservableObject {
                     if launchTestControl === control { launchTestControl = nil }
                 }
             }
-            let outcome = try await FixService.installAndTest(
+            var outcome = try await FixService.installAndTest(
                 appID: appID, name: display,
                 archive: entry, password: FixSource.defaultPassword,
                 photonRealtime: photon.0, photonVoice: photon.1,
                 test: test, control: control,
                 progress: progress)
+            if outcome.error == nil, outcome.installed {
+                let original = SomeAppPhotonPatches.apply(
+                    appID: appID, name: display, gameFolder: gameFolder, bundle: nil)
+                if let note = original.note { outcome.notes.append(note) }
+            }
             recordFix(outcome, for: game)
             let identity = outcome.keepRealAppID
                 ? "its own AppID, which Steam's relay needs"
@@ -1642,6 +1640,14 @@ final class AppModel: ObservableObject {
             var restored = 0
             let folder = Store.gameFolder(for: appID, name: name)
             do {
+                if let folder {
+                    // Restore any original SomeAppOnlineFix game-specific Photon
+                    // patch first; its own backups live in the game folder or beside
+                    // the Mac bundle and are removed by its own C implementation.
+                    SomeAppPhotonPatches.restore(
+                        appID: appID, gameFolder: folder,
+                        bundle: FixInstaller.nativeMacBundle(in: folder))
+                }
                 if let folder, DLLToDylib.hasConversion(inGameFolder: folder) {
                     restored = try DLLToDylib.uninstall(record: record, folder: folder)
                 } else if let folder, FixPack.hasPack(in: folder) {

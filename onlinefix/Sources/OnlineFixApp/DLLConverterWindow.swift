@@ -104,10 +104,15 @@ final class DLLConverterModel: ObservableObject {
                         })
                 }.value
                 if outcome.error == nil && outcome.installed {
+                    var recorded = outcome
+                    let original = SomeAppPhotonPatches.apply(
+                        appID: session.appID, name: session.name,
+                        gameFolder: session.gameFolder, bundle: nil)
+                    if let note = original.note { recorded.notes.append(note) }
                     OnlineFixEmbed.recordOutcome(
                         appID: session.appID, name: session.name,
-                        outcome: outcome, routeAsSpacewar: !outcome.keepRealAppID)
-                    self.windowsFallbackMessage = outcome.message
+                        outcome: recorded, routeAsSpacewar: !recorded.keepRealAppID)
+                    self.windowsFallbackMessage = recorded.message
                     self.status = "Windows OnlineFix installed for \(session.name)."
                 } else {
                     self.error = outcome.error ?? outcome.message
@@ -306,11 +311,11 @@ struct DLLConverterView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Toggle("Install converted dylibs into the native game bundle", isOn: $model.installIntoGame)
                     .disabled(model.busy || session.bundle == nil)
-                Toggle("Patch Photon app id / auth in the native bundle", isOn: $model.patchPhoton)
+                Toggle("Apply OnlineFix Photon patches (original SomeAppOnlineFix patches first)", isOn: $model.patchPhoton)
                     .disabled(model.busy || session.bundle == nil)
                 Toggle("Route the game as Spacewar (480) for OnlineFix matching", isOn: $model.routeAsSpacewar)
                     .disabled(model.busy)
-                Text("The original executable and Steam API are backed up as *.onlinefix-backup. The converted dylibs are loaded on every launch through a tiny wrapper, and log to ~/Library/Application Support/macSteam/OnlineFixConverter/loaded.log. Normal OnlineFix Uninstall restores the originals.")
+                Text("The original executable and Steam API are backed up as *.onlinefix-backup. The converted dylibs are loaded on every launch through a tiny wrapper, and log to ~/Library/Application Support/macSteam/OnlineFixConverter/loaded.log. Every export is verified in-process before install; when the probe passes, the game is not launched for an automatic test. Normal OnlineFix Uninstall restores the originals and the original Photon patch backups.")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -360,7 +365,7 @@ struct DLLConverterView: View {
                       systemImage: resolved == expected ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
                     .foregroundStyle(resolved == expected ? .green : .orange)
                 Text(result.installed
-                     ? "Installed into \(result.bundle?.lastPathComponent ?? "the game"). Launch the game from Steam; the converted dylibs load automatically."
+                     ? "Installed into \(result.bundle?.lastPathComponent ?? "the game"). The export probe passed, so the game was not automatically launched or tested. Launch it from Steam when you want to play; the converted dylibs load automatically."
                      : "Preview built in \(result.outputRoot.path). Nothing was installed into the game.")
                     .font(.callout).foregroundStyle(.secondary)
                 ForEach(Array(result.converted.enumerated()), id: \.offset) { _, item in
