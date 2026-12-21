@@ -261,12 +261,52 @@ final class AppModel: ObservableObject {
         refresh()
     }
 
-    /// Feeds the inline percentage bar in the manager without opening any window.
+    /// Feeds the inline percentage bar and status text without opening any window.
     private func makeProgressRelay() -> InstallProgressRelay {
-        InstallProgressRelay { [weak self] _, fraction in
-            guard let fraction else { return }
-            Task { @MainActor [weak self] in self?.installProgress = fraction }
+        InstallProgressRelay { [weak self] text, fraction in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if !text.isEmpty, !text.hasPrefix("✗ FAILED") { self.fixMessage = text }
+                if let fraction { self.installProgress = fraction }
+            }
         }
+    }
+
+    /// Downloads an archive through the original OnlineFix install path (extract,
+    /// build, apply for Wine/NotProton), then applies the original SomeAppOnlineFix
+    /// Photon patches. No installer window opens.
+    private func installArchiveDirect(appID: Int, name: String, archive: URL,
+                                      password: String?,
+                                      relay: InstallProgressRelay) async throws -> String {
+        let photon = photonTargets(appID: appID)
+        let report: @Sendable (String) -> Void = { relay.report($0) }
+        var outcome = try await FixService.installAndTest(
+            appID: appID, name: name, archive: archive, password: password,
+            photonRealtime: photon.0, photonVoice: photon.1,
+            test: false, control: LaunchTest.Control(),
+            progress: report)
+        if let error = outcome.error { throw ManagerError(error) }
+        guard outcome.installed else {
+            throw ManagerError(outcome.message.isEmpty
+                ? "The OnlineFix install did not complete." : outcome.message)
+        }
+        if let folder = Store.gameFolder(for: appID, name: name) {
+            let bundle = FixInstaller.nativeMacBundle(in: folder)
+            let original = SomeAppPhotonPatches.apply(
+                appID: appID, name: name, gameFolder: folder, bundle: bundle)
+            if let note = original.note { outcome.notes.append(note) }
+        }
+        if let game = games.first(where: { $0.id == appID }) {
+            recordFix(outcome, for: game)
+            storeSetKeepRealAppID(outcome.keepRealAppID, appID: appID, name: name)
+        }
+        let identity = outcome.keepRealAppID
+            ? "its own AppID, which Steam's relay needs"
+            : "AppID 480"
+        let message = outcome.message
+            + " Launch \(name) from Steam. It runs as \(identity)."
+        relay.finish(message)
+        return message
     }
 
     // MARK: - Games
@@ -722,25 +762,14 @@ final class AppModel: ObservableObject {
         fixMessage = ""
         let password = archivePassword.isEmpty ? nil : archivePassword
         let relay = makeProgressRelay()
-        let note: @Sendable (String) -> Void = { [weak self] text in
-            self?.showProgress(text)
-            relay.report(text)
-        }
         Task { @MainActor in
             do {
-                let session = try await DLLToDylib.stageArchive(
+                let message = try await self.installArchiveDirect(
                     appID: game.id, name: game.name,
-                    archive: archiveURL, password: password,
-                    gameFolder: folder, progress: note)
-                relay.set("Extracted and analyzed the package; opening the converter window…",
-                          fraction: 0.95)
-                DLLConverterWindowController.shared.show(session: session)
-                let message = "Extracted \(archiveURL.lastPathComponent). "
-                    + "Finish converting the DLLs in the DLL → dylib installer window."
-                self.fixMessage = message
-                relay.finish("Package ready — converter window opened.")
+                    archive: archiveURL, password: password, relay: relay)
+                self.fixMessage = "Extracted \(archiveURL.lastPathComponent). " + message
             } catch {
-                self.showProgress(error.localizedDescription)
+                self.fixMessage = error.localizedDescription
                 relay.fail(error.localizedDescription)
             }
             self.finishBusyOperation()
@@ -877,22 +906,14 @@ final class AppModel: ObservableObject {
                 throw ManagerError("The server returned no archives for \(game.name).")
             }
 
-            guard let gameFolder = folderURL ?? Store.gameFolder(for: game.id, name: game.name) else {
+            guard folderURL != nil || Store.gameFolder(for: game.id, name: game.name) != nil else {
                 throw ManagerError("Install \(game.name) in Steam first; OnlineFix needs its game folder.")
             }
-            activeRelay.set("Extracting the fix package…", fraction: 0.32)
-            let session = try await DLLToDylib.stageArchive(
+            let message = try await installArchiveDirect(
                 appID: game.id, name: game.name,
-                archive: entry, password: FixSource.defaultPassword,
-                gameFolder: gameFolder, progress: note)
-            activeRelay.set("Extracted and analyzed the package; opening the converter window…",
-                            fraction: 0.95)
-            DLLConverterWindowController.shared.show(session: session)
+                archive: entry, password: FixSource.defaultPassword, relay: activeRelay)
             let matched = folder.isExact ? "" : " (matched “\(folder.name)” on online-fix.me)"
-            let message = "Downloaded \(entry.lastPathComponent) from online-fix.me\(matched). "
-                + "Finish converting the DLLs in the DLL → dylib installer window."
-            fixMessage = message
-            activeRelay.finish("Package ready — converter window opened.")
+            fixMessage = "Downloaded \(entry.lastPathComponent) from online-fix.me\(matched). " + message
         } catch {
             let message = "Auto-fetch failed: \(error.localizedDescription)\n"
                 + "\(game.name) stays in My Games and starts as itself until its fix "
@@ -1472,8 +1493,8 @@ final class AppModel: ObservableObject {
     func installFromStore(appID: Int, name: String, imageURL: String? = nil,
                           folderName: String? = nil, confirmed: Bool = false,
                           testAfterInstall: Bool = false,
-                          interactiveConverter: Bool = true,
-                          progress: @escaping @Sendable (String) -> Void = { _ in })
+                          progress: @escaping @Sendable (String) -> Void = { _ in },
+                          fraction: @escaping @Sendable (Double) -> Void = { _ in })
         async -> OnlineFixStoreOutcome {
         guard !busy else {
             return OnlineFixStoreOutcome(message: nil, error: "Another OnlineFix operation is already running.",
@@ -1496,12 +1517,9 @@ final class AppModel: ObservableObject {
             return OnlineFixStoreOutcome(message: nil, error: Store.notInstalledMessage,
                                          needsGame: true, installed: false)
         }
-        // The package is always downloaded from online-fix.me and handed to the
-        // DLL → dylib converter installer. Native builds get the converted dylibs
-        // installed into their .app; Windows-only builds offer both the preview
-        // conversion and the original Wine/NotProton install in the same window.
-        // A fix can install and still never connect. Ask before downloading it when
-        // the game's own files say it may not work.
+        // Download the fix from online-fix.me and install it with the original
+        // path (no installer window). A fix can install and still never connect;
+        // ask before downloading it when the game's own files say it may not work.
         let compatibility = FixCompatibility.check(appID: appID, name: display, folder: folder)
         if compatibility.needsConfirmation, !confirmed {
             return OnlineFixStoreOutcome(
@@ -1509,20 +1527,21 @@ final class AppModel: ObservableObject {
                 confirmation: compatibility.title + ". " + compatibility.reason)
         }
         addGameIfNeeded(id: appID, name: display, imageURL: imageURL)
-        guard let game = games.first(where: { $0.id == appID }) else {
+        guard games.contains(where: { $0.id == appID }) else {
             return OnlineFixStoreOutcome(message: nil,
                                          error: "The game could not be added to My Games.",
                                          needsGame: false, installed: false)
         }
 
         // Progress stays inline (the store card's percentage bar and the app's
-        // status bar). The converter window is still opened in the windowed app by
-        // the handoff when staging finishes.
-        let progressRelay = makeProgressRelay()
-        let report: @Sendable (String) -> Void = { text in
+        // status bar); no separate installer window is opened.
+        let progressRelay = InstallProgressRelay { [weak self] text, value in
+            if let value { fraction(min(max(value, 0), 1)) }
             progress(text)
-            progressRelay.report(text)
+            guard let value else { return }
+            Task { @MainActor [weak self] in self?.installProgress = value }
         }
+        let report: @Sendable (String) -> Void = { progressRelay.report($0) }
 
         var downloadDir: URL?
         defer {
@@ -1580,94 +1599,9 @@ final class AppModel: ObservableObject {
                 throw ManagerError("The server returned no fix archives for \(display).")
             }
 
-            report("Extracting \(entry.lastPathComponent)…")
-            guard let gameFolder = Store.gameFolder(for: appID, name: display) else {
-                throw ManagerError("Install \(display) in Steam first; OnlineFix needs its game folder.")
-            }
-            let session = try await DLLToDylib.stageArchive(
-                appID: appID, name: display,
-                archive: entry, password: FixSource.defaultPassword,
-                gameFolder: gameFolder, progress: report)
-            progressRelay.set("Analyzed package; opening the converter window…", fraction: 0.95)
-            if interactiveConverter {
-                DLLConverterWindowController.shared.show(session: session)
-                let message: String
-                if session.bundle != nil {
-                    message = "Downloaded \(entry.lastPathComponent) from online-fix.me and "
-                        + "opened the DLL → dylib installer for \(display). Choose Convert & Install "
-                        + "to turn the Windows DLLs into native dylibs and install them into the app."
-                } else {
-                    message = "Downloaded \(entry.lastPathComponent) from online-fix.me and "
-                        + "opened the DLL → dylib installer for \(display). This folder has no native "
-                        + "macOS build; the installer can still convert the DLLs and offers the Windows OnlineFix install."
-                }
-                progressRelay.finish("Package ready — converter window opened.")
-                return OnlineFixStoreOutcome(message: message, error: nil,
-                                             needsGame: false, installed: false,
-                                             converterOpened: true)
-            }
-            if session.bundle != nil {
-                let result = try await DLLToDylib.convert(session)
-                recordFix(result.outcome, for: game)
-                if result.installed {
-                    storeSetKeepRealAppID(result.outcome.keepRealAppID,
-                                          appID: appID, name: display)
-                }
-                progressRelay.finish(result.message)
-                let message = result.message
-                    + " Launch \(display) from Steam. It runs as AppID 480."
-                return OnlineFixStoreOutcome(message: message, error: nil,
-                                             needsGame: false, installed: result.installed)
-            }
-            report("Installing \(entry.lastPathComponent) for the Windows build…")
-            let photon = photonTargets(appID: appID)
-            let test = testAfterInstall && self.testAfterInstall
-            let control = LaunchTest.Control()
-            if test {
-                launchTestControl = control
-                launchTestRunning = true
-            }
-            defer {
-                if test {
-                    launchTestRunning = false
-                    if launchTestControl === control { launchTestControl = nil }
-                }
-            }
-            var outcome = try await FixService.installAndTest(
-                appID: appID, name: display,
-                archive: entry, password: FixSource.defaultPassword,
-                photonRealtime: photon.0, photonVoice: photon.1,
-                test: test, control: control,
-                progress: report)
-            if outcome.error == nil, outcome.installed {
-                let original = SomeAppPhotonPatches.apply(
-                    appID: appID, name: display, gameFolder: gameFolder, bundle: nil)
-                if let note = original.note { outcome.notes.append(note) }
-            }
-            if let error = outcome.error {
-                progressRelay.fail(error)
-                return OnlineFixStoreOutcome(message: nil, error: error,
-                                             needsGame: false, installed: false)
-            }
-            guard outcome.installed else {
-                let message = outcome.message
-                progressRelay.fail(message)
-                return OnlineFixStoreOutcome(message: nil, error: message,
-                                             needsGame: false, installed: false)
-            }
-            recordFix(outcome, for: game)
-            let identity = outcome.keepRealAppID
-                ? "its own AppID, which Steam's relay needs"
-                : "AppID 480"
-            let untested = !outcome.keepRealAppID
-                && (!test || outcome.launchTest?.outcome != .launched)
-            let message = outcome.message
-                + (untested
-                    ? " Spacewar (480) routing is set, but this install did not confirm the "
-                      + "online connection. Press Test to launch it once and check."
-                    : "")
-                + " Launch \(display) from Steam. It runs as \(identity)."
-            progressRelay.finish("OnlineFix installed for \(display).")
+            let message = try await installArchiveDirect(
+                appID: appID, name: display, archive: entry,
+                password: FixSource.defaultPassword, relay: progressRelay)
             return OnlineFixStoreOutcome(message: message, error: nil,
                                          needsGame: false, installed: true)
         } catch {

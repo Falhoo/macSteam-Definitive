@@ -162,13 +162,16 @@ enum OnlineFixInstallHandoff {
             activeID = request.id
             let id = request.id
             let progress: @Sendable (String) -> Void = { line in
-                appendProgress(id, line)
+                appendProgress(id, line, fraction: incomingFraction(id))
+            }
+            let fraction: @Sendable (Double) -> Void = { value in
+                setIncomingFraction(id, value)
             }
             Task { @MainActor in
                 let outcome = await OnlineFixEmbed.storeInstall(
                     appID: request.appID, name: request.name,
                     folderName: request.folderName, confirmed: request.confirmed,
-                    progress: progress)
+                    progress: progress, fraction: fraction)
                 writeResponse(id: id, outcome: outcome)
                 activeID = nil
                 // Let the store card's owner read the response before the next one.
@@ -182,14 +185,28 @@ enum OnlineFixInstallHandoff {
     @MainActor private static var activeID: String?
 
     nonisolated(unsafe) private static var lastFraction: [String: Double] = [:]
+    nonisolated(unsafe) private static var incomingFractions: [String: Double] = [:]
 
-    private static func appendProgress(_ id: String, _ line: String) {
+    private static func setIncomingFraction(_ id: String, _ value: Double) {
+        progressLock.lock()
+        incomingFractions[id] = min(max(value, 0), 1)
+        progressLock.unlock()
+    }
+
+    private static func incomingFraction(_ id: String) -> Double? {
+        progressLock.lock()
+        defer { progressLock.unlock() }
+        return incomingFractions[id]
+    }
+
+    private static func appendProgress(_ id: String, _ line: String, fraction explicit: Double? = nil) {
         progressLock.lock()
         defer { progressLock.unlock() }
         let clean = line.replacingOccurrences(of: "\n", with: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return }
-        let fraction = OnlineFixProgress.fraction(for: clean)
+        let fraction = explicit
+            ?? OnlineFixProgress.fraction(for: clean)
             ?? lastFraction[id] ?? 0
         lastFraction[id] = fraction
         let encoded = String(format: "%.4f\t%@\n", fraction, clean)
@@ -234,6 +251,7 @@ enum OnlineFixInstallHandoff {
     private static func writeResponse(id: String, outcome: OnlineFixStoreOutcome) {
         progressLock.lock()
         lastFraction.removeValue(forKey: id)
+        incomingFractions.removeValue(forKey: id)
         progressLock.unlock()
         let response = Response(id: id, outcome: outcome, error: outcome.error)
         let encoder = JSONEncoder()

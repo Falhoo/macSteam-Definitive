@@ -42,7 +42,6 @@ public enum OnlineFixCommand {
             ? (model.games.first { $0.id == appID }?.name ?? "App \(appID)")
             : name
         let outcome = await model.installFromStore(appID: appID, name: display, confirmed: true,
-                                                   interactiveConverter: false,
                                                    progress: { print($0) })
         if let error = outcome.error {
             FileHandle.standardError.write(Data((error + "\n").utf8))
