@@ -207,15 +207,16 @@ final class AppsPropertiesModel: ObservableObject {
         let appID = appID
         Task { @MainActor [weak self] in
             let outcome = await OnlineFixEmbed.storeInstall(
-                appID: appID, name: name, confirmed: confirmed) { [weak self] text in
-                Task { @MainActor in
-                    self?.onlineMessage = text
-                    if let fraction = OnlineFixProgress.fraction(for: text) {
-                        self?.onlineInstallProgress = fraction
+                appID: appID, name: name, confirmed: confirmed,
+                progress: { [weak self] text in
+                    Task { @MainActor in
+                        self?.onlineMessage = text
+                        if text.hasPrefix("Testing the game") { self?.onlineTesting = true }
                     }
-                    if text.hasPrefix("Testing the game") { self?.onlineTesting = true }
-                }
-            }
+                },
+                fraction: { [weak self] value in
+                    Task { @MainActor in self?.onlineInstallProgress = value }
+                })
             guard let self else { return }
             self.onlineBusy = false
             self.onlineInstallProgress = nil

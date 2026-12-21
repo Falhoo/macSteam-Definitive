@@ -261,12 +261,89 @@ final class AppModel: ObservableObject {
         refresh()
     }
 
-    /// Feeds the inline percentage bar in the manager without opening any window.
+    /// Feeds the inline percentage bar and status text without opening any window.
     private func makeProgressRelay() -> InstallProgressRelay {
-        InstallProgressRelay { [weak self] _, fraction in
-            guard let fraction else { return }
-            Task { @MainActor [weak self] in self?.installProgress = fraction }
+        InstallProgressRelay { [weak self] text, fraction in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if !text.isEmpty, !text.hasPrefix("✗ FAILED") {
+                    self.fixMessage = text
+                }
+                if let fraction { self.installProgress = fraction }
+            }
         }
+    }
+
+    struct StagedInstallResult {
+        let message: String
+        let installed: Bool
+    }
+
+    /// Installs an already staged package without showing any installer window:
+    /// native Mac bundles get the converted dylibs, Windows-only games get the
+    /// original PE package installed for Wine/NotProton (with the original
+    /// SomeAppOnlineFix Photon patches applied).
+    @discardableResult
+    func installStagedSession(_ session: DLLToDylib.Session,
+                              game: ManagedGame,
+                              relay: InstallProgressRelay) async throws -> StagedInstallResult {
+        if session.bundle != nil {
+            relay.set("Converting Windows DLLs into native macOS dylibs…", fraction: 0.66)
+            let result = try await DLLToDylib.convertReporting(session) { line, fraction in
+                relay.set(line, fraction: 0.66 + 0.34 * min(max(fraction, 0), 1))
+            }
+            guard result.installed else {
+                throw ManagerError(result.message.isEmpty
+                    ? "The converted dylibs were not installed." : result.message)
+            }
+            if games.contains(where: { $0.id == game.id }) {
+                recordFix(result.outcome, for: game)
+                storeSetKeepRealAppID(result.outcome.keepRealAppID,
+                                      appID: game.id, name: game.name)
+            }
+            let identity = result.outcome.keepRealAppID
+                ? "its own AppID, which Steam's relay needs"
+                : "AppID 480"
+            let message = result.message
+                + " Launch \(game.name) from Steam. It runs as \(identity)."
+            relay.finish(message)
+            return StagedInstallResult(message: message, installed: true)
+        }
+
+        // Windows-only game: a Windows .exe cannot load Mach-O dylibs, so install
+        // the original Windows OnlineFix for Wine/NotProton, exactly as the
+        // original SomeAppOnlineFix path did.
+        relay.set("Installing OnlineFix for the Windows build (Wine/NotProton)…", fraction: 0.66)
+        let outcome = try await Task.detached(priority: .userInitiated) {
+            try FixService.install(
+                appID: session.appID, name: session.name,
+                root: session.packageRoot, packageName: session.packageName,
+                progress: { line in
+                    let inner = OnlineFixProgress.fraction(for: line) ?? 0.1
+                    relay.set(line, fraction: 0.66 + 0.34 * min(max(inner, 0), 1))
+                })
+        }.value
+        if let error = outcome.error { throw ManagerError(error) }
+        guard outcome.installed else {
+            throw ManagerError(outcome.message.isEmpty
+                ? "The Windows OnlineFix install did not complete." : outcome.message)
+        }
+        var recorded = outcome
+        let original = SomeAppPhotonPatches.apply(
+            appID: session.appID, name: session.name,
+            gameFolder: session.gameFolder, bundle: nil)
+        if let note = original.note { recorded.notes.append(note) }
+        if games.contains(where: { $0.id == game.id }) {
+            recordFix(recorded, for: game)
+            storeSetKeepRealAppID(recorded.keepRealAppID, appID: game.id, name: game.name)
+        }
+        let identity = recorded.keepRealAppID
+            ? "its own AppID, which Steam's relay needs"
+            : "AppID 480"
+        let message = recorded.message
+            + " Launch \(game.name) from Steam. It runs as \(identity)."
+        relay.finish(message)
+        return StagedInstallResult(message: message, installed: true)
     }
 
     // MARK: - Games
@@ -722,25 +799,16 @@ final class AppModel: ObservableObject {
         fixMessage = ""
         let password = archivePassword.isEmpty ? nil : archivePassword
         let relay = makeProgressRelay()
-        let note: @Sendable (String) -> Void = { [weak self] text in
-            self?.showProgress(text)
-            relay.report(text)
-        }
         Task { @MainActor in
             do {
                 let session = try await DLLToDylib.stageArchive(
                     appID: game.id, name: game.name,
                     archive: archiveURL, password: password,
-                    gameFolder: folder, progress: note)
-                relay.set("Extracted and analyzed the package; opening the converter window…",
-                          fraction: 0.95)
-                DLLConverterWindowController.shared.show(session: session)
-                let message = "Extracted \(archiveURL.lastPathComponent). "
-                    + "Finish converting the DLLs in the DLL → dylib installer window."
-                self.fixMessage = message
-                relay.finish("Package ready — converter window opened.")
+                    gameFolder: folder, progress: { relay.report($0) })
+                let result = try await self.installStagedSession(session, game: game, relay: relay)
+                self.fixMessage = "Extracted \(archiveURL.lastPathComponent). " + result.message
             } catch {
-                self.showProgress(error.localizedDescription)
+                self.fixMessage = error.localizedDescription
                 relay.fail(error.localizedDescription)
             }
             self.finishBusyOperation()
@@ -781,7 +849,6 @@ final class AppModel: ObservableObject {
 
         Task { @MainActor in
             let note: @Sendable (String) -> Void = { text in
-                self.showProgress(text)
                 relay.report(text)
             }
             let matches = await FixSource.findFolders(for: game.name, progress: note)
@@ -828,7 +895,6 @@ final class AppModel: ObservableObject {
         Task { @MainActor in
             let relay = self.makeProgressRelay()
             let note: @Sendable (String) -> Void = { text in
-                self.showProgress(text)
                 relay.report(text)
             }
             await applyFix(game: game, folder: match, note: note, relay: relay)
@@ -885,14 +951,10 @@ final class AppModel: ObservableObject {
                 appID: game.id, name: game.name,
                 archive: entry, password: FixSource.defaultPassword,
                 gameFolder: gameFolder, progress: note)
-            activeRelay.set("Extracted and analyzed the package; opening the converter window…",
-                            fraction: 0.95)
-            DLLConverterWindowController.shared.show(session: session)
+            let result = try await installStagedSession(session, game: game, relay: activeRelay)
             let matched = folder.isExact ? "" : " (matched “\(folder.name)” on online-fix.me)"
-            let message = "Downloaded \(entry.lastPathComponent) from online-fix.me\(matched). "
-                + "Finish converting the DLLs in the DLL → dylib installer window."
-            fixMessage = message
-            activeRelay.finish("Package ready — converter window opened.")
+            fixMessage = "Downloaded \(entry.lastPathComponent) from online-fix.me\(matched). "
+                + result.message
         } catch {
             let message = "Auto-fetch failed: \(error.localizedDescription)\n"
                 + "\(game.name) stays in My Games and starts as itself until its fix "
@@ -1472,8 +1534,8 @@ final class AppModel: ObservableObject {
     func installFromStore(appID: Int, name: String, imageURL: String? = nil,
                           folderName: String? = nil, confirmed: Bool = false,
                           testAfterInstall: Bool = false,
-                          interactiveConverter: Bool = true,
-                          progress: @escaping @Sendable (String) -> Void = { _ in })
+                          progress: @escaping @Sendable (String) -> Void = { _ in },
+                          fraction: @escaping @Sendable (Double) -> Void = { _ in })
         async -> OnlineFixStoreOutcome {
         guard !busy else {
             return OnlineFixStoreOutcome(message: nil, error: "Another OnlineFix operation is already running.",
@@ -1496,10 +1558,9 @@ final class AppModel: ObservableObject {
             return OnlineFixStoreOutcome(message: nil, error: Store.notInstalledMessage,
                                          needsGame: true, installed: false)
         }
-        // The package is always downloaded from online-fix.me and handed to the
-        // DLL → dylib converter installer. Native builds get the converted dylibs
-        // installed into their .app; Windows-only builds offer both the preview
-        // conversion and the original Wine/NotProton install in the same window.
+        // The package is always downloaded from online-fix.me and installed
+        // automatically: native builds get converted dylibs, Windows-only builds
+        // get the original Wine/NotProton install. No installer window is opened.
         // A fix can install and still never connect. Ask before downloading it when
         // the game's own files say it may not work.
         let compatibility = FixCompatibility.check(appID: appID, name: display, folder: folder)
@@ -1516,13 +1577,14 @@ final class AppModel: ObservableObject {
         }
 
         // Progress stays inline (the store card's percentage bar and the app's
-        // status bar). The converter window is still opened in the windowed app by
-        // the handoff when staging finishes.
-        let progressRelay = makeProgressRelay()
-        let report: @Sendable (String) -> Void = { text in
+        // status bar); no separate installer window is opened.
+        let progressRelay = InstallProgressRelay { [weak self] text, value in
+            if let value { fraction(min(max(value, 0), 1)) }
             progress(text)
-            progressRelay.report(text)
+            guard let value else { return }
+            Task { @MainActor [weak self] in self?.installProgress = value }
         }
+        let report: @Sendable (String) -> Void = { progressRelay.report($0) }
 
         var downloadDir: URL?
         defer {
@@ -1588,88 +1650,9 @@ final class AppModel: ObservableObject {
                 appID: appID, name: display,
                 archive: entry, password: FixSource.defaultPassword,
                 gameFolder: gameFolder, progress: report)
-            progressRelay.set("Analyzed package; opening the converter window…", fraction: 0.95)
-            if interactiveConverter {
-                DLLConverterWindowController.shared.show(session: session)
-                let message: String
-                if session.bundle != nil {
-                    message = "Downloaded \(entry.lastPathComponent) from online-fix.me and "
-                        + "opened the DLL → dylib installer for \(display). Choose Convert & Install "
-                        + "to turn the Windows DLLs into native dylibs and install them into the app."
-                } else {
-                    message = "Downloaded \(entry.lastPathComponent) from online-fix.me and "
-                        + "opened the DLL → dylib installer for \(display). This folder has no native "
-                        + "macOS build; the installer can still convert the DLLs and offers the Windows OnlineFix install."
-                }
-                progressRelay.finish("Package ready — converter window opened.")
-                return OnlineFixStoreOutcome(message: message, error: nil,
-                                             needsGame: false, installed: false,
-                                             converterOpened: true)
-            }
-            if session.bundle != nil {
-                let result = try await DLLToDylib.convert(session)
-                recordFix(result.outcome, for: game)
-                if result.installed {
-                    storeSetKeepRealAppID(result.outcome.keepRealAppID,
-                                          appID: appID, name: display)
-                }
-                progressRelay.finish(result.message)
-                let message = result.message
-                    + " Launch \(display) from Steam. It runs as AppID 480."
-                return OnlineFixStoreOutcome(message: message, error: nil,
-                                             needsGame: false, installed: result.installed)
-            }
-            report("Installing \(entry.lastPathComponent) for the Windows build…")
-            let photon = photonTargets(appID: appID)
-            let test = testAfterInstall && self.testAfterInstall
-            let control = LaunchTest.Control()
-            if test {
-                launchTestControl = control
-                launchTestRunning = true
-            }
-            defer {
-                if test {
-                    launchTestRunning = false
-                    if launchTestControl === control { launchTestControl = nil }
-                }
-            }
-            var outcome = try await FixService.installAndTest(
-                appID: appID, name: display,
-                archive: entry, password: FixSource.defaultPassword,
-                photonRealtime: photon.0, photonVoice: photon.1,
-                test: test, control: control,
-                progress: report)
-            if outcome.error == nil, outcome.installed {
-                let original = SomeAppPhotonPatches.apply(
-                    appID: appID, name: display, gameFolder: gameFolder, bundle: nil)
-                if let note = original.note { outcome.notes.append(note) }
-            }
-            if let error = outcome.error {
-                progressRelay.fail(error)
-                return OnlineFixStoreOutcome(message: nil, error: error,
-                                             needsGame: false, installed: false)
-            }
-            guard outcome.installed else {
-                let message = outcome.message
-                progressRelay.fail(message)
-                return OnlineFixStoreOutcome(message: nil, error: message,
-                                             needsGame: false, installed: false)
-            }
-            recordFix(outcome, for: game)
-            let identity = outcome.keepRealAppID
-                ? "its own AppID, which Steam's relay needs"
-                : "AppID 480"
-            let untested = !outcome.keepRealAppID
-                && (!test || outcome.launchTest?.outcome != .launched)
-            let message = outcome.message
-                + (untested
-                    ? " Spacewar (480) routing is set, but this install did not confirm the "
-                      + "online connection. Press Test to launch it once and check."
-                    : "")
-                + " Launch \(display) from Steam. It runs as \(identity)."
-            progressRelay.finish("OnlineFix installed for \(display).")
-            return OnlineFixStoreOutcome(message: message, error: nil,
-                                         needsGame: false, installed: true)
+            let result = try await installStagedSession(session, game: game, relay: progressRelay)
+            return OnlineFixStoreOutcome(message: result.message, error: nil,
+                                         needsGame: false, installed: result.installed)
         } catch {
             // Report the failure to the store card and stop: returning error nil here
             // used to make the card fall through and announce a successful install.

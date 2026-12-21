@@ -28,8 +28,7 @@ public enum OnlineFixProgress {
             return 0.95
         }
         if lower.contains("extracted ") { return 0.76 }
-        if lower.contains("package ready") || lower.contains("converter window opened")
-            || lower.contains("onlinefix installed") {
+        if lower.contains("package ready") || lower.contains("onlinefix installed") {
             return 1.0
         }
         // Converter fallback (Windows/Wine) steps.

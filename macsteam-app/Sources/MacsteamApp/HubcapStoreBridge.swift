@@ -467,8 +467,8 @@ private final class HubcapStorePage {
                 OnlineFixEmbed.storeCancelTest()
                 response = ["stopping": true]
             case "onlinefix-install":
-                // The store bridge is headless; the windowed app owns the progress
-                // and converter windows, so hand the work to it and relay its steps.
+                // The store bridge is headless; the windowed app runs the automatic
+                // conversion/install, so hand it the work and relay steps + percentage.
                 let outcome = await OnlineFixInstallHandoff.runFromStoreBridge(
                     appID: request.appID,
                     name: request.name ?? "",
