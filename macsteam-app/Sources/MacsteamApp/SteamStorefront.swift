@@ -793,7 +793,27 @@ actor SteamStorefrontClient {
         var seen = Set<Int>()
         var searchError: Error?
 
-        if let url = Self.searchURL(term: trimmed) {
+        // Fill the initial grid with up to 150 results. The list endpoint is
+        // paged in 25-row chunks (Steam's offset contract), then art is upgraded
+        // in one metadata batch. Falls back to the small storesearch endpoint.
+        for start in stride(from: 0, to: Self.trendingPageSize, by: Self.searchPageSize) {
+            guard let url = Self.searchListURL(term: trimmed, start: start, count: Self.searchPageSize) else { break }
+            do {
+                let data = try await fetchJSON(url)
+                try Task.checkCancellation()
+                guard let page = StoreParsing.searchResults(data), !page.rows.isEmpty else { break }
+                for row in page.rows {
+                    if seen.insert(row.appID).inserted { results.append(row) }
+                }
+                if results.count >= Self.trendingPageSize { break }
+                if page.total > 0, start + Self.searchPageSize >= page.total { break }
+            } catch {
+                if Task.isCancelled || error is CancellationError { throw CancellationError() }
+                if start == 0 { searchError = error }
+                break
+            }
+        }
+        if results.isEmpty, let url = Self.searchURL(term: trimmed) {
             do {
                 let data = try await fetchJSON(url)
                 try Task.checkCancellation()
@@ -848,12 +868,30 @@ actor SteamStorefrontClient {
         return comps?.url
     }
 
+    /// Store search's list endpoint supports a larger, offset-addressable result
+    /// page than the 25-row `storesearch` JSON. Used to fill the initial 150
+    /// cards when the user searches, while keeping `storesearch` as the fallback.
+    private static func searchListURL(term: String, start: Int, count: Int) -> URL? {
+        var comps = URLComponents(string: "https://store.steampowered.com/search/results/")!
+        comps.queryItems = [
+            URLQueryItem(name: "term", value: term),
+            URLQueryItem(name: "start", value: String(start)),
+            URLQueryItem(name: "count", value: String(count)),
+            URLQueryItem(name: "infinite", value: "1"),
+            URLQueryItem(name: "cc", value: "US"),
+            URLQueryItem(name: "l", value: "english"),
+        ]
+        return comps.url
+    }
+
     // MARK: - Trending
 
-    static let trendingPageSize = 12
+    /// The first Load starts with a useful catalog (6 × 25 server rows), then
+    /// Load More appends another 150 instead of making the user click after 12.
+    static let trendingPageSize = 150
     /// Store search returns 25 rows a page, and `start` must be a multiple of 25.
-    private static let searchPageSize = 25
-    private static let trendingMaxGames = 200
+    static let searchPageSize = 25
+    static let trendingMaxGames = 600
 
     // One list's games fetched so far. Load More reads further into it, and
     // tops it up from the server when it runs short.
@@ -910,10 +948,20 @@ actor SteamStorefrontClient {
         ranksTask = nil
     }
 
+    /// Pure slice used by `page` and by tests; keeps a 150-game initial page
+    /// and subsequent increments identical at the model boundary.
+    static func slice(_ games: [TrendingGame], from start: Int, count: Int,
+                      hasMoreCursor: Bool) -> TrendingPage {
+        let end = min(games.count, start + count)
+        let slice = start < end ? Array(games[start..<end]) : []
+        return TrendingPage(games: slice, hasMore: end < games.count || hasMoreCursor)
+    }
+
     private func page(_ list: TrendingList, from start: Int, count: Int) async throws -> TrendingPage {
         let generation = feedGeneration
-        // Bounded so a list of duplicates can't loop forever.
-        for _ in 0..<6 {
+        // Bounded so a list of duplicates can't loop forever; 150 rows is six
+        // search pages, with headroom for duplicate rows in server responses.
+        for _ in 0..<20 {
             let feed = feeds[list] ?? Feed()
             if feed.games.count >= start + count || feed.cursor == nil { break }
             try await topUp(list, generation: generation)
@@ -921,9 +969,8 @@ actor SteamStorefrontClient {
         try Task.checkCancellation()
         guard generation == feedGeneration else { throw CancellationError() }
         let feed = feeds[list] ?? Feed()
-        let end = min(feed.games.count, start + count)
-        let games = start < end ? Array(feed.games[start..<end]) : []
-        return TrendingPage(games: games, hasMore: end < feed.games.count || feed.cursor != nil)
+        return Self.slice(feed.games, from: start, count: count,
+                          hasMoreCursor: feed.cursor != nil)
     }
 
     // Adds the next server page (or rank chunk) to the list's feed.
@@ -932,22 +979,27 @@ actor SteamStorefrontClient {
         var found: [TrendingGame] = []
         var next: Int?
         switch list {
-        case .newReleases:
-            // featuredcategories lists about 30; page through them on the client.
-            guard let featured = await featured() else { throw StoreError.unavailable }
-            found = featured["new_releases"] ?? []
-        case .topSellers, .specials:
-            let filter = list == .topSellers ? ("filter", "topsellers") : ("specials", "1")
+        case .newReleases, .topSellers, .specials:
+            let filter: String
+            switch list {
+            case .topSellers: filter = "topsellers"
+            case .newReleases: filter = "comingsoon"
+            case .specials: filter = "specials"
+            case .mostPlayed: filter = ""
+            }
             var comps = URLComponents(string: "https://store.steampowered.com/search/results/")!
             comps.queryItems = [
                 URLQueryItem(name: "query", value: ""),
-                URLQueryItem(name: filter.0, value: filter.1),
+                URLQueryItem(name: "filter", value: filter),
                 URLQueryItem(name: "start", value: String(cursor)),
                 URLQueryItem(name: "count", value: String(Self.searchPageSize)),
                 URLQueryItem(name: "infinite", value: "1"),
                 URLQueryItem(name: "cc", value: "US"),
                 URLQueryItem(name: "l", value: "english"),
             ]
+            if list == .specials {
+                comps.queryItems?.append(URLQueryItem(name: "specials", value: "1"))
+            }
             if let data = try? await fetchJSON(comps.url!),
                let result = StoreParsing.searchResults(data), !result.rows.isEmpty {
                 let infos = await SteamStoreClient.shared.resolve(appIDs: result.rows.map(\.appID))
@@ -961,7 +1013,9 @@ actor SteamStorefrontClient {
             } else if cursor == 0 {
                 // Search unavailable: fall back to the short featured list.
                 guard let featured = await featured() else { throw StoreError.unavailable }
-                found = featured[list == .topSellers ? "top_sellers" : "specials"] ?? []
+                let key = list == .topSellers ? "top_sellers"
+                    : list == .newReleases ? "new_releases" : "specials"
+                found = featured[key] ?? []
             } else {
                 throw StoreError.unavailable
             }

@@ -1105,6 +1105,12 @@ struct StoreBrowseView: View {
                     ProgressView().controlSize(.small)
                 }
                 Spacer(minLength: 8)
+                if !model.selectedGames.isEmpty {
+                    Text("\(model.selectedGames.count) loaded")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
                 Text(model.updatedLabel)
                     .font(.caption)
                     .foregroundStyle(.tertiary)
@@ -1145,7 +1151,11 @@ struct StoreBrowseView: View {
                         Text("Loading…").font(.callout).foregroundStyle(.secondary)
                     }
                 } else {
-                    Button("Load More", systemImage: "plus.circle") {
+                    Text("\(model.selectedGames.count) games loaded")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                    Button("Load 150 More", systemImage: "plus.circle") {
                         model.loadMoreTrending()
                     }
                     .buttonStyle(.glassProminent)
@@ -1161,7 +1171,7 @@ struct StoreBrowseView: View {
     private var resultsContent: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
-                Text("Results for “\(model.searchTerm)”")
+                Text("Results for “\(model.searchTerm)” · \(model.results.count) loaded")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)

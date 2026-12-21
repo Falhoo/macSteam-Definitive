@@ -497,3 +497,25 @@ final class SteamStorefrontTests: XCTestCase {
         XCTAssertFalse(StorePrice(finalCents: 0, initialCents: nil, discountPercent: 0, isFree: true).hasDiscount)
     }
 }
+
+
+final class SteamStorefrontPagingTests: XCTestCase {
+    func testTrendingInitialPageBudgetIs150AndMaxIs600() {
+        XCTAssertEqual(SteamStorefrontClient.trendingPageSize, 150)
+        XCTAssertEqual(SteamStorefrontClient.searchPageSize, 25)
+        XCTAssertEqual(SteamStorefrontClient.trendingMaxGames, 600)
+    }
+
+    func testTrendingSliceLoads150AndAppendsAnother150() {
+        let films = (1...400).map { id in
+            TrendingGame(appID: id, name: "Game \(id)", artURL: nil, price: nil, rank: nil)
+        }
+        let first = SteamStorefrontClient.slice(films, from: 0, count: 150, hasMoreCursor: true)
+        XCTAssertEqual(first.games.count, 150)
+        XCTAssertTrue(first.hasMore)
+        let second = SteamStorefrontClient.slice(films, from: 150, count: 150, hasMoreCursor: true)
+        XCTAssertEqual(second.games.count, 150)
+        XCTAssertEqual(second.games.first?.appID, 151)
+        XCTAssertTrue(second.hasMore)
+    }
+}
