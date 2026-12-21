@@ -1,6 +1,6 @@
 // Store page: the Steam storefront (Trending, search, game details) with games added
 // through the Lua source selected in Settings (LuaTools or Hubcap). The add flow and
-// the game's tools (OnlineFix, LuaTools fixes, MacGameFix, restart/remove) live on the
+// the game's tools (OnlineFix, LuaTools fixes, MacGameFix, open-in-library/remove) live on the
 // game's detail page, mirroring the Steam store card's normal behavior.
 import AppKit
 import Combine
@@ -97,12 +97,14 @@ final class StoreModel: ObservableObject {
     private var luaFixesLoadedFor: Int?
     private var luaFixesLoadingFor: Int?
 
-    // MARK: Remove / restart
+    // MARK: Remove / library
 
     @Published private(set) var removing = false
     @Published private(set) var removeMessage = ""
     @Published private(set) var removeTone: StatusTone = .neutral
-    @Published private(set) var restarting = false
+    @Published private(set) var openingLibrary = false
+    @Published private(set) var libraryOpenMessage = ""
+    @Published private(set) var libraryOpenTone: StatusTone = .neutral
 
     // MARK: Tasks
 
@@ -381,6 +383,9 @@ final class StoreModel: ObservableObject {
         addingAppID = nil
         addStatus = ""
         addStatusTone = .neutral
+        libraryOpenMessage = ""
+        libraryOpenTone = .neutral
+        openingLibrary = false
     }
 
     func retryDetail() {
@@ -412,46 +417,29 @@ final class StoreModel: ObservableObject {
         NSWorkspace.shared.open(url)
     }
 
-    /// Launch the installed Steam client and ask its UI to show the game's page.
-    /// Used before adding, so Steam is live and Restart can fetch achievements once added.
-    func openSteam(appID: Int) {
-        if SteamRestarter.steamIsRunning() {
-            Task { _ = await SteamUICompat.openAppPage(appID: appID) }
-            return
-        }
-        if FileManager.default.fileExists(atPath: Paths.steamApp.path) {
-            NSWorkspace.shared.open(Paths.steamApp)
-            Task {
-                let deadline = Date().addingTimeInterval(45)
-                while Date() < deadline {
-                    if SteamRestarter.steamIsRunning() { break }
-                    try? await Task.sleep(for: .milliseconds(500))
-                }
-                guard let pageURL = URL(string: "steam://store/\(appID)") else { return }
-                NSWorkspace.shared.open(pageURL)
+    /// Open this game's library page in Steam. It never quits or relaunches the
+    /// client: it launches Steam if needed and asks the live UI to open the page.
+    /// That is all a newly added game needs for first-boot achievements to work.
+    func openInLibrary(appID: Int, name: String) {
+        guard !openingLibrary else { return }
+        openingLibrary = true
+        libraryOpenTone = .neutral
+        libraryOpenMessage = "Opening \(name) in your Steam library…"
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let opened = await SteamRestarter.openLibrary(appID: appID, name: name)
+            self.openingLibrary = false
+            if opened {
+                self.libraryOpenTone = .ok
+                self.libraryOpenMessage = "Opened \(name) in your Steam library."
+            } else {
+                self.libraryOpenTone = .warn
+                self.libraryOpenMessage = "Could not open the game's library page. Make sure Steam is installed and try again."
             }
-        } else if let pageURL = URL(string: "steam://store/\(appID)") {
-            NSWorkspace.shared.open(pageURL)
         }
     }
 
     // MARK: Add flow
-
-    static let steamFirstMessage = "please have steam open first, it helps load achivements, trust me"
-
-    static func steamFirstBlockMessage(isSteamRunning: Bool) -> String? {
-        isSteamRunning ? nil : steamFirstMessage
-    }
-
-    /// Adding a game writes the library entry while Steam is live, so its client
-    /// can open the page and pull the achievements before the Restart button does
-    /// its job. Without Steam running that step would have nothing to talk to.
-    func requireSteamForAdd() -> Bool {
-        guard let message = Self.steamFirstBlockMessage(
-            isSteamRunning: SteamRestarter.steamIsRunning()) else { return true }
-        presentAlert("Open Steam first", message, style: .warning)
-        return false
-    }
 
     func canAdd(appID: Int) -> Bool {
         !isConfigured(appID) && addingAppID == nil
@@ -460,7 +448,6 @@ final class StoreModel: ObservableObject {
     func add(appID: Int, name: String) {
         guard addingAppID == nil else { return }
         guard !isConfigured(appID) else { return }
-        guard requireSteamForAdd() else { return }
         if provider == .luaTools, usageRemaining == 0 {
             presentAlert("LuaTools daily limit reached",
                          "LuaTools has no downloads left today. Wait for the reset or switch the Lua source to Hubcap in Settings.",
@@ -515,7 +502,12 @@ final class StoreModel: ObservableObject {
                 }
 
                 self.onConfigChanged()
-                try? await SteamLibraryActivation.refresh(appID: appID)
+                // With Steam closed, the config write alone adds the game: the
+                // live refresh only exists to tell a running client about it.
+                // If Steam is running, refresh stays best-effort.
+                if SteamRestarter.steamIsRunning() {
+                    try? await SteamLibraryActivation.refresh(appID: appID)
+                }
                 self.store.load()
                 self.refreshConfigured()
                 self.refreshUsage()
@@ -618,6 +610,9 @@ final class StoreModel: ObservableObject {
         onlineProgress = nil
         onlineMessage = ""
         onlineTone = .neutral
+        libraryOpenMessage = ""
+        libraryOpenTone = .neutral
+        openingLibrary = false
         luaFixes = []
         luaState = "Loading LuaTools fixes…"
         luaStateTone = .neutral
@@ -632,7 +627,6 @@ final class StoreModel: ObservableObject {
         removeMessage = ""
         removeTone = .neutral
         removing = false
-        restarting = false
     }
 
     private func refreshTools(appID: Int, name: String) {
@@ -899,13 +893,13 @@ final class StoreModel: ObservableObject {
         }
     }
 
-    // MARK: Remove / restart
+    // MARK: Remove / library
 
     func removeFromLibrary(appID: Int, name: String) {
         guard !removing else { return }
         guard confirm("Remove \(name) from the library?",
                       "This removes the game from the macSteam configuration. "
-                          + "Steam drops it from the library after a restart.",
+                          + "Steam drops it from the library the next time it refreshes.",
                       confirmTitle: "Remove") else { return }
         removing = true
         removeTone = .neutral
@@ -921,24 +915,12 @@ final class StoreModel: ObservableObject {
                 self.store.load()
                 self.refreshConfigured()
                 self.removeTone = .ok
-                self.removeMessage = "Removed \(name). Restart Steam to refresh the library."
+                self.removeMessage = "Removed \(name)."
             } catch {
                 self.removeTone = .bad
                 self.removeMessage = error.localizedDescription
             }
             self.removing = false
-        }
-    }
-
-    func restartSteam(appID: Int, name: String) {
-        guard !restarting else { return }
-        guard confirm("Restart Steam?",
-                      "Steam will quit and reopen so this game and its fixes load in the library.",
-                      confirmTitle: "Restart Steam") else { return }
-        restarting = true
-        Task { @MainActor [weak self] in
-            await SteamRestarter.restart(appID: appID, name: name)
-            self?.restarting = false
         }
     }
 

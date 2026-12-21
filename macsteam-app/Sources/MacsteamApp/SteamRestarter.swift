@@ -63,8 +63,39 @@ enum SteamRestarter {
         _ = await launchAndShow(appID: appID, name: name, quitting: true)
     }
 
-    /// Quits Steam and starts it again without opening anything: the store card
-    /// uses it after a game is removed, so the client drops the title.
+    /// Opens a game's page in Steam's library without quitting or relaunching the
+    /// client. Launches Steam if it is closed, waits for its UI to come up, and
+    /// asks the live client to navigate to the game's library page.
+    @discardableResult
+    static func openLibrary(appID: Int, name: String = "") async -> Bool {
+        await openLibrary(
+            appID: appID, name: name,
+            isSteamRunning: { steamIsRunning() },
+            launchSteam: { await startSteam() },
+            showPage: { await show(appID: appID, name: name, phase: "open library") },
+            fallback: { url in Subprocess.run("/usr/bin/open", [url]).code == 0 })
+    }
+
+    /// Same flow with its environment passed in, so tests can cover both sides
+    /// without starting or touching the real Steam client.
+    @MainActor
+    static func openLibrary(
+        appID: Int, name: String = "",
+        isSteamRunning: () -> Bool,
+        launchSteam: () async -> Bool,
+        showPage: () async -> Bool,
+        fallback: (String) -> Bool) async -> Bool
+    {
+        guard appID > 0 else { return false }
+        if !isSteamRunning(), !(await launchSteam()) { return false }
+        if await showPage() { return true }
+        // A direct steam:// URL is a fallback for clients that did not accept the
+        // UI-realm request. It still only opens the page; it never restarts Steam.
+        return fallback("steam://nav/games/details/\(appID)")
+    }
+
+    /// Quits Steam and starts it again without opening anything. Kept for the
+    /// remaining repair paths that need a clean client restart.
     static func restartOnly() async {
         guard begin() else { return }
         defer { end() }
@@ -185,7 +216,7 @@ enum SteamRestarter {
                 if await SteamUICompat.visibleLibraryAppID() == appID {
                     consecutiveMatches += 1
                     if consecutiveMatches == 2 {
-                        note("app \(appID)\(name.isEmpty ? "" : " (\(name))"): library page rendered (\(phase) the restart)")
+                        note("app \(appID)\(name.isEmpty ? "" : " (\(name))"): library page rendered (\(phase))")
                         return true
                     }
                 } else {
@@ -194,13 +225,12 @@ enum SteamRestarter {
                 try? await Task.sleep(for: .milliseconds(250))
             }
         }
-        note("app \(appID)\(name.isEmpty ? "" : " (\(name))"): library page was requested but not confirmed (\(phase) the restart)")
+        note("app \(appID)\(name.isEmpty ? "" : " (\(name))"): library page was requested but not confirmed (\(phase))")
         return false
     }
 
-    /// Whether the Steam client is running right now. Adding a game needs Steam
-    /// open so the Restart button can ask the live client to load the game's
-    /// library page and pull down its achievements before restarting.
+    /// Whether the Steam client is running right now. Opening a game's library
+    /// page after adding only needs Steam up so its live UI can show the page.
     static func steamIsRunning() -> Bool {
         Subprocess.run("/usr/bin/pgrep", ["-x", "steam_osx"]).code == 0
     }

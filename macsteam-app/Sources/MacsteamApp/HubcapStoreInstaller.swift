@@ -45,7 +45,7 @@ final class HubcapStoreInstaller {
         ]
     }
 
-    func install(appID: Int, name: String = "") async throws {
+    func install(appID: Int, name: String = "", steamRunning: Bool? = nil) async throws {
         guard !installing else {
             throw HubcapStoreError(message: "Another game is being added. Please try again when it finishes.")
         }
@@ -64,7 +64,12 @@ final class HubcapStoreInstaller {
             case .hubcap: try await installFromHubcap(appID: appID, receipt: receipt)
             }
         }
-        try await activate(appID)
+        // Activation only tells a running Steam about the new config. With Steam
+        // closed the config write is already the add: the client reads it on its
+        // next start. This keeps adding working when Steam is not open.
+        if steamRunning != false {
+            try await activate(appID)
+        }
     }
 
     private func installFromLuaTools(appID: Int, receipt: URL) async throws {

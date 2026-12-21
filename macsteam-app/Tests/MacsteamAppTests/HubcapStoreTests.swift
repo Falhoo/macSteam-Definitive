@@ -259,6 +259,23 @@ final class HubcapStoreTests: XCTestCase {
         XCTAssertEqual(Set(log.paths), ["/api/v1/lua/42", "/api/v1/manifest/42"])
     }
 
+    func testInstallWithSteamClosedCommitsConfigWithoutActivation() async throws {
+        let root = try scratch()
+        let archive = try zip(root)
+        let lua = "addappid(43)\naddappid(123, 1, \"\(String(repeating: "a", count: 64))\")\nsetManifestid(123, \"456\")"
+        let api = client { request in
+            (200, request.url!.path.contains("/lua/") ? Data(lua.utf8) : archive)
+        }
+        let store = ConfigStore(configFile: root.appendingPathComponent("config.yaml"), backupDir: root.appendingPathComponent("backups"))
+        let installer = HubcapStoreInstaller(client: api, store: store,
+            luaDirectory: root.appendingPathComponent("lua"), depotCache: root.appendingPathComponent("depotcache"),
+            apiKey: { "smm_" + String(repeating: "0", count: 96) },
+            activate: { _ in XCTFail("Steam is closed; activation must not block adding") })
+        try await installer.install(appID: 43, steamRunning: false)
+        XCTAssertTrue(store.config.apps.contains(43), "the config write adds the game while Steam is closed")
+        XCTAssertEqual(installer.status(appID: 43, steamRoot: root)["configured"] as? Bool, true)
+    }
+
     func testWrongAppLuaNeverUpdatesConfiguration() async throws {
         let root = try scratch()
         let archive = try zip(root)

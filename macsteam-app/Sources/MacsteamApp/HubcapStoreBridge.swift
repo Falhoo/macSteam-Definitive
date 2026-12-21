@@ -333,7 +333,6 @@ private final class HubcapStorePage {
 
     private func handle(_ request: Request, context: Int) async {
         var response: [String: Any]
-        var restartMode: String?
         // A fix that lives in NotProton's launch options is changed with Steam
         // out of the way; the reply goes first, so the card says what is about to
         // happen before the page goes with Steam.
@@ -504,24 +503,22 @@ private final class HubcapStorePage {
                     at: Paths.configDir.appendingPathComponent("hubcap-lua")
                         .appendingPathComponent("\(request.appID).lua"))
                 response = installer.status(appID: request.appID, name: request.name ?? "")
-            case "restart":
-                // Steam is about to go away and take this page with it, so the
-                // reply has to leave first; the restart itself runs afterwards.
-                response = ["restarting": true]
-                restartMode = "achievements"
-            case "restart-plain":
-                // A plain quit and start, with no page loaded and no achievement
-                // wait: this is what makes Steam drop a removed game.
-                response = ["restarting": true]
-                restartMode = "plain"
+            case "open-library":
+                let opened = await SteamRestarter.openLibrary(
+                    appID: request.appID, name: request.name ?? "")
+                response = opened ? ["opened": true]
+                    : ["error": "Steam did not open the game's library page."]
             default:
                 if request.action == "add" {
-                    try await installer.install(appID: request.appID, name: request.name ?? "")
-                    // Steam fetches a store game's achievements as its page is
-                    // shown, so the schema is usually there already: write the
-                    // library cache entry now, and the restart that follows shows
-                    // the achievements on its first start instead of its second.
-                    AchievCache.syncNow(appID: request.appID)
+                    let steamRunning = SteamRestarter.steamIsRunning()
+                    try await installer.install(
+                        appID: request.appID, name: request.name ?? "",
+                        steamRunning: steamRunning)
+                    // With Steam closed the config write already adds the game;
+                    // the running client is told about it only when present.
+                    if steamRunning {
+                        AchievCache.syncNow(appID: request.appID)
+                    }
                 }
                 response = installer.status(appID: request.appID, name: request.name ?? "")
             }
@@ -532,17 +529,6 @@ private final class HubcapStorePage {
             "expression": "window.__macsteamHubcap?.reply(...\(arguments))"])
         if let mgfAfter {
             Task { await mgfAfter() }
-        }
-        if let restartMode {
-            let appID = request.appID
-            let name = request.name ?? ""
-            Task.detached(priority: .userInitiated) {
-                if restartMode == "plain" {
-                    await SteamRestarter.restartOnly()
-                } else {
-                    await SteamRestarter.restart(appID: appID, name: name)
-                }
-            }
         }
     }
 
@@ -661,7 +647,7 @@ private final class HubcapStorePage {
         /// True when the player said to install a fix that may not work.
         let confirmed: Bool?
 
-        static let actions: Set<String> = ["status", "add", "remove", "restart", "restart-plain", "fixes", "fix-manifest",
+        static let actions: Set<String> = ["status", "add", "remove", "open-library", "fixes", "fix-manifest",
                                            "fix-install", "fix-undo", "fix-open",
                                            "fix-permissions",
                                            "onlinefix-probe",

@@ -52,12 +52,8 @@
     let onlineRouteRow = null;
     let onlineReroute = null;
     let onlineBusy = false;
-    let restarting = false;
-    // Restart belongs to the card that just added this game, not to a game that
-    // was already in the library: opening its page later must not offer it.
-    let addedNow = false;
-    // After a Remove, a plain restart is what makes Steam drop the title.
-    let removedNow = false;
+    let openingLibrary = false;
+    let resultReady = false;
     // A re-check that finds the same data must not rebuild a card: that would
     // replace the button under the pointer between mousedown and click, and the
     // click would be lost (the "click it twice" behaviour).
@@ -157,15 +153,16 @@
     function request(action, fixID, name, folder, extra) {
         return new Promise(resolve => {
             const id = `${appID}:${++sequence}`;
-            // Installing an OnlineFix downloads and unpacks an archive; a restart
-            // is answered at once, so a long wait there means nobody is listening.
+            // Installing an OnlineFix downloads and unpacks an archive; the
+            // bridge replies after opening the library, so its timeout covers
+            // Steam's startup and UI wait too.
             const timer = setTimeout(() => {
                 pending.delete(id);
-                resolve({ error: action === 'restart'
+                resolve({ error: action === 'open-library'
                     ? 'macSteam did not answer. Quit and reopen macSteam Config, then try again.'
                     : 'macSteam did not respond. Open macSteam Config and try again.' });
             }, action === 'onlinefix-install' ? 600000
-                : action === 'restart' ? 20000 : 180000);
+                : action === 'open-library' ? 120000 : 180000);
             pending.set(id, { resolve, timer });
             bridge(JSON.stringify({ id, appID, action, fixID, name: name || '', folder: folder || '',
                 confirmed: !!extra }));
@@ -274,19 +271,28 @@
             if (brandSpan) brandSpan.style.display = configured ? '' : 'none';
             message.hidden = true;
             if (removeButton) removeButton.style.display = configured ? '' : 'none';
-            if (restartButton) restartButton.style.display = removedNow ? '' : 'none';
+            if (restartButton) {
+                restartButton.style.display = configured ? '' : 'none';
+                const label = restartButton.querySelector('span');
+                if (label && !openingLibrary) label.textContent = 'Open in Library';
+            }
             return;
         }
         message.hidden = !message.textContent;
+        // With Steam closed the config write is the add: status reports configured
+        // but not ready until the client next starts. Do not ask for an Install
+        // click in that case; show the added state and Open in Library instead.
+        const added = configured && !resultReady;
         titlePrefix.textContent = state === 'ready' ? 'Ready to install with ' :
-            state === 'checking' ? 'Checking Steam library for ' : 'Add to library with ';
+            state === 'checking' ? 'Checking Steam library for ' :
+            added ? 'Added to your library with ' : 'Add to library with ';
         if (restartButton) {
-            const showRestart = (state === 'ready' && addedNow) || removedNow;
-            restartButton.style.display = showRestart ? '' : 'none';
+            restartButton.style.display = configured ? '' : 'none';
             const label = restartButton.querySelector('span');
-            if (label && !restarting) label.textContent = removedNow ? 'Restart Steam' : 'Restart';
+            if (label && !openingLibrary) label.textContent = 'Open in Library';
         }
         if (removeButton) removeButton.style.display = configured ? '' : 'none';
+        if (button) button.style.display = added ? 'none' : '';
         button.disabled = busy || state === 'checking';
         button.querySelector('span').textContent = busy ? 'Adding to library…' :
             state === 'ready' ? 'Install' : state === 'checking' ? 'Checking library…' : 'Add to library';
@@ -296,13 +302,15 @@
         const requestedApp = appID;
         const result = await request('status', null, gameName());
         if (requestedApp !== appID) return;
-        // Keep the "restart Steam" prompt up: a plain status refresh must not wipe it.
+        // Keep the "Added to your library" prompt up: a plain status refresh must
+        // not wipe it.
         const keepPrompt = (message.textContent || '').startsWith('Added to your library');
         if (result.error) {
             state = 'add';
             message.textContent = result.error;
         } else {
             configured = !!(result.configured || result.ready);
+            resultReady = !!result.ready;
             state = result.installed ? 'installed' : result.ready ? 'ready' : 'add';
             if (!keepPrompt) message.textContent = '';
         }
@@ -1468,26 +1476,24 @@
         mgfSignature = '';
         renderMacGameFix(result);
     }
-    async function restartSteam(label, action = 'restart') {
-        if (restarting) return;
-        restarting = true;
+    async function openLibrary(label) {
+        if (openingLibrary) return;
+        openingLibrary = true;
         if (restartButton) restartButton.disabled = true;
-        if (label) label.textContent = 'Restarting Steam…';
+        if (label) label.textContent = 'Opening in Library…';
         message.hidden = false;
         message.style.color = '#acb2b8';
-        message.textContent = action === 'restart-plain'
-            ? 'Restarting Steam. It drops the removed game from your library when it comes back.'
-            : "Opening this game's library page, then restarting Steam back into it.";
-        // The name goes along: the restart puts this game's library page back on
-        // screen, and the page is recognised by that name.
-        const reply = await request(action, null, gameName());
-        // The page normally goes away with Steam; if it did not, undo the state.
-        restarting = false;
+        message.textContent = "Opening this game's library page in Steam…";
+        const reply = await request('open-library', null, gameName());
+        openingLibrary = false;
         if (restartButton) restartButton.disabled = false;
-        if (label) label.textContent = removedNow ? 'Restart Steam' : 'Restart';
+        if (label) label.textContent = 'Open in Library';
         if (reply && reply.error) {
             message.style.color = '#e8a54b';
-            message.textContent = `Could not restart Steam — ${reply.error}`;
+            message.textContent = `Could not open the library — ${reply.error}`;
+        } else {
+            message.style.color = '#acb2b8';
+            message.textContent = "Opened this game's library page in Steam.";
         }
     }
     // Takes the game out of macSteam's config, so Steam stops showing it as
@@ -1515,10 +1521,10 @@
             message.textContent = 'Could not remove it — ' + result.error;
         } else {
             configured = false;
-            removedNow = true;
+            resultReady = !!result.ready;
             state = result.installed ? 'installed' : result.ready ? 'ready' : 'add';
             message.style.color = '#acb2b8';
-            message.textContent = 'Removed from macSteam. Restart Steam so it drops from your library.';
+            message.textContent = 'Removed from macSteam.';
         }
         render();
     }
@@ -1527,6 +1533,7 @@
         event.stopImmediatePropagation();
         if (busy) return;
         if (state === 'ready') {
+            resultReady = true;
             // The card may have been built while Steam was still finishing an
             // install. Check again before handing over to steam://install: for a
             // game that is already on disk (including a family-shared copy with
@@ -1560,30 +1567,29 @@
         if (requestedApp !== appID) return;
         busy = false;
         if (result.installed) {
+            resultReady = !!result.ready;
             // The click may have been the first status check that knew the
             // title. The game was already on disk, so install() returned
             // without a download; show that instead of asking to try again.
             state = 'installed';
             configured = !!(result.configured || result.ready);
-            addedNow = false;
             message.textContent = '';
-        } else if (result.ready) {
-            state = 'ready';
-            addedNow = true;
+        } else if (result.ready || result.configured) {
+            state = result.ready ? 'ready' : 'add';
+            resultReady = !!result.ready;
             configured = !!(result.configured || result.ready);
-            // The achievement list is only built while Steam starts, so say what to
-            // do next: the Restart button does it.
-            message.textContent = 'Added to your library. Restart Steam to load its achievements.';
+            message.textContent = "Added to your library. Open in Library when you are ready to play.";
             message.style.color = '#a4d007';
         } else {
             state = 'add';
+            resultReady = false;
             message.textContent = result.error || 'Steam has not confirmed the library refresh. Try again.';
             message.style.color = '#acb2b8';
         }
         render();
     }
-    // The green medium button reproduced as a grey one, so "Restart" matches
-    // the Install button beside it exactly.
+    // Kept for the old restart-button class; harmless for the grey library button,
+    // and the style element remains part of the injected store page.
     function ensureRestartButtonStyle() {
         if (document.getElementById('macsteam-restart-btn-style')) return;
         const style = document.createElement('style');
@@ -1605,9 +1611,8 @@
             restartButton = null;
             removeButton = null;
             configured = false;
-            removedNow = false;
-            restarting = false;
-            addedNow = false;
+            resultReady = false;
+            openingLibrary = false;
             removeFixes();
             removeOnlineFix();
             removeMacGameFix();
@@ -1693,26 +1698,13 @@
         message.setAttribute('aria-live', 'polite');
         message.style.cssText = 'font-size:12px;color:#acb2b8;margin-top:8px;max-width:75%;white-space:pre-line';
         buttonContainer.appendChild(button);
-        // Once the game is in the library, restart Steam for it: a game added
-        // while Steam runs only gets its achievement list on the next start.
+        // Opening the library page does not quit or relaunch Steam, so the
+        // card uses the same grey action button for it as Remove.
         ensureRestartButtonStyle();
-        restartButton = document.createElement('button');
-        restartButton.type = 'button';
-        // Steam's green medium button, recoloured: using the same class as the
-        // Install button beside it is what keeps the two the same size and the
-        // labels on one line. The grey class is a different shape entirely.
-        restartButton.className = 'btn_green_steamui btn_medium macsteam-restart-btn';
-        restartButton.style.cssText = 'border:0;cursor:pointer;font:inherit;margin-left:8px';
+        restartButton = actionButton('Open in Library', () => { void openLibrary(restartButton.querySelector('span')); });
+        restartButton.style.marginLeft = '8px';
         restartButton.style.display = 'none';
-        restartButton.title = "Restart Steam, then open this game's library page";
-        const restartText = document.createElement('span');
-        restartText.textContent = 'Restart';
-        restartButton.appendChild(restartText);
-        restartButton.addEventListener('click', event => {
-            event.preventDefault();
-            event.stopImmediatePropagation();
-            void restartSteam(restartText, removedNow ? 'restart-plain' : 'restart');
-        });
+        restartButton.title = "Open this game's library page in Steam";
         buttonContainer.appendChild(restartButton);
         // A game macSteam put in the library can be taken back out here, the same
         // way the macSteam app's own Remove does it.

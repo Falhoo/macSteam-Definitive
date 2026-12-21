@@ -52,9 +52,14 @@ function page(url = 'https://store.steampowered.com/app/620/Portal_2/') {
             // Builds that also carry the game-fixes card ask separately; this test is about the
             // Add/Install card, so those requests are answered with "no fixes".
             if (request.action === 'fixes') { setImmediate(() => window.__macsteamHubcap.reply(request.id, { fixes: [] })); return; }
-            // The OnlineFix card is separate too: this test is about the Add/Install card,
-            // so it is told there is nothing to show there.
-            if (request.action === 'onlinefix-status') { setImmediate(() => window.__macsteamHubcap.reply(request.id, { error: 'not checked' })); return; }
+            // The OnlineFix, LuaTools-fixes and MacGameFix cards are separate too:
+            // this test is about the Add/Install card, so they are told there is
+            // nothing to show there.
+            if (request.action === 'onlinefix-status' || request.action === 'mgf'
+                || request.action === 'fixes') {
+                setImmediate(() => window.__macsteamHubcap.reply(request.id, { error: 'not checked' }));
+                return;
+            }
             requests.push(request);
         },
         addEventListener(name, fn) { (events[name] ||= []).push(fn); } };
@@ -97,20 +102,34 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
     await installing;
     assert.equal(p.location.href, 'steam://install/620');
 
-    // An added game also offers the restart that loads its achievements, next to
-    // Install: the card asks for it and leaves the page to Steam.
-    const restart = p.host.children[0].querySelectorAll('button')
-        .find(b => b.children[0].textContent === 'Restart');
-    assert.ok(restart, 'added games offer “Restart”');
-    assert.notEqual(restart.style.display, 'none', 'the restart button is shown once added');
-    assert.ok(restart.className.startsWith(button.className),
-        'the restart button is built on the Install button’s class, so the two are the same size');
-    const restarting = restart.listeners.click({ preventDefault() {}, stopImmediatePropagation() {} });
-    assert.equal(p.requests.at(-1).action, 'restart', 'the button asks for a Steam restart');
-    assert.equal(restart.disabled, true, 'a second click cannot ask for another restart');
-    p.reply({ restarting: true }); await restarting; await flush();
-    assert.equal(restart.querySelector('span').textContent, 'Restart');
-    assert.equal(p.location.href, 'steam://install/620', 'the restart does not navigate the page itself');
+    // With Steam closed the add succeeds as a config write: status reports
+    // configured but not ready until the client starts. The card must not ask
+    // for an Install click; it shows the added state and Open in Library.
+    const closed = page('https://store.steampowered.com/app/621/');
+    closed.reply({ configured: false, ready: false }); await flush();
+    button = closed.host.children[0].querySelector('button');
+    const closedAdd = button.listeners.click({ preventDefault() {}, stopImmediatePropagation() {} });
+    closed.reply({ configured: true, ready: false }); await closedAdd; await flush();
+    assert.equal(button.style.display, 'none', 'configured-only game hides Add/Install');
+    const closedLibrary = closed.host.children[0].querySelectorAll('button')
+        .find(b => b.children[0].textContent === 'Open in Library');
+    assert.ok(closedLibrary, 'configured-only game offers Open in Library');
+    assert.notEqual(closedLibrary.style.display, 'none');
+    assert.ok(closed.host.children[0].children.some(c => c.textContent
+        && c.textContent.startsWith('Added to your library')), 'configured-only add shows the added prompt');
+
+    // An added game offers to open its library page, next to Install: the card
+    // asks macSteam for it and leaves the page to Steam.
+    const library = p.host.children[0].querySelectorAll('button')
+        .find(b => b.children[0].textContent === 'Open in Library');
+    assert.ok(library, 'added games offer “Open in Library”');
+    assert.notEqual(library.style.display, 'none', 'the library button is shown once added');
+    const openingLibrary = library.listeners.click({ preventDefault() {}, stopImmediatePropagation() {} });
+    assert.equal(p.requests.at(-1).action, 'open-library', 'the button asks Steam to open the library page');
+    assert.equal(library.disabled, true, 'a second click cannot ask to open it twice');
+    p.reply({ opened: true }); await openingLibrary; await flush();
+    assert.equal(library.querySelector('span').textContent, 'Open in Library');
+    assert.equal(p.location.href, 'steam://install/620', 'opening the library does not navigate the page itself');
 
     // A game macSteam put in the library can be taken back out from the card.
     const remove = p.host.children[0].querySelectorAll('button')
@@ -125,25 +144,17 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
     assert.ok(p.host.children[0].children.some(c => c.textContent
         && c.textContent.startsWith('Removed from macSteam')), 'the card says the game was removed');
 
-    // Removing leaves a plain restart, which is what makes Steam drop the title.
-    const plain = p.host.children[0].querySelectorAll('button')
-        .find(b => b.children[0].textContent === 'Restart Steam');
-    assert.ok(plain, 'the card offers a “Restart Steam” after a removal');
-    assert.notEqual(plain.style.display, 'none', 'the restart button is shown after a removal');
-    const restartingPlain = plain.listeners.click({ preventDefault() {}, stopImmediatePropagation() {} });
-    assert.equal(p.requests.at(-1).action, 'restart-plain', 'it asks for a plain restart, not the achievements one');
-    p.reply({ restarting: true }); await restartingPlain; await flush();
+    assert.equal(library.style.display, 'none', 'the library button hides after removal');
 
-    // A game that was already in the library when the page opened gets no
-    // Restart: there is nothing a restart would still be finishing for it.
+    // A game that was already in the library when the page opened gets the same
+    // Open in Library button as one added on this page.
     const already = page();
     already.reply({ configured: true, ready: true });
     await flush();
-    const stale = already.host.children[0].querySelectorAll('button')
-        .find(b => b.children[0].textContent === 'Restart');
-    assert.ok(stale, 'the card still carries a restart button');
-    assert.equal(stale.style.display, 'none',
-        'an already-added game offers no Restart button');
+    const alreadyLibrary = already.host.children[0].querySelectorAll('button')
+        .find(b => b.children[0].textContent === 'Open in Library');
+    assert.ok(alreadyLibrary, 'the card offers Open in Library for an added game');
+    assert.equal(alreadyLibrary.style.display, '', 'an already-added game can open its library page');
 
     const failed = page();
     failed.reply({ ready: false }); await flush();
@@ -167,15 +178,17 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
     owned.reply({ configured: true, ready: true, installed: true }); await flush();
     const ownedCard = owned.host.children[0];
     assert.match(text(ownedCard), /In your library, added with/, 'installed game says where it is');
-    assert.notEqual(ownedCard.querySelector('button').querySelector('span').textContent, 'Install');
+    assert.ok(!ownedCard.querySelectorAll('button').some(b => b.querySelector('span')?.textContent === 'Install'));
     assert.equal(ownedCard.querySelector('.btn_addtocart').style.display, 'none',
         'installed game hides the install button');
+    assert.ok(ownedCard.querySelectorAll('button').some(b => b.children[0]?.textContent === 'Open in Library'),
+        'installed game offers Open in Library');
     assert.ok(!/Ready to install/.test(text(ownedCard)), 'no visible "Ready to install" text');
     owned.events.focus.forEach(fn => fn());
     assert.equal(owned.requests[0].action, 'status', 'focus re-checks the install state');
     owned.reply({ configured: true, ready: true, installed: false }); await flush();
     assert.equal(ownedCard.querySelector('.btn_addtocart').style.display, '', 'uninstalling brings the button back');
-    assert.equal(ownedCard.querySelector('button').querySelector('span').textContent, 'Install');
+    assert.ok(ownedCard.querySelectorAll('button').some(b => b.querySelector('span')?.textContent === 'Install'));
     owned.events.focus.forEach(fn => fn());
     owned.reply({ configured: true, ready: true, installed: true }); await flush();
     assert.equal(ownedCard.querySelector('.btn_addtocart').style.display, 'none', 'installing hides the button again');
@@ -187,5 +200,5 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
     home.location.pathname = '/app/1234567/'; home.mutation();
     assert.equal(home.requests[0].appID, 1234567);
     home.reply({ ready: false }); await flush();
-    console.log('Store UI: passed (Add → Install, installed card keeps its hub, native install URL, duplicate clicks, errors, reinjection, navigation, origin)');
+    console.log('Store UI: passed (Add → Install, installed card keeps its hub, native install URL, duplicate clicks, errors, reinjection, navigation, origin, Open in Library)');
 })().catch(error => { console.error(error); process.exit(1); });

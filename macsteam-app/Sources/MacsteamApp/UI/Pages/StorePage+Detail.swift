@@ -1,7 +1,7 @@
 // Store detail: the macsteamplus-style game preview (header art, credits, badges,
 // genres/tags, description, screenshots) plus the normal macSteam add flow and the
 // game's tools: OnlineFix install/uninstall/progress, LucasTools fixes, MacGameFix,
-// restart Steam and remove from library.
+// open in library and remove from library.
 import AppKit
 import GlassUI
 import SwiftUI
@@ -358,7 +358,7 @@ struct StoreDetailView: View {
         viewer = StoreViewerItem(urlString: urlString, title: title)
     }
 
-    // MARK: Add / remove / restart
+    // MARK: Add / remove / library
 
     private var actionCard: some View {
         GlassCard(cornerRadius: 24) {
@@ -380,29 +380,14 @@ struct StoreDetailView: View {
                         text: "Source: \(model.provider.title)")
                 }
 
-                if !model.isConfigured(appID) {
-                    HStack(alignment: .center, spacing: 10) {
-                        Text(StoreModel.steamFirstMessage)
-                            .font(.callout)
-                            .foregroundStyle(.orange)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 8)
-                        Button("Open Steam first", systemImage: "arrow.up.forward.app") {
-                            model.openSteam(appID: appID)
-                        }
-                        .buttonStyle(.glass)
-                        .help("Launch Steam, then add the game")
-                    }
-                }
-
                 HStack(spacing: 10) {
                     if model.isConfigured(appID) {
-                        Button("Restart Steam", systemImage: "arrow.clockwise") {
-                            model.restartSteam(appID: appID, name: model.detailName)
+                        Button("Open in Library", systemImage: "arrow.up.forward.app") {
+                            model.openInLibrary(appID: appID, name: model.detailName)
                         }
                         .buttonStyle(.glass)
-                        .disabled(model.restarting)
-                        if model.restarting {
+                        .disabled(model.openingLibrary)
+                        if model.openingLibrary {
                             ProgressView().controlSize(.small)
                         }
                         Button("Remove from Library…", systemImage: "trash", role: .destructive) {
@@ -446,6 +431,10 @@ struct StoreDetailView: View {
                 if !model.removeMessage.isEmpty {
                     StoreStatusLine(text: model.removeMessage, tone: model.removeTone,
                                     isBusy: model.removing)
+                }
+                if !model.libraryOpenMessage.isEmpty {
+                    StoreStatusLine(text: model.libraryOpenMessage, tone: model.libraryOpenTone,
+                                    isBusy: model.openingLibrary)
                 }
 
                 Text("Uses the Lua source selected in Settings (\(model.provider.title)). "
