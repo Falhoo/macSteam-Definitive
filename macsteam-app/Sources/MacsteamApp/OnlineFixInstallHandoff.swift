@@ -162,7 +162,7 @@ enum OnlineFixInstallHandoff {
             activeID = request.id
             let id = request.id
             let progress: @Sendable (String) -> Void = { line in
-                appendProgress(id, line, fraction: incomingFraction(id))
+                appendProgress(id, line, fraction: consumeIncomingFraction(id))
             }
             let fraction: @Sendable (Double) -> Void = { value in
                 setIncomingFraction(id, value)
@@ -193,10 +193,13 @@ enum OnlineFixInstallHandoff {
         progressLock.unlock()
     }
 
-    private static func incomingFraction(_ id: String) -> Double? {
+    /// The explicit fraction that belongs to the next progress line only. Reading
+    /// it without consuming left the previous step's percentage attached to the
+    /// final message, so the card rendered that stale step (for example 68%).
+    private static func consumeIncomingFraction(_ id: String) -> Double? {
         progressLock.lock()
         defer { progressLock.unlock() }
-        return incomingFractions[id]
+        return incomingFractions.removeValue(forKey: id)
     }
 
     private static func appendProgress(_ id: String, _ line: String, fraction explicit: Double? = nil) {

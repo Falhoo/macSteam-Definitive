@@ -82,42 +82,37 @@ struct LaunchTestTests {
         #expect(result.message.contains("keeps its own AppID"))
     }
 
+    /// Older recipes may still contain a retired `launchTest` object. Decoding must
+    /// ignore it rather than fail or bring a failed test back into the UI.
     @Test
-    func oldRecipesWithoutATestStillDecode() throws {
-        let recipe = FixRecipe(appID: 1, name: "Game", installedAt: Date(), packageName: "p",
-                               findings: [], entries: [], removed: [], keepRealAppID: false,
-                               photonSwap: false, picoPark2: false, wineDLLs: [])
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        let data = try encoder.encode(recipe)
-        var object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        object.removeValue(forKey: "launchTest")
-        let older = try JSONSerialization.data(withJSONObject: object)
+    func aLegacyLaunchTestFieldIsIgnoredOnDecode() throws {
+        let older: [String: Any] = [
+            "appID": 2,
+            "name": "Game",
+            "installedAt": "2026-01-01T00:00:00Z",
+            "packageName": "p",
+            "findings": [],
+            "entries": [],
+            "removed": [],
+            "keepRealAppID": false,
+            "photonSwap": false,
+            "picoPark2": false,
+            "wineDLLs": [],
+            "notes": [],
+            "launchTest": ["outcome": "failed", "issueDetail": "old test"]
+        ]
+        let data = try JSONSerialization.data(withJSONObject: older)
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        let decoded = try decoder.decode(FixRecipe.self, from: older)
-        #expect(decoded.launchTest == nil)
+        let decoded = try decoder.decode(FixRecipe.self, from: data)
+        #expect(decoded.appID == 2)
+        #expect(decoded.name == "Game")
     }
 
     @Test
-    func aTestResultSurvivesTheRecipe() throws {
-        let result = LaunchTest.Result(
-            appID: 2, name: "Game", at: Date(), outcome: .failed,
-            windowSeconds: nil, runtimeSeconds: 120, exitStatus: 1, issue: .drmStub,
-            issueDetail: "Application load error", evidence: ["line"], logPaths: ["/tmp/log"],
-            repairs: ["Restored StubDRM64.dll"],
-            online: LaunchTest.OnlineEvidence(hookActive: false, matchmaking: false,
-                                              photonFailure: nil, line: nil))
-        var recipe = FixRecipe(appID: 2, name: "Game", installedAt: Date(), packageName: "p",
-                               findings: [], entries: [], removed: [], keepRealAppID: false,
-                               photonSwap: false, picoPark2: false, wineDLLs: [])
-        recipe.launchTest = result
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        let decoded = try decoder.decode(FixRecipe.self, from: encoder.encode(recipe))
-        #expect(decoded.launchTest?.issue == .drmStub)
-        #expect(decoded.launchTest?.outcome == .failed)
+    func outcomeMessageDoesNotCarryRetiredTestFields() {
+        let outcome = FixService.Outcome(installed: true, testNote: "Converted dylibs passed the export probe.")
+        #expect(outcome.message.contains("OnlineFix installed"))
+        #expect(outcome.message.contains("export probe"))
     }
 }

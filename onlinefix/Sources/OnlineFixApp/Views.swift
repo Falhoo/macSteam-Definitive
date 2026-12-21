@@ -1221,7 +1221,7 @@ struct PatchSheetView: View {
                 Button("Install from archive") { model.importFix() }
                     .buttonStyle(.glass)
                     .disabled(model.busy || model.archiveURL == nil || OnlineFixAvailability.isBroken)
-                Text("The game is not launched automatically after install. The converter verifies every converted dylib export in-process before installing; use Test later if you want to check the game's online connection.")
+                Text("The game is not launched automatically after install. The converter verifies every converted dylib export in-process before installing. Launch the game from Steam when you are ready.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1246,11 +1246,6 @@ struct PatchSheetView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .contentTransition(.opacity)
                 Spacer(minLength: 0)
-                if model.launchTestRunning {
-                    Button("Cancel test") { model.cancelLaunchTest() }
-                        .buttonStyle(.glass)
-                        .controlSize(.small)
-                }
             }
             if let progress = model.installProgress {
                 HStack(spacing: 8) {
@@ -1306,11 +1301,6 @@ struct PatchSheetView: View {
                 }
                 Spacer(minLength: 12)
                 HStack(spacing: 8) {
-                    Button("Test") {
-                        model.testFixNow(appID: fix.id, name: fix.gameName)
-                    }
-                    .disabled(model.busy)
-                    .help("Start the game once and check the fix without reinstalling it.")
                     Button("Repair") {
                         model.repairFix(appID: fix.id)
                     }

@@ -20,10 +20,7 @@ enum FixService {
         var keepRealAppID = false
         var error: String?
         var installed = false
-        /// The install test, when one ran.
-        var launchTest: LaunchTest.Result?
-        /// Changes the test made after seeing a known failure.
-        var testRepairs: [String] = []
+        /// Informational completion note for the converted dylib install path.
         var testNote: String?
 
         var message: String {
@@ -35,12 +32,7 @@ enum FixService {
             if !repaired.isEmpty {
                 parts.append("Put \(repaired.count) file(s) back from the fix pack.")
             }
-            if !testRepairs.isEmpty {
-                parts.append("The test run repaired: \(testRepairs.joined(separator: ", ")).")
-            }
-            if let launchTest {
-                parts.append(launchTest.message)
-            } else if let testNote {
+            if let testNote {
                 parts.append(testNote)
             }
             // A Mac build's patch is not one of the pack's files, so a repair that only
@@ -71,117 +63,6 @@ enum FixService {
                            packageName: archive.lastPathComponent,
                            photonRealtime: photonRealtime, photonVoice: photonVoice,
                            progress: progress)
-    }
-
-    /// Installs, then starts the game once. A known failure gets one audited repair
-    /// and one more launch; success leaves every game and fix file untouched.
-    static func installAndTest(appID: Int, name: String, archive: URL, password: String?,
-                               photonRealtime: String = PhotonIDs.realtime,
-                               photonVoice: String = PhotonIDs.voice,
-                               test: Bool = true,
-                               control: LaunchTest.Control = LaunchTest.Control(),
-                               progress: @escaping @Sendable (String) -> Void) async throws -> Outcome {
-        var outcome = try await install(appID: appID, name: name, archive: archive,
-                                        password: password,
-                                        photonRealtime: photonRealtime,
-                                        photonVoice: photonVoice, progress: progress)
-        guard test, outcome.error == nil, outcome.installed else { return outcome }
-        outcome = await testInstalled(outcome, appID: appID, name: name,
-                                      control: control, progress: progress)
-        return outcome
-    }
-
-    /// Runs the install test for an outcome that is already on disk.
-    static func testInstalled(_ outcome: Outcome, appID: Int, name: String,
-                              control: LaunchTest.Control = LaunchTest.Control(),
-                              progress: @escaping @Sendable (String) -> Void = { _ in }) async -> Outcome {
-        var outcome = outcome
-        guard let folder = Store.gameFolder(for: appID, name: name) else { return outcome }
-        let scan = GameScan.read(folder: folder, appID: appID, name: name)
-        guard let exe = scan.exe else {
-            outcome.testNote = "The game has no Windows executable to test."
-            return outcome
-        }
-        // The log is the only place Photon says what it thinks, and it says nothing
-        // until the game actually tries to go online. Ask for that before the window
-        // closes, then read it.
-        progress("Starting the game. macSteam walks its menus to the online screen and "
-            + "tries to connect, then reads what Photon answered — if a menu gets in the "
-            + "way, click through it and press the online button yourself.")
-        var result = await LaunchTest.run(appID: appID, name: name, exe: exe,
-                                          cancel: { control.isCancelled() },
-                                          progress: progress)
-        outcome.launchTest = result
-        if result.outcome == .failed, result.issue.repairable {
-            let repair = await LaunchTestRepair.apply(result, appID: appID, name: name, progress: progress)
-            outcome.testRepairs = repair.actions
-            if repair.changed {
-                outcome.testNote = repair.notes.joined(separator: " ")
-                // The runner and wineserver need a moment to let the first process
-                // go; without it the second test can mistake the old process for a
-                // game the player already has open.
-                _ = await LaunchTest.waitUntilStopped(
-                    exe: exe, stem: exe.deletingPathExtension().lastPathComponent.lowercased(),
-                    timeout: 10)
-                progress("The fix was repaired. Testing it again…")
-                result = await LaunchTest.run(appID: appID, name: name, exe: exe,
-                                              cancel: { control.isCancelled() },
-                                              progress: progress)
-                outcome.launchTest = result
-            } else if !repair.notes.isEmpty {
-                outcome.testNote = repair.notes.joined(separator: " ")
-            }
-        }
-        // Photon is asked again with each type the game can send, and the answer is
-        // taken from the run before. One button, then: launch, refuse, re-patch,
-        // launch again — instead of the player noticing a failure and pressing Repair.
-        var tried = Set<String>()
-        if var recipe = FixPack.read(in: folder) {
-            for attempt in 0..<3 {
-                recipe.launchTest = outcome.launchTest
-                if !repairNotes(outcome).isEmpty {
-                    recipe.notes.append("Install test: " + repairNotes(outcome))
-                }
-                var learned = Outcome()
-                guard learnPhotonAuth(appID: appID, folder: folder, recipe: &recipe,
-                                      outcome: &learned) else {
-                    try? FixPack.writeRecipe(recipe, in: folder)
-                    break
-                }
-                let mode = recipe.photonAuth ?? "?"
-                guard !tried.contains(mode) else {
-                    try? FixPack.writeRecipe(recipe, in: folder)
-                    break
-                }
-                tried.insert(mode)
-                try? FixPack.writeRecipe(recipe, in: folder)
-                outcome.notes.append(contentsOf: learned.notes)
-                guard attempt < 2 else { break }
-                // The game has to go away before the next process can be told apart
-                // from the one that is still shutting down.
-                _ = await LaunchTest.waitUntilStopped(
-                    exe: exe, stem: exe.deletingPathExtension().lastPathComponent.lowercased(),
-                    timeout: 10)
-                progress(learned.notes.joined(separator: " ")
-                    + " Launching it again to check the connection…")
-                outcome.launchTest = await LaunchTest.run(appID: appID, name: name, exe: exe,
-                                                          cancel: { control.isCancelled() },
-                                                          progress: progress)
-            }
-            outcome.testNote = repairNotes(outcome)
-        }
-        return outcome
-    }
-
-    private static func repairNotes(_ outcome: Outcome) -> String {
-        var parts: [String] = []
-        if !outcome.testRepairs.isEmpty {
-            parts.append(outcome.testRepairs.joined(separator: "; "))
-        }
-        if let test = outcome.launchTest, !test.issueDetail.isEmpty, test.outcome != .launched {
-            parts.append(test.issueDetail)
-        }
-        return parts.joined(separator: ". ")
     }
 
     /// The same, from an already extracted package (the tests use this).
@@ -404,9 +285,6 @@ enum FixService {
         return outcome
     }
 
-    /// Puts the Mac build's patch back when a verify or an update took it. The files
-    /// are not in the pack, so `FixPack.verify` cannot see them; this is where that
-    /// half is restored, and it says so when it had work to do.
     /// Puts the Photon auth patch back if a Steam verify replaced the assembly.
     /// Photon's own answer decides the auth type. Every game ships a different app,
     /// and nothing on disk says which auth that app is registered for; the log does.
@@ -415,21 +293,12 @@ enum FixService {
     @discardableResult
     static func learnPhotonAuth(appID: Int, folder: URL, recipe: inout FixRecipe,
                                         outcome: inout Outcome) -> Bool {
-        // What the game's own client was told outranks what its log was skimmed for:
-        // the autopilot asked, and Photon answered with a cause by name.
-        var refusal: PhotonLog.Evidence.Failure?
-        var said = ""
-        if let cause = outcome.launchTest?.online.autopilotCause {
-            said = cause
-            let classified = PhotonLog.classify(message: cause, returnCode: nil, text: cause)
-            if classified != .none { refusal = classified }
-        }
-        if refusal == nil, let evidence = PhotonLog.read(gameFolder: folder, prefix: nil),
-           evidence.isFailure {
-            refusal = evidence.failure
-            said = evidence.title
-        }
-        guard let failure = refusal, failure != .none else { return false }
+        // The game's own log is the only answer now that launch tests are retired.
+        guard let evidence = PhotonLog.read(gameFolder: folder, prefix: nil),
+              evidence.isFailure else { return false }
+        let refusal = evidence.failure
+        let said = evidence.message ?? evidence.title
+        guard refusal != .none else { return false }
         let current = recipe.photonAuth.flatMap(PhotonAuth.Mode.init(rawValue:))
             ?? PhotonAuth.observedMode(in: folder)
         // OnlineFix's master takes one auth type and names it when given another:
@@ -446,7 +315,7 @@ enum FixService {
                 + "custom again instead of \(current?.title ?? "what the game shipped").")
             return true
         }
-        guard let next = PhotonAuth.nextMode(after: failure, current: current,
+        guard let next = PhotonAuth.nextMode(after: refusal, current: current,
                                              in: folder) else { return false }
         guard let written = try? PhotonAuth.setEnabled(true, in: folder, mode: next),
               !written.isEmpty else { return false }
@@ -555,7 +424,16 @@ enum FixService {
                 + "Install the fix again to build one."
             return outcome
         }
+        // Retired launch-test findings and notes can still sit in old recipes.
+        // They are not part of the fix's state and must never appear in a repair.
+        let retiredFindings = ["OF060", "OF114"]
+        recipe.findings.removeAll { retiredFindings.contains($0.code) }
         outcome.findings = recipe.findings
+        let beforeNotes = recipe.notes.count
+        recipe.notes.removeAll { note in
+            retiredFindings.contains { note.hasPrefix($0 + ":") || note.contains("\($0):") }
+        }
+        if recipe.notes.count != beforeNotes { try? FixPack.write(recipe, in: folder) }
         // A pack made by an older scanner can carry a warning the game no longer
         // justifies, such as OF035 when the game imports a doorway the package
         // actually ships. Re-read the game and drop that stale warning.

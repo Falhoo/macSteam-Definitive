@@ -26,12 +26,6 @@ final class AppModel: ObservableObject {
     @Published private(set) var isRefreshing = false
     @Published var status = ""
     @Published var logText = ""
-    /// Whether a foreground install starts the game once afterwards.
-    @Published var testAfterInstall: Bool
-    /// True while the install test is the part that is running, so the UI can offer
-    /// Cancel without offering it for a download or an unpack.
-    @Published var launchTestRunning = false
-    private var launchTestControl: LaunchTest.Control?
     private var refreshTask: Task<Void, Never>?
     private var refreshAgain = false
     private var refreshAuditAgain = false
@@ -76,7 +70,6 @@ final class AppModel: ObservableObject {
     private var photonScanFolders: [Int: String] = [:]
 
     init() {
-        testAfterInstall = UserDefaults.standard.object(forKey: "onlinefix.testAfterInstall") as? Bool ?? true
         let file = Store.load()
         if games != file.games { games = file.games }
         if fixes != file.fixes { fixes = file.fixes }
@@ -370,12 +363,16 @@ final class AppModel: ObservableObject {
         }
 
         // Windows-only game: extract and apply the original PE package for Wine.
+        // Installs never launch the game themselves; the player starts it from
+        // Steam when ready. Keep the file work off the main actor so the inline
+        // progress bar keeps moving and the window stays responsive.
         let photon = photonTargets(appID: appID)
-        var outcome = try await FixService.installAndTest(
-            appID: appID, name: name, archive: archive, password: password,
-            photonRealtime: photon.0, photonVoice: photon.1,
-            test: false, control: LaunchTest.Control(),
-            progress: report)
+        var outcome = try await Task.detached(priority: .userInitiated) {
+            try await FixService.install(
+                appID: appID, name: name, archive: archive, password: password,
+                photonRealtime: photon.0, photonVoice: photon.1,
+                progress: report)
+        }.value
         if let error = outcome.error { throw ManagerError(error) }
         guard outcome.installed else {
             throw ManagerError(outcome.message.isEmpty
@@ -761,84 +758,6 @@ final class AppModel: ObservableObject {
         performArchiveImport()
     }
 
-    func setTestAfterInstall(_ value: Bool) {
-        testAfterInstall = value
-        UserDefaults.standard.set(value, forKey: "onlinefix.testAfterInstall")
-    }
-
-    func cancelLaunchTest() {
-        launchTestControl?.cancel()
-        showProgress("Cancelling the test…")
-    }
-
-    /// Tests an installed fix without reinstalling it. The control is kept on the
-    /// model so the manager's Cancel button stops this test too.
-    func testInstalledFix(appID: Int, name: String,
-                          progress: @escaping @Sendable (String) -> Void) async -> String {
-        await waitForRefreshToFinish()
-        guard !launchTestRunning else { return "A test is already running." }
-        guard let folder = Store.gameFolder(for: appID, name: name),
-              FixPack.hasPack(in: folder) else {
-            return "Install the fix first."
-        }
-        let control = LaunchTest.Control()
-        launchTestControl = control
-        launchTestRunning = true
-        defer {
-            launchTestRunning = false
-            if launchTestControl === control { launchTestControl = nil }
-        }
-        let scan = GameScan.read(folder: folder, appID: appID, name: name)
-        let result = await LaunchTest.run(appID: appID, name: name, exe: scan.exe,
-                                          cancel: { control.isCancelled() },
-                                          progress: progress)
-        if var recipe = FixPack.read(in: folder) {
-            recipe.launchTest = result
-            // The same one-button rule as an install: Photon's answer re-patches the
-            // game and it is started again, so Test is enough to settle the auth type.
-            var learned = FixService.Outcome()
-            if FixService.learnPhotonAuth(appID: appID, folder: folder, recipe: &recipe,
-                                          outcome: &learned) {
-                try? FixPack.writeRecipe(recipe, in: folder)
-                guard !control.isCancelled() else { return learned.notes.joined(separator: " ") }
-                _ = await LaunchTest.waitUntilStopped(
-                    exe: scan.exe,
-                    stem: scan.exe?.deletingPathExtension().lastPathComponent.lowercased() ?? "",
-                    timeout: 10)
-                progress(learned.notes.joined(separator: " ") + " Testing it again…")
-                let again = await LaunchTest.run(appID: appID, name: name, exe: scan.exe,
-                                                 cancel: { control.isCancelled() },
-                                                 progress: progress)
-                recipe.launchTest = again
-                try? FixPack.writeRecipe(recipe, in: folder)
-                launchTestRunning = false
-                return (learned.notes + [again.online.note]).joined(separator: " ")
-            }
-            try? FixPack.writeRecipe(recipe, in: folder)
-        }
-        return result.message
-    }
-
-    /// Tests an installed fix without reinstalling it.
-    func testFixNow(appID: Int, name: String) {
-        guard !busy else { return }
-        guard let folder = Store.gameFolder(for: appID, name: name),
-              FixPack.hasPack(in: folder) else {
-            fixMessage = "Install the fix first."
-            return
-        }
-        busy = true
-        fixMessage = "Testing \(name)…"
-        Task { @MainActor in
-            let note: @Sendable (String) -> Void = { text in
-                self.showProgress(text)
-            }
-            let message = await self.testInstalledFix(appID: appID, name: name, progress: note)
-            self.finishBusyOperation()
-            self.fixMessage = message
-        }
-    }
-
     /// Installs the picked archive, which the compatibility check has cleared.
     private func performArchiveImport() {
         guard let archiveURL else { return }
@@ -1205,7 +1124,9 @@ final class AppModel: ObservableObject {
                 overlayStub: fix?.files.contains {
                     ($0 as NSString).lastPathComponent == "SteamOverlay64.dll"
                 } ?? false,
-                lastOnlineCheck: installed ? LaunchTest.savedResult(appID: appID)?.online.note : nil)
+                // Launch-test verdicts are retired. Never surface an old saved
+                // report on the card, even if one is still on disk.
+                lastOnlineCheck: nil)
         }.value
     }
 
@@ -1582,7 +1503,6 @@ final class AppModel: ObservableObject {
     /// installs it. Used by the "Use OnlineFix" button on Steam's store pages.
     func installFromStore(appID: Int, name: String, imageURL: String? = nil,
                           folderName: String? = nil, confirmed: Bool = false,
-                          testAfterInstall: Bool = false,
                           progress: @escaping @Sendable (String) -> Void = { _ in },
                           fraction: @escaping @Sendable (Double) -> Void = { _ in })
         async -> OnlineFixStoreOutcome {

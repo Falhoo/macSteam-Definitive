@@ -17,11 +17,14 @@
     const freeCache = new Map();
     // Whether macSteam has this app in its config, which is what the Remove button acts on.
     let configured = false;
-    let onlineRoot, onlineButton, onlineTestButton, onlineStatus, onlineDesc, onlineNote, onlineChoices, onlineConfirmRow;
+    let onlineRoot, onlineButton, onlineStatus, onlineDesc, onlineNote, onlineChoices, onlineConfirmRow;
     // Inline percentage bar shown in the card while an install runs.
     let onlineProgress, onlineProgressFill, onlineProgressLabel;
     // Shown for the whole install: the download and unpack are tied to this page.
     let onlineInstallGuard = null;
+    // Set while an install response is being applied, so stale progress cannot
+    // bring the bar back after completion.
+    let onlineInstallTerminal = false;
     // Tick "Show me anyway": the install runs only when it is on.
     let onlineConfirmed = false;
     let onlineGdk = false;
@@ -49,8 +52,6 @@
     let onlineRouteRow = null;
     let onlineReroute = null;
     let onlineBusy = false;
-    // A test launch is running: the Test button becomes Stop test.
-    let onlineTesting = false;
     let restarting = false;
     // Restart belongs to the card that just added this game, not to a game that
     // was already in the library: opening its page later must not offer it.
@@ -70,8 +71,6 @@
     // whether it is set to start as itself instead of Spacewar.
     let onlineUsesSDR = false;
     let onlineKeepID = false;
-    // The last launch test's own verdict, kept on the card after the install message.
-    let onlineLastCheck = '';
     const bridge = window.macsteamHubcap;
     if (typeof bridge !== 'function') return;
     window.__macsteamHubcap = {
@@ -137,13 +136,22 @@
     }
     window.__macsteamOnlineFix = {
         progress(text, fraction) {
+            if (onlineInstallTerminal) return;
             onlineFixStep(text);
             if (fraction !== undefined && fraction !== null) setOnlineProgress(fraction);
         },
         reset() {
+            onlineInstallTerminal = false;
             if (!onlineStatus) return;
             onlineStatus.textContent = '';
             hideOnlineProgress();
+        },
+        // Older store-bridge processes may still push the last progress line
+        // after the install response has already been handled. Completion wins:
+        // the bar stays visible at 100% and late partial progress is ignored.
+        finish() {
+            onlineInstallTerminal = true;
+            setOnlineProgress(1);
         }
     };
     function request(action, fixID, name, folder, extra) {
@@ -157,7 +165,6 @@
                     ? 'macSteam did not answer. Quit and reopen macSteam Config, then try again.'
                     : 'macSteam did not respond. Open macSteam Config and try again.' });
             }, action === 'onlinefix-install' ? 600000
-                : action === 'onlinefix-test' ? 300000
                 : action === 'restart' ? 20000 : 180000);
             pending.set(id, { resolve, timer });
             bridge(JSON.stringify({ id, appID, action, fixID, name: name || '', folder: folder || '',
@@ -571,7 +578,6 @@
         onlineRoot?.remove();
         onlineRoot = null;
         onlineButton = null;
-        onlineTestButton = null;
         onlineStatus = null;
         onlineDesc = null;
         onlineNote = null;
@@ -579,7 +585,6 @@
         onlineProgressFill = null;
         onlineProgressLabel = null;
         onlineChoices = null;
-        onlineLastCheck = '';
         onlineInstallGuard = null;
         onlineConfirmRow?.remove();
         onlineConfirmRow = null;
@@ -765,14 +770,19 @@
                           + '(Spacewar).'));
         }
         if (onlineNote) {
-            const muted = onlineGdk && !onlineConfirmed;
-            // The install/test prose already carries the same verdict; keep this
-            // line for the quiet card you see when you come back later.
-            const statusText = (onlineStatus?.textContent || '').trim();
-            onlineNote.hidden = muted || !onlineLastCheck || !!statusText;
-            onlineNote.textContent = muted ? '' : onlineLastCheck;
-            onlineNote.style.color = onlineLastCheck.startsWith('Spacewar (480) confirmed')
-                ? '#a4d007' : '#e8a54b';
+            // Test results are no longer kept or shown on the card. Clear an old
+            // node so a previously rendered diagnostic cannot survive a refresh.
+            onlineNote.hidden = true;
+            onlineNote.textContent = '';
+        }
+        if (onlineFixInstalled) {
+            // A finished install reads 100%. This also replaces a stale partial
+            // percentage left by the old progress bridge on a previously saved page.
+            onlineInstallTerminal = true;
+            setOnlineProgress(1);
+        } else if (onlineProgress && !onlineProgress.hidden) {
+            // Keep the bar where an in-flight install left it; the next step or
+            // completion updates it again.
         }
         if (onlineButton) {
             const label = onlineFixInstalled ? 'Reinstall' : 'Install';
@@ -782,7 +792,6 @@
     }
     function renderOnlineFix(result) {
         if (!root?.isConnected) return;
-        onlineLastCheck = String(result.lastOnlineCheck || '');
         // Same numbers as the card already shows: keep the button the user is
         // pointing at instead of replacing it.
         const signature = JSON.stringify({
@@ -859,15 +868,8 @@
         const actions = document.createElement('div');
         actions.style.cssText = 'white-space:nowrap';
         if (result.fixInstalled || onlineRouteInstalled) {
-            // A test starts the game and checks the installed fix. A Mac build that is
-            // only routed has no fix files to test, so it gets no Test button.
-            if (result.fixInstalled && !onlineNative) {
-                onlineTestButton = actionButton('Test online', () => { void testOnlineFix(); });
-                onlineTestButton.disabled = !result.gameInstalled;
-                onlineTestButton.title = 'Start the game once and check Spacewar/OnlineFix networking. '
-                    + 'Joining a live lobby is still up to you.';
-                actions.appendChild(onlineTestButton);
-            }
+            // Installed fixes offer Uninstall and Reinstall only. There is no
+            // automatic or manual test launch on the store card.
             const remove = actionButton('Uninstall', () => uninstallOnlineFix());
             actions.appendChild(remove);
         }
@@ -1080,61 +1082,6 @@
         if (result.error || result.inList === undefined) return;
         renderOnlineFix(result);
     }
-    // Starts the installed fix once, reports the result and repairs only a known
-    // failure. The same request is used by the manager's Test button.
-    async function testOnlineFix() {
-        if (onlineTesting) {
-            await cancelOnlineTest();
-            return;
-        }
-        if (onlineBusy) return;
-        onlineBusy = true;
-        onlineTesting = true;
-        const requestedApp = appID;
-        if (onlineTestButton) {
-            onlineTestButton.querySelector('span').textContent = 'Stop test';
-            onlineTestButton.disabled = false;
-        }
-        if (onlineButton) onlineButton.disabled = true;
-        if (onlineStatus) {
-            onlineStatus.hidden = false;
-            onlineStatus.style.color = '#acb2b8';
-            onlineStatus.textContent = 'Starting the game for a test…';
-        }
-        const reply = await request('onlinefix-test', null, gameName());
-        onlineBusy = false;
-        onlineTesting = false;
-        if (requestedApp !== appID || !onlineRoot) return;
-        if (onlineTestButton) {
-            onlineTestButton.querySelector('span').textContent = 'Test';
-            onlineTestButton.disabled = !onlineGameInstalled;
-        }
-        if (onlineButton) refreshOnlineButton();
-        if (!onlineStatus) return;
-        if (reply.error) {
-            onlineStatus.style.color = '#e8a54b';
-            onlineStatus.textContent = 'Could not test the OnlineFix — ' + reply.error;
-            return;
-        }
-        onlineStatus.style.color = '#acb2b8';
-        onlineStatus.textContent = reply.message || 'The test finished.';
-        if (onlineNote) onlineNote.hidden = true;
-    }
-    async function cancelOnlineTest() {
-        if (!onlineTesting) return;
-        if (onlineTestButton) onlineTestButton.disabled = true;
-        if (onlineStatus) {
-            onlineStatus.hidden = false;
-            onlineStatus.style.color = '#acb2b8';
-            onlineStatus.textContent = 'Stopping the test…';
-        }
-        const reply = await request('onlinefix-test-cancel');
-        if (reply.error && onlineStatus) {
-            onlineStatus.style.color = '#e8a54b';
-            onlineStatus.textContent = 'Could not stop the test — ' + reply.error;
-            if (onlineTestButton) onlineTestButton.disabled = false;
-        }
-    }
     async function uninstallOnlineFix() {
         if (onlineBusy) return;
         onlineBusy = true;
@@ -1277,6 +1224,9 @@
             : 'Checking whether OnlineFix works for this game…');
         const reply = await request('onlinefix-install', null, gameName(), folderName, confirmed);
         onlineBusy = false;
+        // The install request is terminal even if a delayed progress event from
+        // the handoff arrives before or after the next status fetch.
+        onlineInstallTerminal = true;
         if (requestedApp !== appID || !onlineRoot) return;
         // The fix may not work: say why, and install only if the player still wants it.
         if (reply.confirmation) {
@@ -1315,11 +1265,12 @@
             return;
         }
         clearOnlineInstallGuard();
-        hideOnlineProgress();
         // The fix is in place now: ask for the fresh status rather than re-rendering
         // the flags from before the install. The install already ran with no window;
         // the card only reports the outcome.
         await loadOnlineFix();
+        onlineInstallTerminal = true;
+        setOnlineProgress(1);
         onlineStatus.style.color = '#a4d007';
         onlineStatus.hidden = false;
         onlineStatus.textContent = reply.message || 'OnlineFix installed.';
@@ -1678,6 +1629,7 @@
             onlineNativeWarning = null;
             onlineRouteRow = null;
             onlineConfirmRow = null;
+            onlineInstallTerminal = false;
             onlineNativePoll = 0;
             onlineReroute?.remove();
             onlineReroute = null;

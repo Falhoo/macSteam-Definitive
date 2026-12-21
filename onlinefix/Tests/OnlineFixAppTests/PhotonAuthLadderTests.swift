@@ -20,6 +20,12 @@ import Testing
         return root
     }
 
+    private func writePhotonRefusal(_ line: String, in root: URL, prefix: String) throws {
+        let url = root.appendingPathComponent("Player.log")
+        _ = prefix
+        try Data(line.utf8).write(to: url)
+    }
+
     private func evidence(_ failure: PhotonLog.Evidence.Failure) -> PhotonLog.Evidence {
         PhotonLog.Evidence(source: URL(fileURLWithPath: "/tmp/Player.log"), ranAs: 480,
                            returnCode: 32755, message: "", failure: failure, lines: [])
@@ -97,14 +103,10 @@ import Testing
                                picoPark2: false, wineDLLs: [])
         recipe.photonAuth = "steam"
 
-        var result = LaunchTest.Result(appID: 3241660, name: "Repo", at: Date(),
-                                       outcome: .launched, windowSeconds: 9, runtimeSeconds: 20,
-                                       exitStatus: 0, issue: .none, issueDetail: "",
-                                       evidence: [], logPaths: [], repairs: [],
-                                       online: LaunchTest.OnlineEvidence())
-        result.online.autopilotCause = "CustomAuthenticationFailed region=asia"
+        try writePhotonRefusal(
+            "OperationResponse 230: ReturnCode: 32755 (Failed(2): CustomAuthenticationFailed region=asia). Parameters: {}",
+            in: root, prefix: "Player.log")
         var outcome = FixService.Outcome()
-        outcome.launchTest = result
 
         #expect(FixService.learnPhotonAuth(appID: 3241660, folder: root, recipe: &recipe,
                                           outcome: &outcome))
@@ -129,14 +131,10 @@ import Testing
         recipe.photonAuth = "steam"
         recipe.photonIDs = PhotonIDs.shared
 
-        var result = LaunchTest.Result(appID: 3241660, name: "Repo", at: Date(),
-                                       outcome: .launched, windowSeconds: 9, runtimeSeconds: 20,
-                                       exitStatus: 0, issue: .none, issueDetail: "",
-                                       evidence: [], logPaths: [], repairs: [],
-                                       online: LaunchTest.OnlineEvidence())
-        result.online.autopilotCause = "Authentication type 'Steam' not supported"
+        try writePhotonRefusal(
+            "OperationResponse 230: ReturnCode: 32755 (Failed(2): Authentication type 'Steam' not supported). Parameters: {}",
+            in: root, prefix: "Player.log")
         var outcome = FixService.Outcome()
-        outcome.launchTest = result
 
         #expect(FixService.learnPhotonAuth(appID: 3241660, folder: root, recipe: &recipe,
                                           outcome: &outcome))

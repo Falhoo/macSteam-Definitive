@@ -56,12 +56,7 @@ public enum OnlineFixCommand {
             let converted = Store.gameFolder(for: appID, name: display)
                 .map { DLLToDylib.hasConversion(inGameFolder: $0) } ?? false
             if converted {
-                // The converter already verified every exported symbol with its
-                // dlopen/dlsym probe; no automatic game launch test is needed.
-                print("Converted dylibs passed the export probe; skipping the automatic game launch test.")
-            } else {
-                let tested = await model.testInstalledFix(appID: appID, name: display) { print($0) }
-                print(tested)
+                print("Converted dylibs passed the export probe.")
             }
             print("The fix for \(display) is installed.")
         }
@@ -297,94 +292,6 @@ public enum OnlineFixCommand {
         let outcome = FixService.routingOnly(appID: appID, name: display)
         print("\(display): \(outcome.message)")
         return outcome.error == nil ? 0 : 1
-    }
-
-    /// Launches the game through Steam and reports whether its window appeared.
-    public static func probe(appID: Int, name: String = "", seconds: Double = 75,
-                            settle: Double = 0) -> Int32 {
-        let stored = Store.load().games.first { $0.id == appID }?.name ?? ""
-        let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let display = typed.isEmpty ? (stored.isEmpty ? "App \(appID)" : stored) : typed
-        guard let folder = Store.gameFolder(for: appID, name: display) else {
-            FileHandle.standardError.write(Data(
-                "\(display) (\(appID)) has no folder in this Steam library.\n".utf8))
-            return 1
-        }
-        let exe = GameScan.read(folder: folder, appID: appID, name: display).exe
-        print("Launching \(display) through Steam and watching for its window…")
-        let result = LaunchProbe.run(appID: appID, name: display, exe: exe,
-                                     seconds: seconds, settle: settle)
-        print(result.note)
-        return result.opened ? 0 : 1
-    }
-
-    /// The install test without a window: launch once, read the real failure, and
-    /// optionally apply one safe repair and retest.
-    @MainActor
-    public static func test(appID: Int, name: String = "", seconds: Double = 120,
-                            settle: Double = 12, repair: Bool = false) async -> Int32 {
-        let stored = Store.load().games.first { $0.id == appID }?.name ?? ""
-        let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let display = typed.isEmpty ? (stored.isEmpty ? "App \(appID)" : stored) : typed
-        guard let folder = Store.gameFolder(for: appID, name: display) else {
-            FileHandle.standardError.write(Data(
-                "\(display) (\(appID)) has no folder in this Steam library.\n".utf8))
-            return 1
-        }
-        let scan = GameScan.read(folder: folder, appID: appID, name: display)
-        var result = await LaunchTest.run(appID: appID, name: display, exe: scan.exe,
-                                          timeout: seconds, settle: settle,
-                                          progress: { print($0) })
-        print(result.message)
-        if result.outcome == .failed, result.issue.repairable, repair {
-            let applied = await LaunchTestRepair.apply(result, appID: appID, name: display,
-                                                progress: { print($0) })
-            print(applied.notes.joined(separator: " "))
-            if applied.changed {
-                print("Testing again after the repair…")
-                result = await LaunchTest.run(appID: appID, name: display, exe: scan.exe,
-                                              timeout: seconds, settle: settle,
-                                              progress: { print($0) })
-                print(result.message)
-            }
-        }
-        // The same ladder the app runs: Photon's answer moves the auth type and the
-        // game is asked again. Doing it here too keeps the lab honest about whether a
-        // game can be made to work without a hand on it.
-        if var recipe = FixPack.read(in: folder) {
-            recipe.launchTest = result
-            try? FixPack.writeRecipe(recipe, in: folder)
-            var tried = Set<String>()
-            for attempt in 0..<3 {
-                var learn = FixService.Outcome()
-                learn.launchTest = result
-                guard FixService.learnPhotonAuth(appID: appID, folder: folder, recipe: &recipe,
-                                                 outcome: &learn) else {
-                    try? FixPack.writeRecipe(recipe, in: folder)
-                    break
-                }
-                let mode = recipe.photonAuth ?? "?"
-                guard !tried.contains(mode) else { break }
-                tried.insert(mode)
-                print(learn.notes.joined(separator: " "))
-                try? FixPack.writeRecipe(recipe, in: folder)
-                guard attempt < 2 else { break }
-                _ = await LaunchTest.waitUntilStopped(exe: scan.exe, stem: scan.exe?
-                    .deletingPathExtension().lastPathComponent.lowercased() ?? "", timeout: 10)
-                print("Launching it again to check the connection…")
-                result = await LaunchTest.run(appID: appID, name: display, exe: scan.exe,
-                                             timeout: seconds, settle: settle,
-                                             progress: { print($0) })
-                recipe.launchTest = result
-                try? FixPack.writeRecipe(recipe, in: folder)
-                print(result.message)
-            }
-        }
-        if !result.evidence.isEmpty {
-            print("Evidence:")
-            for line in result.evidence.suffix(12) { print("  \(line)") }
-        }
-        return result.opened ? 0 : 1
     }
 
     /// What the game's own log says Photon made of its last connection. Read only:

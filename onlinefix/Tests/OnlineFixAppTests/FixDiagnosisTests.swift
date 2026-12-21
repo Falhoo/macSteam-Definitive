@@ -366,6 +366,26 @@ struct FixDiagnosisTests {
         #expect(!codes(diagnosis).contains("OF035"))
     }
 
+    /// A fix that loads through the Steam API proxy needs no winmm/winhttp doorway.
+    /// The game imports winmm for its own audio and the fix still works.
+    @Test
+    func aSteamAPIProxyIsADoorway() throws {
+        let gameFolder = try game("api-doorway")
+        let packageRoot = try package("api-doorway")
+        defer {
+            try? FileManager.default.removeItem(at: gameFolder)
+            try? FileManager.default.removeItem(at: packageRoot)
+        }
+        try FileManager.default.removeItem(at: packageRoot.appendingPathComponent("winmm.dll"))
+        try write("\u{0}WINMM.dll\u{0}steam_api64.dll\u{0}",
+                  to: gameFolder.appendingPathComponent("Game.exe"))
+
+        let scan = GameScan.read(folder: gameFolder, appID: 100, name: "Game")
+        #expect(scan.importedDLLs.contains("winmm.dll"))
+        let diagnosis = FixDiagnosis.run(scan: scan, package: FixPackage.read(root: packageRoot))
+        #expect(!codes(diagnosis).contains("OF035"))
+    }
+
     /// PEAK's package starts through winmm.dll, but its UnityPlayer imports WINHTTP.
     /// The fix installs, the doorway never loads, and nothing it carries runs.
     @Test

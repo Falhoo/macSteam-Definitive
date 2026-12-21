@@ -103,60 +103,6 @@ if let index = CommandLine.arguments.firstIndex(of: "--onlinefix-routing-only"),
     exit(OnlineFixCommand.routingOnly(appID: appID))
 }
 
-// Launches a game through Steam and reports whether its window appeared, which is the
-// only proof that a fix actually runs it: --onlinefix-probe <appid> [--seconds N].
-if let index = CommandLine.arguments.firstIndex(of: "--onlinefix-probe"),
-   CommandLine.arguments.count > index + 1,
-   let appID = Int(CommandLine.arguments[index + 1]) {
-    var seconds: Double = 75
-    if let secondsIndex = CommandLine.arguments.firstIndex(of: "--seconds"),
-       CommandLine.arguments.count > secondsIndex + 1,
-       let value = Double(CommandLine.arguments[secondsIndex + 1]) {
-        seconds = value
-    }
-    var settle: Double = 0
-    if let settleIndex = CommandLine.arguments.firstIndex(of: "--settle"),
-       CommandLine.arguments.count > settleIndex + 1,
-       let value = Double(CommandLine.arguments[settleIndex + 1]) {
-        settle = value
-    }
-    exit(OnlineFixCommand.probe(appID: appID, seconds: seconds, settle: settle))
-}
-
-// The install test without a window: --onlinefix-test <appid> [--seconds N]
-// [--settle N] [--repair]. It launches once, reads the failure, and with --repair
-// applies one known-safe fix and tests once more.
-if let index = CommandLine.arguments.firstIndex(of: "--onlinefix-test"),
-   CommandLine.arguments.count > index + 1,
-   let appID = Int(CommandLine.arguments[index + 1]) {
-    var seconds: Double = 120
-    if let secondsIndex = CommandLine.arguments.firstIndex(of: "--seconds"),
-       CommandLine.arguments.count > secondsIndex + 1,
-       let value = Double(CommandLine.arguments[secondsIndex + 1]) {
-        seconds = value
-    }
-    var settle: Double = 12
-    if let settleIndex = CommandLine.arguments.firstIndex(of: "--settle"),
-       CommandLine.arguments.count > settleIndex + 1,
-       let value = Double(CommandLine.arguments[settleIndex + 1]) {
-        settle = value
-    }
-    var name = ""
-    if let nameIndex = CommandLine.arguments.firstIndex(of: "--name"),
-       CommandLine.arguments.count > nameIndex + 1 {
-        name = CommandLine.arguments[nameIndex + 1]
-    }
-    var code: Int32 = 1
-    Task { @MainActor in
-        code = await OnlineFixCommand.test(appID: appID, name: name, seconds: seconds,
-                                           settle: settle,
-                                           repair: CommandLine.arguments.contains("--repair"))
-        CFRunLoopStop(CFRunLoopGetMain())
-    }
-    CFRunLoopRun()
-    exit(code)
-}
-
 // Reads a Mac build and says what the OnlineFix patch would do with it. Nothing
 // is written without --apply: --onlinefix-mac-patch <folder> [--apply] [--off].
 if let index = CommandLine.arguments.firstIndex(of: "--onlinefix-mac-patch"),

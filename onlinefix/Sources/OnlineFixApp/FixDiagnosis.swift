@@ -165,8 +165,9 @@ struct FixDiagnosis: Sendable {
                     + "leave it running with no window.",
                 remedy: "Prefer the routing: keep the game's own Steam API and run it as Spacewar."))
         }
-        let probeResult = probe ?? LaunchProbe.savedResult(appID: scan.appID)
-        if let probeResult, probeResult.windowSeconds == nil {
+        // Saved launch-test reports are retired. Only an explicit in-process probe
+        // result can raise OF060; old launch-test-*.json files never reach the UI.
+        if let probeResult = probe, probeResult.windowSeconds == nil {
             diagnosis.add(FixFinding(
                 code: "OF060", level: .warning,
                 title: "The last launch never showed a window",
@@ -175,18 +176,6 @@ struct FixDiagnosis: Sendable {
                     + "the loader is wrong.",
                 remedy: "Try the game again. If it still never opens, use “Own Steam API” "
                     + "to keep the game's own API and run it as Spacewar."))
-        }
-        if probeResult == nil,
-           let test = LaunchTest.savedResult(appID: scan.appID),
-           test.windowSeconds == nil,
-           test.outcome == .timedOut || test.outcome == .failed {
-            diagnosis.add(FixFinding(
-                code: "OF060", level: .warning,
-                title: "The install test never showed a window",
-                detail: "The test ran for \(Int(test.runtimeSeconds))s and read: "
-                    + "\(test.issueDetail).",
-                remedy: "Read the test report. A timeout is not proof that the fix's "
-                    + "loader is wrong; a slow first launch looks the same."))
         }
         // A timeout is not proof the loader is wrong. Only a confirmed 32-bit .NET
         // game gets the automatic routing-only plan; every other no-window result
@@ -575,20 +564,8 @@ struct FixDiagnosis: Sendable {
                     + "uninstall puts it back."))
         }
 
-        // OF114: the last install test reached a failure that no safe file repair
-        // covered. Report it with the lines it read; never translate an unknown error
-        // into a random binary change.
-        if let test = LaunchTest.savedResult(appID: scan.appID),
-           test.outcome == .failed, !test.issue.repairable, test.issue != .online {
-            diagnosis.add(FixFinding(
-                code: "OF114", level: .warning,
-                title: "The install test found a failure with no safe repair",
-                detail: "The test read: \(test.issueDetail). The fix was left in place. "
-                    + "Open the test report before changing any file.",
-                remedy: "Read the saved log lines. A missing Visual C++ runtime, a wrong "
-                    + "architecture or a crash in the game's own code is not something "
-                    + "the OnlineFix package can patch safely."))
-        }
+        // OF114 is retired with the install test. Legacy launch-test-*.json reports
+        // are ignored so an old failed test cannot make a working install look broken.
 
         // OF016: the Wine prefix's DLL override.
         if scan.prefix == nil {
@@ -739,7 +716,12 @@ struct FixDiagnosis: Sendable {
 
         // OF035: a doorway the game never imports is a fix that installs and does
         // nothing. PEAK's package ships winmm.dll, while UnityPlayer imports WINHTTP.
-        let shippedDoorways = ["winmm.dll", "winhttp.dll", "version.dll"]
+        // A steam_api proxy is a doorway too: OnlineFix's steam_api64.dll loads the
+        // loader through the game's own Steam API import. Packages like Buckshot
+        // Roulette's carry no winmm/winhttp/version DLL and still work, so warning
+        // about a missing doorway was a false positive.
+        let shippedDoorways = ["winmm.dll", "winhttp.dll", "version.dll",
+                               "steam_api64.dll", "steam_api.dll"]
             .filter { package.item(named: $0) != nil }
         // A package can ship more than one doorway, and a Unity game's engine DLL can
         // import more than one of them. How to Fish imports both WINHTTP and WINMM

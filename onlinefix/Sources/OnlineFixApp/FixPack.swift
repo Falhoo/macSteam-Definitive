@@ -52,9 +52,6 @@ struct FixRecipe: Codable, Sendable, Equatable {
     /// fix is for, instead of guessing from the folder. Optional so packs written by
     /// older builds still decode.
     var macBuild: Bool? = nil
-    /// The last install test and the evidence it read. Optional so packs written by
-    /// older builds still decode.
-    var launchTest: LaunchTest.Result? = nil
     var notes: [String] = []
 
     var summary: String {

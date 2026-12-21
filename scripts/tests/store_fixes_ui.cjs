@@ -186,13 +186,40 @@ const oneFix = flags => ({ gameInstalled: true, manifestInstalled: false,
     const statusRequests = progressPage.sent.filter(r => r.action === 'onlinefix-status');
     assert.ok(statusRequests.length >= 1, 'success refreshes the card status');
     progressPage.window.__macsteamHubcap.reply(statusRequests.at(-1).id,
-        { inList: true, fixInstalled: true, gameInstalled: true });
+        { inList: true, fixInstalled: true, gameInstalled: true,
+          lastOnlineCheck: 'OF060: The install test never showed a window.' });
     await installingOnline; await flush();
     const refreshedCard = progressPage.host.children.find(c => c.id === 'macsteam-onlinefix');
     const refreshedBar = refreshedCard.querySelectorAll('div').find(c => c.role === 'progressbar');
-    assert.equal(refreshedBar.hidden, true, 'progress bar hides when the install finishes');
+    assert.equal(refreshedBar.hidden, false, 'progress bar stays visible at 100% when the install finishes');
+    assert.equal(refreshedBar.querySelectorAll('span')[0].textContent, '100%', 'percentage label reads 100%');
+    assert.equal(refreshedBar.querySelectorAll('div').find(c => c.style.width).style.width, '100%', 'bar fill is full');
+    // A late relay line from the handoff must not pull the bar back to 68%.
+    progressPage.window.__macsteamOnlineFix.progress('Editing the game files…', 0.68);
+    assert.equal(refreshedBar.hidden, false, 'bar remains visible after late progress');
+    assert.equal(refreshedBar.querySelectorAll('span')[0].textContent, '100%', 'late progress cannot lower the completed bar');
     const onlineStatus = refreshedCard.querySelectorAll('div').find(c => c.role === 'status');
     assert.match(onlineStatus.textContent, /OnlineFix installed for Buckshot Roulette/);
+    assert.ok(!onlineStatus.textContent.includes('OF060'), 'no stale saved test verdict is shown');
+    const onlineButtons = refreshedCard.querySelectorAll('button').map(b => b.children[0].textContent);
+    assert.ok(onlineButtons.includes('Reinstall') && onlineButtons.includes('Uninstall'),
+        'installed card offers Reinstall and Uninstall');
+    assert.ok(!onlineButtons.some(label => /test/i.test(label)),
+        'installed card has no Test online button');
+    assert.doesNotMatch(text(refreshedCard), /Test online|OF060|OF114/i,
+        'the card text carries no test controls or test diagnostics');
+
+    // Opening the page on an already-installed fix also reads 100%.
+    const donePage = page();
+    await donePage.answer('fixes', { gameInstalled: true, manifestInstalled: false,
+        fixes: [{ id: 'f1', title: 'Denuvo fix', hasFix: true, hasManifest: false, applied: false }] });
+    await donePage.answer('onlinefix-status', { inList: true, fixInstalled: true, gameInstalled: true });
+    const doneCard = donePage.host.children.find(c => c.id === 'macsteam-onlinefix');
+    const doneBar = doneCard.querySelectorAll('div').find(c => c.role === 'progressbar');
+    assert.equal(doneBar.hidden, false, 'installed card shows its progress bar');
+    assert.equal(doneBar.querySelectorAll('span')[0].textContent, '100%', 'installed card reads 100%');
+    assert.ok(!doneCard.querySelectorAll('button').some(b => /test/i.test(b.children[0].textContent)),
+        'installed card has no test button');
 
     const failPage = page();
     await failPage.answer('fixes', { gameInstalled: true, manifestInstalled: false,
@@ -213,6 +240,6 @@ const oneFix = flags => ({ gameInstalled: true, manifestInstalled: false,
     const failStatus = failCard.querySelectorAll('div').find(c => c.role === 'status');
     assert.match(failStatus.textContent, /OnlineFix failed — Extraction failed/);
 
-    console.log('Store fixes UI: passed (install outcome, undo/reinstall states, stale Undo gone, privacy button, OnlineFix tag, inline percentage bar)');
+    console.log('Store fixes UI: passed (install outcome, undo/reinstall states, stale Undo gone, privacy button, OnlineFix tag, inline percentage bar reaches 100%)');
     process.exit(0);   // unanswered bridge requests keep timers alive
 })().catch(error => { console.error(error); process.exit(1); });

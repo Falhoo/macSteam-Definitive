@@ -98,7 +98,10 @@ final class InstallProgressRelay: @unchecked Sendable {
         if finished { lock.unlock(); return }
         finished = true
         lock.unlock()
-        onUpdate(message, 1.0)
+        // Completion has no at-rest percentage. The UI hides its inline bar on
+        // nil; sending 1.0 here would look like a finished check while the store
+        // card can still render a stale step at 68%.
+        onUpdate(message, nil)
     }
 
     func fail(_ message: String) {

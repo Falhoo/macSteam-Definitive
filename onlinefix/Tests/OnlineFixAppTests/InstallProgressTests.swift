@@ -47,7 +47,7 @@ struct InstallProgressTests {
         #expect(updates[0].0.contains("50%"))
         #expect(updates[0].1 == 0.21)
         #expect(updates[1].0 == "Installed")
-        #expect(updates[1].1 == 1.0)
+        #expect(updates[1].1 == nil)
     }
 
     @Test

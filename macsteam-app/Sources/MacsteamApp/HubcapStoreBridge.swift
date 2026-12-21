@@ -457,15 +457,6 @@ private final class HubcapStorePage {
                         : "This game now starts as Spacewar (480) again. Restart Steam and launch it again.")
                     : "That is not a Steam AppID macSteam can route."
                 response = reply
-            case "onlinefix-test":
-                let message = await OnlineFixEmbed.storeTest(
-                    appID: request.appID, name: request.name ?? "") { @Sendable text in
-                    Task { await self.pushOnlineFixProgress(text, context: context) }
-                }
-                response = ["message": message]
-            case "onlinefix-test-cancel":
-                OnlineFixEmbed.storeCancelTest()
-                response = ["stopping": true]
             case "onlinefix-install":
                 // The store bridge is headless; the windowed app owns the progress
                 // and converter windows, so hand the work to it and relay its steps.
@@ -475,9 +466,14 @@ private final class HubcapStorePage {
                     folderName: request.folder,
                     confirmed: request.confirmed ?? false,
                     progress: { @Sendable text, fraction in
-                        Task { await self.pushOnlineFixProgress(
-                            text, fraction: fraction, context: context) }
+                        if fraction == nil {
+                            Task { await self.finishOnlineFixProgress(context: context) }
+                        } else {
+                            Task { await self.pushOnlineFixProgress(
+                                text, fraction: fraction, context: context) }
+                        }
                     })
+                await finishOnlineFixProgress(context: context)
                 // The windowed app that performed the install already writes its
                 // games.json entry and merges routing into config.yaml; syncing the
                 // helper's older in-memory list here would drop the new game.
@@ -630,6 +626,15 @@ private final class HubcapStorePage {
         ])
     }
 
+    /// Clears the inline store-card bar once an install response is terminal.
+    /// A late progress callback must not leave the card stuck at a partial step.
+    private func finishOnlineFixProgress(context: Int) async {
+        _ = try? await call("Runtime.evaluate", [
+            "contextId": context,
+            "expression": "window.__macsteamOnlineFix?.finish()"
+        ])
+    }
+
     /// The OnlineFix Manager owns config.yaml's routing; write it after a store add.
     private func syncOnlineFixRouting() {
         let store = ConfigStore()
@@ -660,7 +665,6 @@ private final class HubcapStorePage {
                                            "onlinefix-probe",
                                            "onlinefix-route", "onlinefix-windows",
                                            "onlinefix-status", "onlinefix-install",
-                                           "onlinefix-test", "onlinefix-test-cancel",
                                            "onlinefix-uninstall", "onlinefix-keep-id",
                                            "onlinefix-spacewar",
                                            "mgf", "mgf-install", "mgf-remove", "mgf-recomp",
