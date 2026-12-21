@@ -474,8 +474,9 @@ private final class HubcapStorePage {
                     name: request.name ?? "",
                     folderName: request.folder,
                     confirmed: request.confirmed ?? false,
-                    progress: { @Sendable text in
-                        Task { await self.pushOnlineFixProgress(text, context: context) }
+                    progress: { @Sendable text, fraction in
+                        Task { await self.pushOnlineFixProgress(
+                            text, fraction: fraction, context: context) }
                     })
                 // The windowed app that performed the install already writes its
                 // games.json entry and merges routing into config.yaml; syncing the
@@ -617,12 +618,15 @@ private final class HubcapStorePage {
     }
 
     /// Shows a download/install step on the store card while it runs.
-    private func pushOnlineFixProgress(_ text: String, context: Int) async {
-        guard let data = try? JSONSerialization.data(withJSONObject: [text]),
+    private func pushOnlineFixProgress(_ text: String, fraction: Double? = nil,
+                                       context: Int) async {
+        var payload: [Any] = [text]
+        if let fraction { payload.append(fraction) }
+        guard let data = try? JSONSerialization.data(withJSONObject: payload),
               let json = String(data: data, encoding: .utf8) else { return }
         _ = try? await call("Runtime.evaluate", [
             "contextId": context,
-            "expression": "window.__macsteamOnlineFix?.progress((\(json))[0])"
+            "expression": "window.__macsteamOnlineFix?.progress((\(json))[0], (\(json))[1])"
         ])
     }
 

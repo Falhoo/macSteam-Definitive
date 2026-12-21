@@ -64,7 +64,7 @@ function page() {
     // The status line sits inside the card's rows box, so search the whole card.
     const status = () => card().querySelectorAll('div').find(c => c.role === 'status');
     const focus = () => events.focus.forEach(fn => fn());
-    return { sent, answer, buttons, labels, status, focus, host };
+    return { sent, answer, buttons, labels, status, focus, host, window };
 }
 const oneFix = flags => ({ gameInstalled: true, manifestInstalled: false,
     fixes: [{ id: 'f1', title: 'Online fix', hasFix: true, hasManifest: false, ...flags }] });
@@ -159,6 +159,53 @@ const oneFix = flags => ({ gameInstalled: true, manifestInstalled: false,
         'no OnlineFix in LuaTools: the card installs normally');
     assert.doesNotMatch(text(plainOnline), /recommend/, 'no recommendation without a LuaTools OnlineFix');
 
-    console.log('Store fixes UI: passed (install outcome, undo/reinstall states, stale Undo gone, privacy button, OnlineFix tag)');
+    // The OnlineFix install card shows an inline percentage bar instead of a
+    // separate progress window, and hides it once the converter opens or fails.
+    const progressPage = page();
+    await progressPage.answer('fixes', { gameInstalled: true, manifestInstalled: false,
+        fixes: [{ id: 'f1', title: 'Denuvo fix', hasFix: true, hasManifest: false, applied: false }] });
+    await progressPage.answer('onlinefix-status', { inList: true, fixInstalled: false, gameInstalled: true });
+    const onlineCard = progressPage.host.children.find(c => c.id === 'macsteam-onlinefix');
+    assert.ok(onlineCard, 'OnlineFix card rendered for the progress test');
+    const installButton = onlineCard.querySelectorAll('button')
+        .find(b => b.children[0].textContent === 'Install');
+    assert.ok(installButton, 'Install button is present');
+    const installingOnline = installButton.listeners.click();
+    const installRequest = progressPage.sent.find(r => r.action === 'onlinefix-install');
+    assert.ok(installRequest, 'clicking Install starts the OnlineFix install request');
+    const bar = onlineCard.querySelectorAll('div').find(c => c.role === 'progressbar');
+    assert.ok(bar, 'OnlineFix card has a progress bar');
+    assert.equal(bar.hidden, true, 'progress bar starts hidden');
+    progressPage.window.__macsteamOnlineFix.progress('Downloading fix.rar… 50% (5 MB)', 0.21);
+    assert.equal(bar.hidden, false, 'progress bar appears when progress arrives');
+    assert.equal(bar.querySelectorAll('span')[0].textContent, '21%', 'percentage label matches');
+    assert.equal(bar.querySelectorAll('div').find(c => c.style.width).style.width, '21%', 'bar fill width matches');
+    progressPage.window.__macsteamHubcap.reply(installRequest.id,
+        { converterOpened: true, message: 'Opened the DLL → dylib installer window.' });
+    await flush(); await installingOnline;
+    assert.equal(bar.hidden, true, 'progress bar hides when the converter opens');
+    const onlineStatus = onlineCard.querySelectorAll('div').find(c => c.role === 'status');
+    assert.match(onlineStatus.textContent, /Opened the DLL/);
+
+    const failPage = page();
+    await failPage.answer('fixes', { gameInstalled: true, manifestInstalled: false,
+        fixes: [{ id: 'f1', title: 'Denuvo fix', hasFix: true, hasManifest: false, applied: false }] });
+    await failPage.answer('onlinefix-status', { inList: true, fixInstalled: false, gameInstalled: true });
+    const failCard = failPage.host.children.find(c => c.id === 'macsteam-onlinefix');
+    const failInstall = failCard.querySelectorAll('button')
+        .find(b => b.children[0].textContent === 'Install');
+    const failingOnline = failInstall.listeners.click();
+    const failRequest = failPage.sent.find(r => r.action === 'onlinefix-install');
+    const failBar = failCard.querySelectorAll('div').find(c => c.role === 'progressbar');
+    failPage.window.__macsteamOnlineFix.progress('Extracting fix.rar… 50%', 0.47);
+    assert.equal(failBar.hidden, false, 'progress bar visible during extraction');
+    failPage.window.__macsteamHubcap.reply(failRequest.id,
+        { error: 'Extraction failed: bad password' });
+    await flush(); await failingOnline;
+    assert.equal(failBar.hidden, true, 'progress bar hides on failure');
+    const failStatus = failCard.querySelectorAll('div').find(c => c.role === 'status');
+    assert.match(failStatus.textContent, /OnlineFix failed — Extraction failed/);
+
+    console.log('Store fixes UI: passed (install outcome, undo/reinstall states, stale Undo gone, privacy button, OnlineFix tag, inline percentage bar)');
     process.exit(0);   // unanswered bridge requests keep timers alive
 })().catch(error => { console.error(error); process.exit(1); });

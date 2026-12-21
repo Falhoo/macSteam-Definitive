@@ -103,6 +103,7 @@ final class AppsPropertiesModel: ObservableObject {
     @Published private(set) var canTestOnlineFix = false
     @Published private(set) var onlineTesting = false
     @Published private(set) var onlineBusy = false
+    @Published private(set) var onlineInstallProgress: Double?
 
     // LuaTools tab
     @Published private(set) var luaState = ""
@@ -198,6 +199,7 @@ final class AppsPropertiesModel: ObservableObject {
     private func startOnlineFixInstall(confirmed: Bool) {
         guard !onlineBusy else { return }
         onlineBusy = true
+        onlineInstallProgress = 0
         onlineMessageTone = .secondary
         onlineMessage = "Starting…"
         refreshOnlineFix()
@@ -208,11 +210,15 @@ final class AppsPropertiesModel: ObservableObject {
                 appID: appID, name: name, confirmed: confirmed) { [weak self] text in
                 Task { @MainActor in
                     self?.onlineMessage = text
+                    if let fraction = OnlineFixProgress.fraction(for: text) {
+                        self?.onlineInstallProgress = fraction
+                    }
                     if text.hasPrefix("Testing the game") { self?.onlineTesting = true }
                 }
             }
             guard let self else { return }
             self.onlineBusy = false
+            self.onlineInstallProgress = nil
             self.onlineTesting = false
             // The fix may not work: ask before downloading it.
             if let confirmation = outcome.confirmation {
@@ -578,6 +584,17 @@ struct AppsPropertiesView: View {
                 Spacer()
                 Button("Open in OnlineFix Manager…") { model.openInManager() }
                     .buttonStyle(.glass)
+            }
+
+            if let progress = model.onlineInstallProgress {
+                HStack(spacing: 8) {
+                    ProgressView(value: progress)
+                        .progressViewStyle(.linear)
+                    Text("\(Int((progress * 100).rounded()))%")
+                        .font(.system(size: 11).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: 34, alignment: .trailing)
+                }
             }
 
             if !model.onlineMessage.isEmpty {

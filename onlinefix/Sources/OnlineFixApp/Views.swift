@@ -1232,23 +1232,36 @@ struct PatchSheetView: View {
     }
 
     private var statusLine: some View {
-        HStack(spacing: 10) {
-            if model.busy {
-                ProgressView()
-                    .controlSize(.small)
-                    .transition(.opacity)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                if model.busy {
+                    ProgressView()
+                        .controlSize(.small)
+                        .transition(.opacity)
+                }
+                Text(model.fixMessage.isEmpty ? "Working…" : model.fixMessage)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .contentTransition(.opacity)
+                Spacer(minLength: 0)
+                if model.launchTestRunning {
+                    Button("Cancel test") { model.cancelLaunchTest() }
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
+                }
             }
-            Text(model.fixMessage.isEmpty ? "Working…" : model.fixMessage)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-                .contentTransition(.opacity)
-            Spacer(minLength: 0)
-            if model.launchTestRunning {
-                Button("Cancel test") { model.cancelLaunchTest() }
-                    .buttonStyle(.glass)
-                    .controlSize(.small)
+            if let progress = model.installProgress {
+                HStack(spacing: 8) {
+                    ProgressView(value: progress)
+                        .progressViewStyle(.linear)
+                    Text("\(Int((progress * 100).rounded()))%")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: 34, alignment: .trailing)
+                }
+                .transition(.opacity)
             }
         }
         .padding(.horizontal, 18)
@@ -1256,6 +1269,7 @@ struct PatchSheetView: View {
         .glassEffect(.regular, in: .rect(cornerRadius: 20))
         .animation(.smooth(duration: 0.25), value: model.busy)
         .animation(.smooth(duration: 0.25), value: model.fixMessage)
+        .animation(.smooth(duration: 0.25), value: model.installProgress)
     }
 
     // MARK: Installed

@@ -53,14 +53,8 @@ enum OnlineFixInstallHandoff {
     @MainActor
     static func runFromStoreBridge(appID: Int, name: String,
                                    folderName: String? = nil, confirmed: Bool,
-                                   progress: @escaping @Sendable (String) -> Void)
+                                   progress: @escaping @Sendable (String, Double?) -> Void)
         async -> OnlineFixStoreOutcome {
-        guard windowedAppIsRunning() else {
-            let message = "macSteam Config is not running, so it cannot open the install "
-                + "progress window. Open macSteam Config, then press Install again."
-            return OnlineFixStoreOutcome(message: nil, error: message,
-                                         needsGame: false, installed: false)
-        }
         let id = UUID().uuidString
         let request = Request(id: id, appID: appID, name: name, folderName: folderName,
                               confirmed: confirmed, createdAt: Date())
@@ -78,19 +72,20 @@ enum OnlineFixInstallHandoff {
             name: notification, object: nil, userInfo: ["id": id])
 
         var sent = 0
-        let deadline = Date().addingTimeInterval(570)
-        var lastAppCheck = Date()
-        var lastNotify = Date()
+        let started = Date()
+        let deadline = started.addingTimeInterval(570)
+        var lastAppCheck = started
+        var lastNotify = started
         while Date() < deadline {
             if Task.isCancelled {
                 cleanup(id)
                 return OnlineFixStoreOutcome(message: nil, error: "The store page cancelled the install.",
                                              needsGame: false, installed: false)
             }
-            // Relay new detail lines to the card's step list.
+            // Relay new detail lines and their overall percentage to the card.
             let lines = progressLines(id)
             if lines.count > sent {
-                for line in lines[sent...] { progress(line) }
+                for line in lines[sent...] { progress(line.text, line.fraction) }
                 sent = lines.count
             }
             if let data = try? Data(contentsOf: responseURL(id)),
@@ -104,14 +99,23 @@ enum OnlineFixInstallHandoff {
             // If the windowed app closes or crashes mid-install, stop immediately
             // instead of leaving the card at 0% until the timeout. Re-post the
             // notification while the request is still pending in case it was missed.
+            let elapsed = Date().timeIntervalSince(started)
             if Date().timeIntervalSince(lastAppCheck) >= 1.0 {
                 lastAppCheck = Date()
                 if !windowedAppIsRunning() {
-                    cleanup(id)
-                    return OnlineFixStoreOutcome(
-                        message: nil,
-                        error: "macSteam closed before the install finished, so the install was stopped.",
-                        needsGame: false, installed: false)
+                    // Give a just-launched app a moment to register; after that,
+                    // either the install never started or the app really closed.
+                    if sent == 0, elapsed < 3 {
+                        // keep waiting for the windowed app
+                    } else {
+                        cleanup(id)
+                        let message = sent == 0
+                            ? "macSteam Config is not running. Open macSteam Config, then press Install again."
+                            : "macSteam closed before the install finished, so the install was stopped."
+                        return OnlineFixStoreOutcome(
+                            message: nil, error: message,
+                            needsGame: false, installed: false)
+                    }
                 }
                 if Date().timeIntervalSince(lastNotify) >= 1.0 {
                     lastNotify = Date()
@@ -125,7 +129,7 @@ enum OnlineFixInstallHandoff {
         return OnlineFixStoreOutcome(
             message: nil,
             error: "macSteam did not finish the install within 9 minutes and stopped waiting. "
-                + "Check the install progress window and try again.",
+                + "Open macSteam Config and try again.",
             needsGame: false, installed: false)
     }
 
@@ -177,12 +181,19 @@ enum OnlineFixInstallHandoff {
 
     @MainActor private static var activeID: String?
 
+    nonisolated(unsafe) private static var lastFraction: [String: Double] = [:]
+
     private static func appendProgress(_ id: String, _ line: String) {
         progressLock.lock()
         defer { progressLock.unlock() }
         let clean = line.replacingOccurrences(of: "\n", with: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty, let data = (clean + "\n").data(using: .utf8) else { return }
+        guard !clean.isEmpty else { return }
+        let fraction = OnlineFixProgress.fraction(for: clean)
+            ?? lastFraction[id] ?? 0
+        lastFraction[id] = fraction
+        let encoded = String(format: "%.4f\t%@\n", fraction, clean)
+        guard let data = encoded.data(using: .utf8) else { return }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = progressURL(id)
         let fd = open(url.path, O_WRONLY | O_CREAT | O_APPEND, 0o600)
@@ -201,13 +212,29 @@ enum OnlineFixInstallHandoff {
         }
     }
 
-    private static func progressLines(_ id: String) -> [String] {
+    private struct ProgressLine {
+        let text: String
+        let fraction: Double?
+    }
+
+    private static func progressLines(_ id: String) -> [ProgressLine] {
         guard let data = try? Data(contentsOf: progressURL(id)),
               let text = String(data: data, encoding: .utf8) else { return [] }
-        return text.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
+        return text.split(separator: "\n", omittingEmptySubsequences: true).compactMap { raw in
+            let line = String(raw)
+            if let tab = line.firstIndex(of: "\t"),
+               let fraction = Double(line[..<tab]) {
+                return ProgressLine(text: String(line[line.index(after: tab)...]),
+                                    fraction: fraction)
+            }
+            return ProgressLine(text: line, fraction: OnlineFixProgress.fraction(for: line))
+        }
     }
 
     private static func writeResponse(id: String, outcome: OnlineFixStoreOutcome) {
+        progressLock.lock()
+        lastFraction.removeValue(forKey: id)
+        progressLock.unlock()
         let response = Response(id: id, outcome: outcome, error: outcome.error)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
@@ -236,18 +263,18 @@ enum OnlineFixInstallHandoff {
     /// True when a normal (windowed) macSteam process is alive. The helper itself
     /// runs with `--hubcap-store-bridge` and must not count as the windowed app.
     private static func windowedAppIsRunning() -> Bool {
-        let me = Int(getpid())
+        let me = getpid()
+        let bundleID = Bundle.main.bundleIdentifier
         let exe = Bundle.main.executableURL?.lastPathComponent ?? "MacsteamApp"
-        let found = Subprocess.run("/usr/bin/pgrep", ["-f", "/\(exe)"])
-        guard found.code == 0 else { return false }
-        for token in found.stdout.split(whereSeparator: { $0 == "\n" || $0 == " " }) {
-            guard let pid = Int(token), pid != me else { continue }
-            let command = Subprocess.run("/bin/ps", ["-p", "\(pid)", "-o", "command="]).stdout
-            if command.contains("--hubcap-store-bridge") || command.contains("--mgf-agent") {
-                continue
-            }
+        let candidates = NSWorkspace.shared.runningApplications.filter {
+            $0.processIdentifier != me
+        }
+        if let bundleID, candidates.contains(where: { $0.bundleIdentifier == bundleID }) {
             return true
         }
-        return false
+        return candidates.contains { app in
+            guard app.executableURL?.lastPathComponent == exe else { return false }
+            return !app.isTerminated
+        }
     }
 }

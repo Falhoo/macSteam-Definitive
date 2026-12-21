@@ -18,6 +18,8 @@
     // Whether macSteam has this app in its config, which is what the Remove button acts on.
     let configured = false;
     let onlineRoot, onlineButton, onlineTestButton, onlineStatus, onlineDesc, onlineNote, onlineChoices, onlineConfirmRow;
+    // Inline percentage bar shown in the card while an install runs.
+    let onlineProgress, onlineProgressFill, onlineProgressLabel;
     // Shown for the whole install: the download and unpack are tied to this page.
     let onlineInstallGuard = null;
     // Tick "Show me anyway": the install runs only when it is on.
@@ -119,11 +121,29 @@
         onlineInstallGuard?.remove();
         onlineInstallGuard = null;
     }
+    function setOnlineProgress(fraction) {
+        if (!onlineProgress || !onlineProgressFill || !onlineProgressLabel) return;
+        const value = Number(fraction);
+        if (!Number.isFinite(value)) return;
+        const pct = Math.max(0, Math.min(100, Math.round(value * 100)));
+        onlineProgress.hidden = false;
+        onlineProgressFill.style.width = pct + '%';
+        onlineProgressLabel.textContent = pct + '%';
+    }
+    function hideOnlineProgress() {
+        if (onlineProgress) onlineProgress.hidden = true;
+        if (onlineProgressFill) onlineProgressFill.style.width = '0%';
+        if (onlineProgressLabel) onlineProgressLabel.textContent = '';
+    }
     window.__macsteamOnlineFix = {
-        progress(text) { onlineFixStep(text); },
+        progress(text, fraction) {
+            onlineFixStep(text);
+            if (fraction !== undefined && fraction !== null) setOnlineProgress(fraction);
+        },
         reset() {
             if (!onlineStatus) return;
             onlineStatus.textContent = '';
+            hideOnlineProgress();
         }
     };
     function request(action, fixID, name, folder, extra) {
@@ -555,6 +575,9 @@
         onlineStatus = null;
         onlineDesc = null;
         onlineNote = null;
+        onlineProgress = null;
+        onlineProgressFill = null;
+        onlineProgressLabel = null;
         onlineChoices = null;
         onlineLastCheck = '';
         onlineInstallGuard = null;
@@ -1019,6 +1042,27 @@
         }
         onlineStatus.hidden = !onlineStatus.textContent;
         onlineRoot.appendChild(onlineStatus);
+        // A slim bar with the overall percentage; the detailed step list above
+        // stays text-only so no separate window is ever needed.
+        onlineProgress = document.createElement('div');
+        onlineProgress.setAttribute('role', 'progressbar');
+        onlineProgress.setAttribute('aria-valuemin', '0');
+        onlineProgress.setAttribute('aria-valuemax', '100');
+        onlineProgress.style.cssText = 'display:flex;align-items:center;gap:8px;margin-top:8px;max-width:560px';
+        onlineProgress.hidden = true;
+        const track = document.createElement('div');
+        track.style.cssText = 'flex:1;height:8px;border-radius:4px;overflow:hidden;'
+            + 'background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.12)';
+        onlineProgressFill = document.createElement('div');
+        onlineProgressFill.style.cssText = 'height:100%;width:0%;border-radius:3px;'
+            + 'background:linear-gradient(90deg,#a4d007,#66c0f4);transition:width .15s ease';
+        onlineProgressFill.style.width = '0%';
+        track.appendChild(onlineProgressFill);
+        onlineProgressLabel = document.createElement('span');
+        onlineProgressLabel.style.cssText = 'font-size:11px;color:#acb2b8;min-width:32px;'
+            + 'text-align:right;font-variant-numeric:tabular-nums';
+        onlineProgress.append(track, onlineProgressLabel);
+        onlineRoot.appendChild(onlineProgress);
         onlineNote = document.createElement('div');
         onlineNote.style.cssText = 'font-size:12px;color:#a4d007;margin-top:6px;max-width:520px';
         onlineNote.hidden = true;
@@ -1238,6 +1282,7 @@
         // The fix may not work: say why, and install only if the player still wants it.
         if (reply.confirmation) {
             clearOnlineInstallGuard();
+            hideOnlineProgress();
             onlineButton.disabled = wasDisabled;
             onlineStatus.style.color = '#e8a54b';
             onlineStatus.textContent = reply.confirmation;
@@ -1246,6 +1291,7 @@
         }
         if (reply.error) {
             clearOnlineInstallGuard();
+            hideOnlineProgress();
             onlineButton.disabled = wasDisabled;
             onlineStatus.style.color = '#e8a54b';
             onlineStatus.textContent = 'OnlineFix failed — ' + reply.error;
@@ -1254,6 +1300,7 @@
         // Several uploads folders look like this game: ask here, not in the app.
         if (Array.isArray(reply.choices) && reply.choices.length) {
             clearOnlineInstallGuard();
+            hideOnlineProgress();
             onlineButton.disabled = wasDisabled;
             onlineStatus.style.color = '#acb2b8';
             onlineStatus.textContent = reply.message || 'Pick the right match.';
@@ -1264,6 +1311,7 @@
         // download, so the fix has a folder it can work in.
         if (reply.windowsBuild) {
             clearOnlineInstallGuard();
+            hideOnlineProgress();
             void switchToWindowsBuild();
             return;
         }
@@ -1272,6 +1320,7 @@
         // until the player confirms there, so do not reload the card as installed.
         if (reply.converterOpened) {
             clearOnlineInstallGuard();
+            hideOnlineProgress();
             onlineButton.disabled = wasDisabled;
             onlineStatus.style.color = '#a4d007';
             onlineStatus.hidden = false;
@@ -1280,6 +1329,7 @@
             return;
         }
         clearOnlineInstallGuard();
+        hideOnlineProgress();
         // The fix is in place now: ask for the fresh status rather than re-rendering
         // the flags from before the install.
         await loadOnlineFix();

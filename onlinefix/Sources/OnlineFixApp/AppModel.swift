@@ -22,6 +22,7 @@ final class AppModel: ObservableObject {
 
     // UI
     @Published var busy = false
+    @Published var installProgress: Double?
     @Published private(set) var isRefreshing = false
     @Published var status = ""
     @Published var logText = ""
@@ -256,7 +257,16 @@ final class AppModel: ObservableObject {
 
     private func finishBusyOperation() {
         busy = false
+        installProgress = nil
         refresh()
+    }
+
+    /// Feeds the inline percentage bar in the manager without opening any window.
+    private func makeProgressRelay() -> InstallProgressRelay {
+        InstallProgressRelay { [weak self] _, fraction in
+            guard let fraction else { return }
+            Task { @MainActor [weak self] in self?.installProgress = fraction }
+        }
     }
 
     // MARK: - Games
@@ -711,11 +721,7 @@ final class AppModel: ObservableObject {
         busy = true
         fixMessage = ""
         let password = archivePassword.isEmpty ? nil : archivePassword
-        let window = InstallProgressWindowController.shared.begin(
-            title: "Installing OnlineFix — \(game.name)",
-            subtitle: "App \(game.id) · \(folder.path) · \(archiveURL.lastPathComponent)",
-            status: "Extracting the archive…")
-        let relay = InstallProgressRelay(window)
+        let relay = makeProgressRelay()
         let note: @Sendable (String) -> Void = { [weak self] text in
             self?.showProgress(text)
             relay.report(text)
@@ -771,12 +777,7 @@ final class AppModel: ObservableObject {
         guard let game = games.first(where: { $0.id == fixGameID }) else { return }
         busy = true
         fixMessage = "Contacting online-fix.me…"
-        let folder = Store.gameFolder(for: game.id, name: game.name)
-        let window = InstallProgressWindowController.shared.begin(
-            title: "Installing OnlineFix — \(game.name)",
-            subtitle: "App \(game.id) · \(folder?.path ?? "game folder not found")",
-            status: "Contacting online-fix.me…")
-        let relay = InstallProgressRelay(window)
+        let relay = makeProgressRelay()
 
         Task { @MainActor in
             let note: @Sendable (String) -> Void = { text in
@@ -825,12 +826,7 @@ final class AppModel: ObservableObject {
         busy = true
 
         Task { @MainActor in
-            let folder = Store.gameFolder(for: game.id, name: game.name)
-            let window = InstallProgressWindowController.shared.begin(
-                title: "Installing OnlineFix — \(game.name)",
-                subtitle: "App \(game.id) · \(folder?.path ?? "game folder not found")",
-                status: "Downloading the fix package…")
-            let relay = InstallProgressRelay(window)
+            let relay = self.makeProgressRelay()
             let note: @Sendable (String) -> Void = { text in
                 self.showProgress(text)
                 relay.report(text)
@@ -852,16 +848,7 @@ final class AppModel: ObservableObject {
                           note: @escaping @Sendable (String) -> Void,
                           relay: InstallProgressRelay? = nil) async {
         let folderURL = Store.gameFolder(for: game.id, name: game.name)
-        let activeRelay: InstallProgressRelay
-        if let relay {
-            activeRelay = relay
-        } else {
-            let window = InstallProgressWindowController.shared.begin(
-                title: "Installing OnlineFix — \(game.name)",
-                subtitle: "App \(game.id) · \(folderURL?.path ?? "game folder not found")",
-                status: "Resolving the fix archive…")
-            activeRelay = InstallProgressRelay(window)
-        }
+        let activeRelay = relay ?? makeProgressRelay()
         var downloadDir: URL?
         defer {
             if let downloadDir { try? Paths.fm.removeItem(at: downloadDir) }
@@ -1528,16 +1515,10 @@ final class AppModel: ObservableObject {
                                          needsGame: false, installed: false)
         }
 
-        // Show the live installer window from the very first step — this also
-        // hand-off from the windowless store bridge runs in the windowed app, so
-        // the progress window and converter window have a real AppKit run loop.
-        let windowModel: InstallProgressModel? = interactiveConverter
-            ? InstallProgressWindowController.shared.begin(
-                title: "Installing OnlineFix — \(display)",
-                subtitle: "App \(appID) · \(folder.path)",
-                status: "Preparing OnlineFix install…")
-            : nil
-        let progressRelay = InstallProgressRelay(windowModel)
+        // Progress stays inline (the store card's percentage bar and the app's
+        // status bar). The converter window is still opened in the windowed app by
+        // the handoff when staging finishes.
+        let progressRelay = makeProgressRelay()
         let report: @Sendable (String) -> Void = { text in
             progress(text)
             progressRelay.report(text)
