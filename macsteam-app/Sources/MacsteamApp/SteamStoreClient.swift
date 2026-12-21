@@ -27,6 +27,11 @@ actor SteamStoreClient {
     private var metaLoaded = false
 
     private var inFlightImages: [String: Task<Data?, Never>] = [:]
+    // Scroll-time lookups must stay in memory. Disk reads are moved off the
+    // main actor, and the cache keeps recently shown Store artwork hot.
+    private var memoryImages: [String: Data] = [:]
+    private var memoryImageOrder: [String] = []
+    private let memoryImageLimit = 48
 
     private let session: URLSession
     private let artworkDir: URL
@@ -156,15 +161,21 @@ actor SteamStoreClient {
             return nil
         }
 
-        let cacheFile = artworkDir.appendingPathComponent(Self.cacheKey(headerURL) + ".jpg")
-        if let data = try? Data(contentsOf: cacheFile) {
-            try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: cacheFile.path)
-            return data
+        if let cached = memoryImages[headerURL] {
+            touchMemoryImage(headerURL)
+            return cached
         }
 
         if let existing = inFlightImages[headerURL] { return await existing.value }
 
+        let cacheFile = artworkDir.appendingPathComponent(Self.cacheKey(headerURL) + ".jpg")
         let task = Task<Data?, Never> { [session] in
+            // Disk cache reads run inside this task, never on the UI actor.
+            if let data = try? Data(contentsOf: cacheFile) {
+                try? FileManager.default.setAttributes([.modificationDate: Date()],
+                                                       ofItemAtPath: cacheFile.path)
+                return data
+            }
             do {
                 let (data, response) = try await session.data(from: remote)
                 guard let http = response as? HTTPURLResponse, http.statusCode == 200,
@@ -178,7 +189,25 @@ actor SteamStoreClient {
         inFlightImages[headerURL] = task
         let data = await task.value
         inFlightImages[headerURL] = nil
+        if let data { storeMemoryImage(data, for: headerURL) }
         return data
+    }
+
+    private func storeMemoryImage(_ data: Data, for url: String) {
+        guard data.count <= 2 << 20 else { return }
+        memoryImages[url] = data
+        touchMemoryImage(url)
+        while memoryImageOrder.count > memoryImageLimit {
+            let old = memoryImageOrder.removeFirst()
+            memoryImages.removeValue(forKey: old)
+        }
+    }
+
+    private func touchMemoryImage(_ url: String) {
+        if let index = memoryImageOrder.firstIndex(of: url) {
+            memoryImageOrder.remove(at: index)
+        }
+        memoryImageOrder.append(url)
     }
 
     // MARK: - Helpers
@@ -192,6 +221,13 @@ actor SteamStoreClient {
 
     private static func cacheKey(_ urlString: String) -> String {
         let digest = SHA256.hash(data: Data(urlString.utf8))
+        return digest.prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The decoder cache uses the exact URL key; keep it shared with the disk
+    /// cache key so the same artwork cannot be miss-cached twice.
+    nonisolated static func artworkCacheKey(_ data: Data) -> String {
+        let digest = SHA256.hash(data: data)
         return digest.prefix(8).map { String(format: "%02x", $0) }.joined()
     }
 
@@ -291,7 +327,26 @@ final class StoreArtLoader {
         }
     }
 
-    static func decode(_ data: Data, targetWidth: CGFloat) -> NSImage? {
+    /// Decodes and downsamples on a background thread and caches by exact
+    /// URL + width (the Store grid and detail view both ask for the same art).
+    @MainActor
+    static func decodeAsync(_ data: Data, targetWidth: CGFloat) async -> NSImage? {
+        let cacheKey = "\(targetWidth):\(SteamStoreClient.artworkCacheKey(data))"
+        if let cached = decodedCache.object(forKey: cacheKey as NSString) { return cached }
+        let image = await Task.detached(priority: .userInitiated) {
+            decode(data, targetWidth: targetWidth) ?? NSImage(data: data)
+        }.value
+        if let image { decodedCache.setObject(image, forKey: cacheKey as NSString) }
+        return image
+    }
+
+    private static let decodedCache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 96
+        return cache
+    }()
+
+    nonisolated static func decode(_ data: Data, targetWidth: CGFloat) -> NSImage? {
         guard let src = NSBitmapImageRep(data: data) else { return NSImage(data: data) }
         let scale = targetWidth / CGFloat(src.pixelsWide)
         guard scale < 1 else {

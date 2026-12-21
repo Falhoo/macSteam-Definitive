@@ -14,6 +14,71 @@ struct StoreDetailView: View {
     @State private var shownScreenshots = 6
     @State private var viewer: StoreViewerItem?
 
+    /// Expensive Store payloads are derived once here, not in every body pass
+    /// (about text concatenation, genre/tag deduplication, screenshot slices).
+    private struct DerivedDetail {
+        let aboutLength: Int
+        let description: String
+        let aboutText: Text
+        let canExpandAbout: Bool
+        let genres: [String]
+        let screenshots: [StoreScreenshot]
+    }
+
+    private struct DerivedKey: Equatable {
+        let appID: Int
+        let details: StoreAppDetails
+        let tags: [String]
+    }
+
+    @State private var derivedKey: DerivedKey?
+    @State private var derivedValue: DerivedDetail?
+
+    private func cachedDerived(_ details: StoreAppDetails, tags: [String]) -> DerivedDetail {
+        let key = DerivedKey(appID: appID, details: details, tags: tags)
+        if key == derivedKey, let derivedValue { return derivedValue }
+        let value = derive(details, tags: tags)
+        // Persist the derived value outside this body pass; the first pass still
+        // returns it directly, and every later pass reuses it.
+        Task { @MainActor in
+            self.derivedKey = key
+            self.derivedValue = value
+        }
+        return value
+    }
+
+    private func derive(_ details: StoreAppDetails, tags: [String]) -> DerivedDetail {
+        let description = details.shortDescription
+        let aboutLength = details.about.reduce(0) { $0 + $1.text.count }
+        let canExpand = !details.about.isEmpty
+            && aboutLength > description.count + 40
+        var seen = Set<String>()
+        let genres = (details.genres + tags).filter {
+            !$0.isEmpty && seen.insert($0.lowercased()).inserted
+        }
+        // Build the styled About text once per detail payload. Use AttributedString
+        // rather than deprecated Text concatenation.
+        var attributed = AttributedString()
+        for run in details.about {
+            var piece = AttributedString(run.text)
+            switch run.style {
+            case .heading:
+                piece.font = .system(size: 16, weight: .bold, design: .rounded)
+            case .bold:
+                piece.inlinePresentationIntent = .stronglyEmphasized
+            case .italic:
+                piece.inlinePresentationIntent = .emphasized
+            case .body:
+                break
+            }
+            attributed += piece
+        }
+        let aboutText = Text(attributed)
+        return DerivedDetail(aboutLength: aboutLength, description: description,
+                             aboutText: aboutText, canExpandAbout: canExpand,
+                             genres: genres, screenshots: details.screenshots)
+    }
+
     private var appID: Int {
         model.selected?.appID ?? model.detail?.appID ?? 0
     }
@@ -24,10 +89,11 @@ struct StoreDetailView: View {
                 topBar
                 detailCard
                 if let details = model.detail {
+                    let derived = cachedDerived(details, tags: model.detailTags)
                     drmNotice(details.drm)
-                    pills(details)
-                    description(details)
-                    screenshots(details.screenshots)
+                    pills(derived)
+                    description(derived, details: details)
+                    screenshots(derived.screenshots)
                 }
                 actionCard
                 onlineFixCard
@@ -39,6 +105,11 @@ struct StoreDetailView: View {
             .padding(.top, 22)
             .padding(.bottom, 30)
             .frame(maxWidth: .infinity)
+            .transaction { transaction in
+                // Scrolling never animates the page stack; only deliberate
+                // state-driven transitions (e.g. Read More) opt back in.
+                transaction.animation = nil
+            }
         }
         .scrollContentBackground(.hidden)
         .onExitCommand { model.goBack() }
@@ -46,6 +117,8 @@ struct StoreDetailView: View {
             expandedAbout = false
             shownScreenshots = 6
             viewer = nil
+            derivedKey = nil
+            derivedValue = nil
         }
         .task(id: appID) {
             guard appID > 0 else { return }
@@ -98,7 +171,6 @@ struct StoreDetailView: View {
                             .frame(width: 252)
                     }
                     .buttonStyle(.plain)
-                    .hoverLift()
                     .help("View the header art larger")
                     .accessibilityLabel("Header art for \(model.detailName), view larger")
 
@@ -234,10 +306,8 @@ struct StoreDetailView: View {
     }
 
     @ViewBuilder
-    private func pills(_ details: StoreAppDetails) -> some View {
-        let combined = details.genres + model.detailTags
-        var seen = Set<String>()
-        let items = combined.filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+    private func pills(_ derived: DerivedDetail) -> some View {
+        let items = derived.genres
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Genres & Tags")
@@ -262,29 +332,26 @@ struct StoreDetailView: View {
     }
 
     @ViewBuilder
-    private func description(_ details: StoreAppDetails) -> some View {
-        if !details.shortDescription.isEmpty || !details.about.isEmpty {
+    private func description(_ derived: DerivedDetail, details: StoreAppDetails) -> some View {
+        if !derived.description.isEmpty || !details.about.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                if !details.shortDescription.isEmpty {
-                    Text(details.shortDescription)
+                if !derived.description.isEmpty {
+                    Text(derived.description)
                         .font(.body)
                         .lineSpacing(2)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                 }
-                let aboutLength = details.about.reduce(0) { $0 + $1.text.count }
-                let canExpand = !details.about.isEmpty
-                    && aboutLength > details.shortDescription.count + 40
                 let showAbout = !details.about.isEmpty
-                    && (expandedAbout || !canExpand)
+                    && (expandedAbout || !derived.canExpandAbout)
                 if showAbout {
-                    aboutText(details.about)
+                    derived.aboutText
                         .lineSpacing(3)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                         .transition(.opacity)
                 }
-                if canExpand {
+                if derived.canExpandAbout {
                     Button(expandedAbout ? "Show Less" : "Read More") {
                         withAnimation(.smooth(duration: 0.22)) { expandedAbout.toggle() }
                     }
@@ -293,23 +360,6 @@ struct StoreDetailView: View {
                     .accessibilityLabel(expandedAbout ? "Show less description" : "Read more description")
                 }
             }
-        }
-    }
-
-    private func aboutText(_ runs: [AboutRun]) -> Text {
-        runs.reduce(Text("")) { partial, run in
-            var piece = Text(run.text)
-            switch run.style {
-            case .heading:
-                piece = piece.font(.system(size: 16, weight: .bold, design: .rounded))
-            case .bold:
-                piece = piece.bold()
-            case .italic:
-                piece = piece.italic()
-            case .body:
-                break
-            }
-            return partial + piece
         }
     }
 
@@ -331,7 +381,6 @@ struct StoreDetailView: View {
                                           aspectRatio: 16.0 / 9.0, cornerRadius: 12)
                         }
                         .buttonStyle(.plain)
-                        .hoverLift()
                         .help("View screenshot larger")
                         .accessibilityLabel("Screenshot \(index + 1), view larger")
                     }

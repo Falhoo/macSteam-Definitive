@@ -192,6 +192,26 @@ final class StoreModel: ObservableObject {
         sections.first { $0.list == selectedList }?.games ?? []
     }
 
+    /// Card models are derived once per list update, not inside every rendered
+    /// grid body (which would allocate while the user scrolls).
+    private var cardItemsCache: (list: TrendingList, generation: Int, items: [StoreCardItem])?
+    private var cardItemsGeneration = 0
+
+    func cardItems(for games: [TrendingGame]) -> [StoreCardItem] {
+        if let cache = cardItemsCache, cache.list == selectedList,
+           cache.generation == cardItemsGeneration,
+           cache.items.count == games.count {
+            return cache.items
+        }
+        let items = games.map { StoreCardItem(game: $0) }
+        cardItemsCache = (selectedList, cardItemsGeneration, items)
+        return items
+    }
+
+    func searchCardItems(for results: [StoreSearchResult]) -> [StoreCardItem] {
+        results.map { StoreCardItem(result: $0) }
+    }
+
     var selectedHasMore: Bool {
         sections.first { $0.list == selectedList }?.hasMore ?? false
     }
@@ -216,6 +236,7 @@ final class StoreModel: ObservableObject {
                 let loaded = try await self.storefront.trending(refresh: refresh)
                 guard !Task.isCancelled else { return }
                 self.sections = loaded
+                self.cardItemsGeneration += 1
                 self.updatedAt = Date()
                 if !loaded.contains(where: { $0.list == self.selectedList }),
                    let first = loaded.first {
@@ -238,6 +259,7 @@ final class StoreModel: ObservableObject {
 
     func selectList(_ list: TrendingList) {
         selectedList = list
+        cardItemsGeneration += 1
     }
 
     func loadMoreTrending() {
@@ -258,6 +280,7 @@ final class StoreModel: ObservableObject {
                     let fresh = page.games.filter { existing.insert($0.appID).inserted }
                     self.sections[current].games.append(contentsOf: fresh)
                     self.sections[current].hasMore = page.hasMore
+                    self.cardItemsGeneration += 1
                 }
                 self.loadingMore = false
             } catch is CancellationError {
@@ -465,7 +488,6 @@ final class StoreModel: ObservableObject {
             guard let self else { return }
             do {
                 let title: String
-                let summary: String
                 switch chosenProvider {
                 case .luaTools:
                     let sources = try await self.gamesClient.sources(appID: appID)
@@ -487,18 +509,11 @@ final class StoreModel: ObservableObject {
                     let result = try LuaToolsManifestInstaller.installManifest(
                         data: data, appID: appID, store: self.store)
                     title = result.title
-                    summary = result.manifestCount == 0
-                        ? "The Lua was installed. This source did not include separate depot manifests."
-                        : "The Lua and \(result.manifestCount) depot manifest"
-                            + (result.manifestCount == 1 ? "" : "s") + " were installed."
                 case .hubcap:
                     self.addStatus = "Downloading Lua + manifests for \(chosen) from Hubcap…"
                     try await self.hubcapInstaller.install(appID: appID, name: chosen)
                     self.store.load()
                     title = chosen
-                    summary = self.store.config.apps.contains(appID)
-                        ? "The Lua and depot manifests were installed from Hubcap."
-                        : "This game is already installed in Steam, so no Lua or manifests were needed."
                 }
 
                 self.onConfigChanged()
@@ -515,8 +530,6 @@ final class StoreModel: ObservableObject {
                 self.addStatus = "Added \(title)"
                 self.addStatusTone = .ok
                 let displayName = self.detail?.name ?? chosen
-                await self.askAboutOnlineFix(appID: appID, name: displayName,
-                                             title: title, summary: summary)
                 if self.selected?.appID == appID {
                     await self.refreshOnlineAndProbe(appID: appID, name: displayName)
                     self.refreshLuaFixes(appID: appID)
@@ -546,58 +559,6 @@ final class StoreModel: ObservableObject {
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return nil }
         return popup.titleOfSelectedItem ?? first
-    }
-
-    /// The "Added …" alert: says what was installed, then asks about OnlineFix if
-    /// online-fix.me has an upload for the game. Choosing Install runs the normal
-    /// OnlineFix install, with its inline progress on the detail page.
-    private func askAboutOnlineFix(appID: Int, name: String, title: String,
-                                   summary: String) async {
-        let status = await OnlineFixEmbed.storeStatus(appID: appID)
-        let probe = await probeOnlineFix(appID: appID, name: name, force: true)
-        if selected?.appID == appID {
-            applyOnlineStatus(status)
-            onlineProbe = probe
-            onlineChecking = false
-        }
-        let alert = NSAlert()
-        alert.messageText = "Added \(title)"
-        var text = summary
-            + "\n\nOpen the game's Steam store page and click Install with Steam."
-        if status.fixInstalled {
-            text += "\n\nOnlineFix is already installed for this game."
-            alert.informativeText = text
-            alert.alertStyle = .informational
-            alert.addButton(withTitle: "Done")
-            alert.runModal()
-            return
-        }
-        guard probe.available else {
-            text += "\n\nNo OnlineFix upload was found on online-fix.me for this game."
-            alert.informativeText = text
-            alert.alertStyle = .informational
-            alert.addButton(withTitle: "Done")
-            alert.runModal()
-            return
-        }
-        if status.gdkRestricted || probe.gdk {
-            text += "\n\nOnlineFix lists a fix, but this game ships the Microsoft Store (GDK) "
-                + "runtime, so the fix may not work."
-        }
-        text += "\n\nOnlineFix has a fix for this game. Install it now? If the game isn't "
-            + "installed in Steam yet, download it from Steam first and then use the "
-            + "OnlineFix section on this page."
-        alert.informativeText = text
-        alert.alertStyle = (status.gdkRestricted || probe.gdk) ? .warning : .informational
-        alert.addButton(withTitle: "Install OnlineFix")
-        alert.addButton(withTitle: "Not now")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        if selected?.appID == appID {
-            installOnlineFix(appID: appID, name: name)
-        } else {
-            presentAlert("OnlineFix", "Open this game's detail page and use Install OnlineFix.",
-                         style: .informational)
-        }
     }
 
     // MARK: OnlineFix
@@ -1124,7 +1085,7 @@ struct StoreBrowseView: View {
                         Button("Retry") { model.refreshTrending() }.buttonStyle(.link).font(.caption)
                     }
                 }
-                StoreCardGrid(items: model.selectedGames.map { StoreCardItem(game: $0) },
+                StoreCardGrid(items: model.cardItems(for: model.selectedGames),
                               configured: model.configuredApps) { item in
                     model.open(appID: item.appID, fallbackName: item.name, artURL: item.artURL)
                 }
@@ -1223,7 +1184,7 @@ struct StoreBrowseView: View {
                                 message: "No Steam games matched “\(model.searchTerm)”. Try another title or its App ID.")
                     .frame(minHeight: 240)
             } else {
-                StoreCardGrid(items: model.results.map { StoreCardItem(result: $0) },
+                StoreCardGrid(items: model.searchCardItems(for: model.results),
                               configured: model.configuredApps) { item in
                     model.open(appID: item.appID, fallbackName: item.name, artURL: item.artURL)
                 }
@@ -1272,10 +1233,11 @@ struct StoreCardGrid: View {
 
     var body: some View {
         LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
-            ForEach(items) { item in
+            ForEach(items, id: \.appID) { item in
                 StoreCardView(item: item, isConfigured: configured.contains(item.appID)) {
                     onOpen(item)
                 }
+                .id(item.appID)
             }
         }
     }
@@ -1297,7 +1259,7 @@ struct StoreCardView: View {
                             .font(.caption2.weight(.semibold))
                             .padding(.horizontal, 7)
                             .padding(.vertical, 4)
-                            .background(.ultraThinMaterial, in: Capsule())
+                            .background(Color.black.opacity(0.62), in: Capsule())
                             .overlay(Capsule().strokeBorder(.white.opacity(0.18)))
                             .padding(8)
                     }
@@ -1330,7 +1292,6 @@ struct StoreCardView: View {
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
         .buttonStyle(.plain)
-        .hoverLift()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
         .help("Shows the Steam store preview for \(item.name)")
@@ -1377,8 +1338,6 @@ struct StoreCountPill: View {
             .font(.callout)
             .foregroundStyle(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary))
             .monospacedDigit()
-            .contentTransition(.numericText())
-            .animation(.snappy, value: text)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .glassEffect(.regular, in: .capsule)
@@ -1501,7 +1460,6 @@ struct StoreArtImage: View {
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             .strokeBorder(.primary.opacity(0.08)))
-        .animation(.smooth(duration: 0.25), value: image != nil)
         .accessibilityHidden(true)
         .task(id: urlString) { await load() }
     }
@@ -1514,7 +1472,9 @@ struct StoreArtImage: View {
         guard let key, !key.isEmpty else { return }
         let data = await SteamStoreClient.shared.imageData(for: key)
         guard !Task.isCancelled, loadedKey == key, let data else { return }
-        image = StoreArtLoader.decode(data, targetWidth: targetWidth) ?? NSImage(data: data)
+        let decoded = await StoreArtLoader.decodeAsync(data, targetWidth: targetWidth)
+        guard !Task.isCancelled, loadedKey == key else { return }
+        image = decoded
     }
 }
 

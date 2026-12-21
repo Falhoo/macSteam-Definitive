@@ -293,13 +293,25 @@ enum StorePriceFormatter {
 
     private static func currencyString(_ value: Double, code: String) -> String? {
         guard value.isFinite else { return nil }
+        let formatter = formatter(for: code)
+        return formatter.string(from: NSNumber(value: value))
+    }
+
+    private static let formatterLock = NSLock()
+    nonisolated(unsafe) private static var formatters: [String: NumberFormatter] = [:]
+
+    private static func formatter(for code: String) -> NumberFormatter {
+        formatterLock.lock()
+        defer { formatterLock.unlock() }
+        if let existing = formatters[code] { return existing }
         let formatter = NumberFormatter()
         formatter.numberStyle = .currency
         formatter.currencyCode = code
         // en_US only supplies the pattern ($ before the number, . as decimal
         // separator); the currency code picks the symbol (€, £, ¥, …).
         formatter.locale = Locale(identifier: "en_US")
-        return formatter.string(from: NSNumber(value: value))
+        formatters[code] = formatter
+        return formatter
     }
 }
 
