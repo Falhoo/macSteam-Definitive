@@ -5,6 +5,24 @@
     <description>Combined macSteam + NotProton releases. Add each one with scripts/appcast-add.sh.</description>
     <language>en</language>
     <item>
+      <title>Version 0.8.54</title>
+      <pubDate>Mon, 21 Dec 2026 15:54:46 GMT</pubDate>
+      <sparkle:version>0.8.54</sparkle:version>
+      <sparkle:shortVersionString>0.8.54</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<div style="white-space: pre-wrap">macSteam 0.8.54 brings the redesigned Store-style Games library and the latest Store improvements.
+
+- The Games page now shows only the Library view, with the OnlineFix and Fixes sub-tabs removed.
+- The Library uses the Store header, large search field, adaptive game-card grid, Store artwork, pills, selection styling, and detail cards.
+- Library game details keep Open in Library, Properties, OnlineFix install/uninstall/progress, Remove, DLC management, and MacGameFix controls.
+- Store browsing loads 150 games per batch, scrolls more smoothly, and adds games without the old confirmation alert or requiring Steam to be open first.
+- Added the one-time Store welcome sheet and Store improvements including Steam-first charts, search, currency, and OnlineFix flows.</div>]]></description>
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.54/macSteam-0.8.54.dmg"
+                 type="application/octet-stream"
+                 sparkle:edSignature="hW2lxSmHSJ2J7qOQGBSTD9ykkFwuyTY+lu6/OjRDmiQwP+O0IkKnkhoWsPLcNcyIJOZFrRG5d0FzKwQgQjHFBg=="
+                 length="105541944" />
+    </item>
+    <item>
       <title>Version 0.8.53</title>
       <pubDate>Mon, 21 Dec 2026 12:47:08 GMT</pubDate>
       <sparkle:version>0.8.53</sparkle:version>
