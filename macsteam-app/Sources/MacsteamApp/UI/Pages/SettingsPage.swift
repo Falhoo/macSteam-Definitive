@@ -10,6 +10,7 @@ final class SettingsModel: ObservableObject {
     let store: ConfigStore
 
     @Published private(set) var provider = LuaProvider.current
+    @Published private(set) var currency = StoreCurrency.current
     @Published private(set) var hideWhatsNew = false
     @Published private(set) var hideCloudErrors = false
     @Published private(set) var autoCheckForUpdates = false
@@ -33,6 +34,10 @@ final class SettingsModel: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.provider = LuaProvider.current }
             .store(in: &subscriptions)
+        NotificationCenter.default.publisher(for: StoreCurrency.didChange)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.currency = StoreCurrency.current }
+            .store(in: &subscriptions)
         UpdaterManager.shared.$canCheckForUpdates
             .receive(on: DispatchQueue.main)
             .sink { [weak self] can in self?.canCheckForUpdates = can }
@@ -47,6 +52,7 @@ final class SettingsModel: ObservableObject {
     /// Re-reads everything; also called when another page changes config.yaml.
     func reload() {
         provider = LuaProvider.current
+        currency = StoreCurrency.current
         hideWhatsNew = store.config.hideWhatsNew
         hideCloudErrors = store.config.hideCloudErrors
         autoCheckForUpdates = UpdaterManager.shared.automaticallyChecksForUpdates
@@ -58,6 +64,19 @@ final class SettingsModel: ObservableObject {
 
     func setProvider(_ provider: LuaProvider) {
         LuaProvider.current = provider   // posts didChange, which updates `provider`
+    }
+
+    // MARK: Store
+
+    /// Store page prices convert from USD into this currency. Picked currencies
+    /// need exchange rates; Settings appearing starts a refresh when they are
+    /// missing or older than 12 hours (repeated calls don't refetch).
+    func setCurrency(_ currency: StoreCurrency) {
+        StoreCurrency.current = currency   // posts didChange, which updates `currency`
+    }
+
+    func refreshStoreRates() {
+        Task { await StoreCurrencyModel.shared.refreshRates() }
     }
 
     func toggleLuaToolsSignIn() {
@@ -231,7 +250,7 @@ struct SettingsPage: View {
             GlassSection(title: "Lua Source") {
                 GlassRow(
                     title: "Lua source",
-                    subtitle: "Where the Steam store button gets Lua and manifests. Applies immediately. LuaTools uses Discord sign-in; Hubcap uses the API key below."
+                    subtitle: "Where the Store page gets Lua and manifests. The Store follows this selection; applies immediately. LuaTools uses Discord sign-in; Hubcap uses the API key below."
                 ) {
                     Picker("Lua source", selection: Binding(get: { model.provider },
                                                             set: { model.setProvider($0) })) {
@@ -311,6 +330,21 @@ struct SettingsPage: View {
                 }
             }
 
+            GlassSection(title: "Store") {
+                GlassRow(
+                    title: "Store currency",
+                    subtitle: "Steam Store prices are converted from USD to this currency."
+                ) {
+                    Picker("Store currency", selection: Binding(get: { model.currency },
+                                                                set: { model.setCurrency($0) })) {
+                        ForEach(StoreCurrency.allCases) { Text($0.title).tag($0) }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .fixedSize()
+                }
+            }
+
             GlassSection(title: "General") {
                 GlassRow(title: "Hide What's New shelf") {
                     Toggle("Hide What's New shelf", isOn: Binding(get: { model.hideWhatsNew },
@@ -358,6 +392,7 @@ struct SettingsPage: View {
         .onAppear {
             model.reload()
             model.refreshHubcapStatus()
+            model.refreshStoreRates()
         }
     }
 }
