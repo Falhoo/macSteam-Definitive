@@ -86,4 +86,14 @@ struct WineOverrideTests {
         #expect(WineOverride.line(for: "winmm.dll", in: plain)
             == "\"winmm.dll\"=\"native,builtin\"")
     }
+
+    @Test
+    func theWindowsOnlineFixOverrideListMatchesTheCrossOverGuide() {
+        #expect(WineOverride.launchAssignments == [
+            "OnlineFix64=n", "SteamOverlay64=n", "winmm=n,b", "dnet=n",
+            "steam_api64=n", "winhttp=n,b",
+        ])
+        #expect(WineOverride.launchLine
+            == "WINEDLLOVERRIDES=\"OnlineFix64=n;SteamOverlay64=n;winmm=n,b;dnet=n;steam_api64=n;winhttp=n,b\" %command%")
+    }
 }

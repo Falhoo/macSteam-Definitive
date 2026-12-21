@@ -29,18 +29,34 @@ enum LaunchOptionsStore {
         return found
     }
 
-    /// Whether every name the fix needs is already in the app's launch options,
-    /// written in a form the shell Steam starts can parse. A bare semicolon list
-    /// splits the command apart, so the value needs its quotes; comparing the
-    /// canonical form catches an older, unquoted copy too.
+    /// Whether every DLL override the fix needs is already in the app's launch
+    /// options in a shell-safe quoted form. Extra entries are allowed here;
+    /// callers that care about the exact Windows list compare `current` directly.
     static func has(appID: Int, assignments: [String], steamRoot: URL = Paths.steamSupport) -> Bool {
         guard !assignments.isEmpty else { return true }
         for file in configFiles(in: steamRoot) {
             guard let text = try? String(contentsOf: file, encoding: .utf8),
                   let options = current(appID: appID, in: text) else { continue }
-            let updated = mergingEnvironment("WINEDLLOVERRIDES", entries: assignments,
-                                              into: options)
-            if updated == options { return true }
+            // Keep quotes here: the general tokenizer strips them, and an
+            // unquoted semicolon list is exactly what this check must reject.
+            let words = quotedTokens(options)
+            guard let variable = words.first(where: {
+                $0.range(of: "WINEDLLOVERRIDES=", options: .caseInsensitive) != nil
+            }), let equals = variable.firstIndex(of: "=") else { continue }
+            let raw = String(variable[variable.index(after: equals)...])
+            let quote = raw.first
+            guard quote == "\"" || quote == "'", raw.count >= 2, raw.last == quote else { continue }
+            // The tokenizer keeps spaces inside a quoted value, so this check
+            // can recognize both the exact quoted forms and a bare semicolon list.
+            let value = String(raw.dropFirst().dropLast())
+            let have = Dictionary(environmentEntries(value).map {
+                ($0.0.lowercased(), $0.1.lowercased())
+            }, uniquingKeysWith: { _, last in last })
+            let wanted = assignments.allSatisfy { assignment in
+                let pair = environmentEntry(assignment)
+                return have[pair.0.lowercased()] == pair.1.lowercased()
+            }
+            if wanted { return true }
         }
         return false
     }
@@ -68,17 +84,19 @@ enum LaunchOptionsStore {
     // MARK: - One compatibility variable
 
     /// Adds or updates `NAME=value` before `%command%`, keeping the rest of the
-    /// line. `WINEDLLOVERRIDES` itself is a semicolon list: entries here win over
-    /// the same names already there, and names this does not mention stay.
+    /// line. Entries passed here are authoritative: stale entries for other DLLs
+    /// are dropped and the new list follows the order given, so the Windows
+    /// OnlineFix line is exactly the CrossOver guide's list.
     static func mergingEnvironment(_ name: String, entries: [String],
                                    into options: String) -> String {
         var words = tokens(options)
         let prefix = "\(name)="
-        var list: [(String, String)] = []
-        if let index = words.firstIndex(where: { $0.hasPrefix(prefix) }) {
-            list = environmentEntries(String(words[index].dropFirst(prefix.count)))
+        if let index = words.firstIndex(where: {
+            $0.hasPrefix(prefix) || $0.range(of: prefix, options: .caseInsensitive) != nil
+        }) {
             words.remove(at: index)
         }
+        var list: [(String, String)] = []
         for entry in entries {
             let pair = environmentEntry(entry)
             guard !pair.0.isEmpty else { continue }
@@ -120,16 +138,39 @@ enum LaunchOptionsStore {
 
     /// Steam runs launch options through `/bin/sh -c`. A semicolon list has to be
     /// one shell word or the shell treats every entry after the first as a command.
+    /// Double quotes match the exact form in the OnlineFix CrossOver guide:
+    /// `WINEDLLOVERRIDES="OnlineFix64=n;SteamOverlay64=n;winmm=n,b;..." %command%`.
     private static func shellValue(_ value: String) -> String {
         let special = CharacterSet(charactersIn: " \t\n;|&<>()$`\\\"'*?[]{}~#")
         guard value.rangeOfCharacter(from: special) != nil else { return value }
-        // Single quotes survive Steam's own config writer and need no VDF
-        // escaping. If a name ever contains one, fall back to double quotes.
-        if !value.contains("'") { return "'\(value)'" }
         let escaped = value
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
         return "\"\(escaped)\""
+    }
+
+
+    /// Splits a launch-option line while preserving quote characters, so a check
+    /// can tell a quoted `WINEDLLOVERRIDES="a=n;b=n"` from an unsafe bare list.
+    private static func quotedTokens(_ options: String) -> [String] {
+        var result: [String] = []
+        var current = ""
+        var quote: Character?
+        for character in options {
+            if let open = quote {
+                current.append(character)
+                if character == open { quote = nil }
+            } else if character == "\"" || character == "'" {
+                quote = character
+                current.append(character)
+            } else if character == " " {
+                if !current.isEmpty { result.append(current); current = "" }
+            } else {
+                current.append(character)
+            }
+        }
+        if !current.isEmpty { result.append(current) }
+        return result
     }
 
     private static func environmentEntry(_ text: String) -> (String, String) {

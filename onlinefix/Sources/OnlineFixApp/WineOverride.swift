@@ -27,6 +27,20 @@ enum WineOverride {
     /// Every DLL name a fix can need an override for.
     static var fixDLLs: [String] { proxies + emulators }
 
+    /// The exact Wine DLL overrides OnlineFix games need for the Windows build.
+    /// This is the set from the CrossOver setup guide: the emulator and payload are
+    /// native-only, while `winmm` may fall back to Wine's built-in copy when a game
+    /// does not ship one. The launch-options writer keeps this order and spelling.
+    static let launchAssignments = [
+        "OnlineFix64=n", "SteamOverlay64=n", "winmm=n,b", "dnet=n",
+        "steam_api64=n", "winhttp=n,b",
+    ]
+
+    /// The complete `WINEDLLOVERRIDES` value shown in Steam's launch options.
+    static var launchLine: String {
+        "WINEDLLOVERRIDES=\"\(launchAssignments.joined(separator: ";"))\" %command%"
+    }
+
     /// A fix DLL needs the native copy and nothing to fall back to, or Wine can
     /// still answer with one of its own. Only the proxies keep a builtin fallback,
     /// for the games that ship none.

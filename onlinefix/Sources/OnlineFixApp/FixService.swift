@@ -973,34 +973,28 @@ enum FixService {
 
     private static func ensureWine(_ recipe: FixRecipe, appID: Int) {
         guard WineOverride.prefix(appID: appID) != nil else { return }
+        // Use every DLL in the fix's exact Windows override list, not only the
+        // names the game happened to import, so the prefix matches the launch
+        // options the player sees in Steam.
+        for assignment in WineOverride.launchAssignments {
+            let parts = assignment.split(separator: "=", maxSplits: 1).map(String.init)
+            guard parts.count == 2 else { continue }
+            let dll = parts[0] + (parts[0].lowercased().hasSuffix(".dll") ? "" : ".dll")
+            let modes = parts[1].split(separator: ",").map { String($0).lowercased() }
+            let native = !modes.contains("b") || modes.first == "n"
+            _ = WineOverride.ensure(appID: appID, dll: dll, native: native)
+        }
         for dll in recipe.wineDLLs {
             WineOverride.ensure(appID: appID, dll: dll, native: WineOverride.needsNative(dll))
         }
     }
 
-    /// The DLL names the fix needs Wine to take from the game folder. Only the
-    /// files actually present are named: a native preference for a missing name
-    /// would stop Wine falling back to its own copy.
+    /// The exact Wine DLL overrides an OnlineFix Windows game needs. The list is
+    /// fixed on purpose: Steam's `localconfig.vdf` gets the complete quoted line
+    /// with the spelling and order from the CrossOver OnlineFix guide, including
+    /// `dnet` and `steam_api64` even when the game does not import every name.
     private static func launchAssignments(recipe: FixRecipe, folder: URL) -> [String] {
-        // A game can keep its executable in a subfolder ("How to Fish/How to Fish.exe").
-        // The DLLs are beside that executable, not at the Steam install root, so a
-        // root-only existence check silently produced no launch options at all.
-        let carried = Set(recipe.entries.map {
-            ($0.path as NSString).lastPathComponent.lowercased()
-        })
-        func present(_ name: String) -> Bool {
-            carried.contains(name)
-                || Paths.fm.fileExists(atPath: folder.appendingPathComponent(name).path)
-        }
-        var names = Set(recipe.wineDLLs.map { $0.lowercased() })
-        names.formUnion(WineOverride.emulators)
-        for proxy in WineOverride.proxies where present(proxy) {
-            names.insert(proxy)
-        }
-        return names
-            .filter(present)
-            .sorted()
-            .map(WineOverride.environment)
+        WineOverride.launchAssignments
     }
 
     /// The proxy DLLs only load when Wine prefers the copies beside the game, and
@@ -1020,13 +1014,14 @@ enum FixService {
         guard !assignments.isEmpty else { return }
         NSLog("OnlineFixLaunch apply app=%d dlls=%@", recipe.appID,
               assignments.joined(separator: ","))
-        // Steam's own UI is asked when it is running, because it keeps a second copy
-        // of the config in memory and writes that one back on quit; the file is the
-        // fallback for a Steam that is closed and for a build without the bridge.
-        guard let writer = OnlineFixLaunchBridge.writer else {
-            _ = LaunchOptionsStore.apply(appID: recipe.appID, assignments: assignments)
-            return
-        }
+        // Give the complete list to Steam's own localconfig.vdf synchronously. The
+        // store handoff runs this in the windowed app, and the CLI/test path has no
+        // bridge object; writing here makes the requested launch string exist as
+        // soon as install returns. Then ask the bridge to push it through Steam's
+        // live UI, because Steam can keep an older copy in memory and write it back
+        // when it quits.
+        _ = LaunchOptionsStore.apply(appID: recipe.appID, assignments: assignments)
+        guard let writer = OnlineFixLaunchBridge.writer else { return }
         let appID = recipe.appID
         Task.detached(priority: .utility) {
             let applied = await writer(appID, assignments)

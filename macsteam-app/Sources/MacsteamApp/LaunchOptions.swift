@@ -40,17 +40,18 @@ enum LaunchOptions {
     // MARK: - One compatibility variable
 
     /// Adds or updates `NAME=value` before `%command%`, keeping the rest of the
-    /// line. `WINEDLLOVERRIDES` itself is a semicolon list: the entries here win
-    /// over the same names already there, and names this does not mention stay.
+    /// line. Entries passed here replace the old `WINEDLLOVERRIDES` list, so old
+    /// partial names do not accumulate beside the exact OnlineFix guide list.
     static func mergingEnvironment(_ name: String, entries: [String],
                                    into options: String) -> String {
         var words = tokens(options)
         let prefix = "\(name)="
-        var list: [(String, String)] = []
-        if let index = words.firstIndex(where: { $0.hasPrefix(prefix) }) {
-            list = environmentEntries(String(words[index].dropFirst(prefix.count)))
+        if let index = words.firstIndex(where: {
+            $0.hasPrefix(prefix) || $0.range(of: prefix, options: .caseInsensitive) != nil
+        }) {
             words.remove(at: index)
         }
+        var list: [(String, String)] = []
         for entry in entries {
             let pair = environmentEntry(entry)
             guard !pair.0.isEmpty else { continue }

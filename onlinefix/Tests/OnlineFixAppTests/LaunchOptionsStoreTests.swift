@@ -46,7 +46,7 @@ struct LaunchOptionsStoreTests {
         let file = root.appendingPathComponent("userdata/123456/config/localconfig.vdf")
         let text = try String(contentsOf: file, encoding: .utf8)
         let options = LaunchOptionsStore.current(appID: 4001890, in: text)
-        #expect(options == "WINEDLLOVERRIDES='winmm=n,b;winhttp=n,b' %command% -windowed")
+        #expect(options == "WINEDLLOVERRIDES=\"winmm=n,b;winhttp=n,b\" %command% -windowed")
         #expect(LaunchOptionsStore.has(appID: 4001890, assignments: ["winmm=n,b"],
                                       steamRoot: root))
     }
@@ -66,7 +66,7 @@ struct LaunchOptionsStoreTests {
                                          steamRoot: root))
         let updated = try String(contentsOf: file, encoding: .utf8)
         #expect(LaunchOptionsStore.current(appID: 4001890, in: updated)
-                == "WINEDLLOVERRIDES='winmm=n,b;winhttp=n,b' %command%")
+                == "WINEDLLOVERRIDES=\"winmm=n,b;winhttp=n,b\" %command%")
     }
 
     @Test
@@ -109,5 +109,38 @@ struct LaunchOptionsStoreTests {
         let updated = try String(contentsOf: file, encoding: .utf8)
         #expect(LaunchOptionsStore.current(appID: 4001890, in: updated)
                 == "WINEDLLOVERRIDES=winmm=n,b %command%")
+    }
+
+    @Test
+    func theExactWindowsOnlineFixOverrideLineIsWritten() throws {
+        let root = try steamRoot()
+        let file = root.appendingPathComponent("userdata/123456/config/localconfig.vdf")
+        var text = try String(contentsOf: file, encoding: .utf8)
+        text = text.replacingOccurrences(
+            of: "%command% -windowed",
+            with: "NOTPROTON_MGF_GAME_FIX=1 WINEDLLOVERRIDES=onlinefix64.dll=n;steam_api64.dll=n;steamoverlay64.dll=n %command% -windowed")
+        try text.write(to: file, atomically: true, encoding: .utf8)
+
+        #expect(LaunchOptionsStore.apply(appID: 4001890,
+                                         assignments: WineOverride.launchAssignments,
+                                         steamRoot: root))
+        let updated = try String(contentsOf: file, encoding: .utf8)
+        #expect(LaunchOptionsStore.current(appID: 4001890, in: updated)
+                == "NOTPROTON_MGF_GAME_FIX=1 WINEDLLOVERRIDES=\"OnlineFix64=n;SteamOverlay64=n;winmm=n,b;dnet=n;steam_api64=n;winhttp=n,b\" %command% -windowed")
+    }
+
+    @Test
+    func hasAcceptsTheExactQuotedWindowsList() throws {
+        let root = try steamRoot()
+        let file = root.appendingPathComponent("userdata/123456/config/localconfig.vdf")
+        #expect(LaunchOptionsStore.apply(appID: 4001890,
+                                         assignments: WineOverride.launchAssignments,
+                                         steamRoot: root))
+        let text = try String(contentsOf: file, encoding: .utf8)
+        #expect(LaunchOptionsStore.current(appID: 4001890, in: text)
+                == "WINEDLLOVERRIDES=\"OnlineFix64=n;SteamOverlay64=n;winmm=n,b;dnet=n;steam_api64=n;winhttp=n,b\" %command% -windowed")
+        #expect(LaunchOptionsStore.has(appID: 4001890,
+                                      assignments: WineOverride.launchAssignments,
+                                      steamRoot: root))
     }
 }

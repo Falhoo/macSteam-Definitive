@@ -752,8 +752,8 @@
                 ? (onlineFixInstalled
                     ? 'Installed. Converted OnlineFix dylibs load into the Mac app and it runs '
                       + 'as AppID 480; uninstall restores the original files.'
-                    : 'Downloads the OnlineFix DLLs from online-fix.me and opens the DLL → dylib '
-                      + 'converter, which turns them into native dylibs inside this Mac app.')
+                    : 'Downloads the OnlineFix DLLs from online-fix.me and automatically converts '
+                      + 'them into native dylibs inside this Mac app.')
                 : (onlineFixInstalled
                     ? (onlineKeepID
                         ? 'Installed. Launch the game from Steam, it runs as its own AppID.'
@@ -922,9 +922,8 @@
                       + 'launch and it runs as AppID 480 (Spacewar); Uninstall restores the '
                       + 'original executable and Steam API.'
                     : 'This is the Mac build. Install downloads the OnlineFix package from '
-                      + 'online-fix.me and opens the DLL → dylib converter: it turns the Windows '
-                      + 'DLLs into native macOS dylibs, installs them into this app, and sets '
-                      + 'up the AppID 480 routing.';
+                      + 'online-fix.me and automatically converts the Windows DLLs into native '
+                      + 'macOS dylibs, installs them into this app, and sets up the AppID 480 routing.';
                 onlineRoot.appendChild(note);
             }
             if (onlineFree) {

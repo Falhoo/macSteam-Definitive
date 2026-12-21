@@ -71,4 +71,14 @@ final class NotProtonCompatibilityTests: XCTestCase {
         XCTAssertEqual(NotProtonCompatibility.value(of: row, appID: 4_949_040), "1")
         XCTAssertFalse(NotProtonCompatibility.isSet(row: row, appID: 4_949_040))
     }
+
+    func testOnlineFixLaunchOptionsReplaceOldOverridesAndKeepArguments() {
+        let options = LaunchOptions.mergingEnvironment(
+            "WINEDLLOVERRIDES",
+            entries: ["OnlineFix64=n", "SteamOverlay64=n", "winmm=n,b", "dnet=n",
+                      "steam_api64=n", "winhttp=n,b"],
+            into: "NOTPROTON_MGF_GAME_FIX=1 WINEDLLOVERRIDES=onlinefix64.dll=n;steam_api64.dll=n %command% -windowed")
+        XCTAssertEqual(options,
+                       "NOTPROTON_MGF_GAME_FIX=1 WINEDLLOVERRIDES=OnlineFix64=n;SteamOverlay64=n;winmm=n,b;dnet=n;steam_api64=n;winhttp=n,b %command% -windowed")
+    }
 }
