@@ -714,26 +714,15 @@ final class AppModel: ObservableObject {
         let note: @Sendable (String) -> Void = { [weak self] text in
             self?.showProgress(text)
         }
-        let control = LaunchTest.Control()
-        if testAfterInstall {
-            launchTestControl = control
-            launchTestRunning = true
-        }
         Task { @MainActor in
-            defer {
-                self.launchTestRunning = false
-                self.launchTestControl = nil
-            }
             do {
-                let photon = self.photonTargets(appID: game.id)
-                let outcome = try await FixService.installAndTest(
+                let session = try await DLLToDylib.stageArchive(
                     appID: game.id, name: game.name,
                     archive: archiveURL, password: password,
-                    photonRealtime: photon.0, photonVoice: photon.1,
-                    test: self.testAfterInstall, control: control,
-                    progress: note)
-                self.recordFix(outcome, for: game)
-                self.showProgress(outcome.message)
+                    gameFolder: folder, progress: note)
+                DLLConverterWindowController.shared.show(session: session)
+                self.fixMessage = "Extracted \(archiveURL.lastPathComponent). "
+                    + "Finish converting the DLLs in the DLL → dylib installer window."
             } catch {
                 self.showProgress(error.localizedDescription)
             }
@@ -868,16 +857,17 @@ final class AppModel: ObservableObject {
                 throw ManagerError("The server returned no archives for \(game.name).")
             }
 
-            let photon = photonTargets(appID: game.id)
-            let outcome = try await FixService.installAndTest(
+            guard let gameFolder = Store.gameFolder(for: game.id, name: game.name) else {
+                throw ManagerError("Install \(game.name) in Steam first; OnlineFix needs its game folder.")
+            }
+            let session = try await DLLToDylib.stageArchive(
                 appID: game.id, name: game.name,
                 archive: entry, password: FixSource.defaultPassword,
-                photonRealtime: photon.0, photonVoice: photon.1,
-                test: testAfterInstall, control: control,
-                progress: note)
-            recordFix(outcome, for: game)
+                gameFolder: gameFolder, progress: note)
+            DLLConverterWindowController.shared.show(session: session)
             let matched = folder.isExact ? "" : " (matched “\(folder.name)” on online-fix.me)"
-            fixMessage = "Fetched from online-fix.me. " + outcome.message + matched
+            fixMessage = "Downloaded \(entry.lastPathComponent) from online-fix.me\(matched). "
+                + "Finish converting the DLLs in the DLL → dylib installer window."
         } catch {
             fixMessage = "Auto-fetch failed: \(error.localizedDescription)\n"
                 + "\(game.name) stays in My Games and starts as itself until its fix "
@@ -1455,6 +1445,7 @@ final class AppModel: ObservableObject {
     func installFromStore(appID: Int, name: String, imageURL: String? = nil,
                           folderName: String? = nil, confirmed: Bool = false,
                           testAfterInstall: Bool = false,
+                          interactiveConverter: Bool = true,
                           progress: @escaping @Sendable (String) -> Void = { _ in })
         async -> OnlineFixStoreOutcome {
         guard !busy else {
@@ -1478,26 +1469,10 @@ final class AppModel: ObservableObject {
             return OnlineFixStoreOutcome(message: nil, error: Store.notInstalledMessage,
                                          needsGame: true, installed: false)
         }
-        // OnlineFix is Windows PE files that hook Windows Steam's API. A native build
-        // runs as a Mach-O process and loads `libsteam_api.dylib`, so its files can
-        // never load there. A build whose Photon app id can be read is patched in its
-        // own files instead; otherwise the way in is to switch the game to NotProton
-        // and let Steam download the Windows build, which is what the store page does
-        // with this reply.
-        let nativeBuild = FixInstaller.nativeMacBundle(in: folder)
-        let patchableMac = nativeBuild.map { MacBundlePatch.canPatch($0) } ?? false
-        if let bundle = nativeBuild, !confirmed, !patchableMac {
-            // Nothing is installed yet: the page switches Steam to NotProton first, so
-            // the Windows build is what gets downloaded, and the fix has a folder it
-            // can work in.
-            addGameIfNeeded(id: appID, name: display, imageURL: imageURL)
-            return OnlineFixStoreOutcome(
-                message: "\(display) is the native macOS build (\(bundle.lastPathComponent)). "
-                    + "Switching it to NotProton makes Steam download the Windows build; the "
-                    + "fix installs there and can work. No OnlineFix file was written yet.",
-                error: nil, needsGame: false, installed: false,
-                windowsBuild: true, compatTool: Steam.notProtonTool())
-        }
+        // The package is always downloaded from online-fix.me and handed to the
+        // DLL → dylib converter installer. Native builds get the converted dylibs
+        // installed into their .app; Windows-only builds offer both the preview
+        // conversion and the original Wine/NotProton install in the same window.
         // A fix can install and still never connect. Ask before downloading it when
         // the game's own files say it may not work.
         let compatibility = FixCompatibility.check(appID: appID, name: display, folder: folder)
@@ -1568,7 +1543,43 @@ final class AppModel: ObservableObject {
                 throw ManagerError("The server returned no fix archives for \(display).")
             }
 
-            progress("Installing \(entry.lastPathComponent)…")
+            progress("Preparing the DLL → dylib converter for \(entry.lastPathComponent)…")
+            guard let gameFolder = Store.gameFolder(for: appID, name: display) else {
+                throw ManagerError("Install \(display) in Steam first; OnlineFix needs its game folder.")
+            }
+            let session = try await DLLToDylib.stageArchive(
+                appID: appID, name: display,
+                archive: entry, password: FixSource.defaultPassword,
+                gameFolder: gameFolder, progress: progress)
+            if interactiveConverter {
+                DLLConverterWindowController.shared.show(session: session)
+                let message: String
+                if session.bundle != nil {
+                    message = "Downloaded \(entry.lastPathComponent) from online-fix.me and "
+                        + "opened the DLL → dylib installer for \(display). Choose Convert & Install "
+                        + "to turn the Windows DLLs into native dylibs and install them into the app."
+                } else {
+                    message = "Downloaded \(entry.lastPathComponent) from online-fix.me and "
+                        + "opened the DLL → dylib installer for \(display). This folder has no native "
+                        + "macOS build; the installer can still convert the DLLs and offers the Windows OnlineFix install."
+                }
+                return OnlineFixStoreOutcome(message: message, error: nil,
+                                             needsGame: false, installed: false,
+                                             converterOpened: true)
+            }
+            if session.bundle != nil {
+                let result = try await DLLToDylib.convert(session)
+                recordFix(result.outcome, for: game)
+                if result.installed {
+                    storeSetKeepRealAppID(result.outcome.keepRealAppID,
+                                          appID: appID, name: display)
+                }
+                let message = result.message
+                    + " Launch \(display) from Steam. It runs as AppID 480."
+                return OnlineFixStoreOutcome(message: message, error: nil,
+                                             needsGame: false, installed: result.installed)
+            }
+            progress("Installing \(entry.lastPathComponent) for the Windows build…")
             let photon = photonTargets(appID: appID)
             let test = testAfterInstall && self.testAfterInstall
             let control = LaunchTest.Control()
@@ -1592,9 +1603,6 @@ final class AppModel: ObservableObject {
             let identity = outcome.keepRealAppID
                 ? "its own AppID, which Steam's relay needs"
                 : "AppID 480"
-            // A store install normally launches the game once and records what it saw.
-            // When that did not happen, do not let the card imply the connection was
-            // checked: say it was not, and point at the Test button.
             let untested = !outcome.keepRealAppID
                 && (!test || outcome.launchTest?.outcome != .launched)
             let message = outcome.message
@@ -1634,7 +1642,9 @@ final class AppModel: ObservableObject {
             var restored = 0
             let folder = Store.gameFolder(for: appID, name: name)
             do {
-                if let folder, FixPack.hasPack(in: folder) {
+                if let folder, DLLToDylib.hasConversion(inGameFolder: folder) {
+                    restored = try DLLToDylib.uninstall(record: record, folder: folder)
+                } else if let folder, FixPack.hasPack(in: folder) {
                     // The pack holds every file the fix wrote and what each one
                     // replaced, so it puts the game back exactly; the old sweep guessed.
                     restored = try FixService.uninstall(appID: appID, name: name)

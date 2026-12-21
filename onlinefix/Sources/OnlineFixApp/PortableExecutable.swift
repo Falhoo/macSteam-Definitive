@@ -21,9 +21,23 @@ struct PortableExecutable: Sendable, Equatable {
         case unknown
     }
 
+    struct Export: Sendable, Equatable, Hashable, Codable {
+        let name: String
+        let ordinal: Int
+        let rva: UInt32
+    }
+
     let architecture: Architecture
     let isManaged: Bool
     let isDLL: Bool
+    /// The module name in the PE export directory, when it carries one. Windows
+    /// resolves a self-reference through this name, and the converter names the
+    /// native product after it when the archive renamed the file.
+    let dllName: String?
+    /// Every export with its ordinal and RVA, in ordinal order. `exports` is the
+    /// set view kept for the existing callers; the converter needs ordinals to
+    /// prove a generated dylib covers the whole export table.
+    let exportEntries: [Export]
     /// Lowercased module names, without a path: "kernel32.dll", "winhttp.dll".
     let imports: Set<String>
     /// The functions imported from each module, keyed by the lowercased module
@@ -167,24 +181,55 @@ struct PortableExecutable: Sendable, Equatable {
         }
 
         var exports = Set<String>()
+        var exportEntries: [Export] = []
+        var dllName: String?
         if directoryCount > 0,
            let exportRVA = u32(data, directoryStart), exportRVA != 0,
            let exportOffset = rvaToOffset(exportRVA, sections: sections),
            exportOffset + 40 <= data.count {
+            if let internalNameRVA = u32(data, exportOffset + 12), internalNameRVA != 0,
+               let offset = rvaToOffset(internalNameRVA, sections: sections) {
+                dllName = cString(data, at: offset)
+            }
+            let ordinalBase = Int(u32(data, exportOffset + 16) ?? 0)
+            let functionCount = Int(u32(data, exportOffset + 20) ?? 0)
             let nameCount = Int(u32(data, exportOffset + 24) ?? 0)
+            let functionsRVA = u32(data, exportOffset + 28) ?? 0
             let namesRVA = u32(data, exportOffset + 32) ?? 0
+            let ordinalsRVA = u32(data, exportOffset + 36) ?? 0
+            let functionsOffset = functionsRVA != 0
+                ? rvaToOffset(functionsRVA, sections: sections) : nil
             if nameCount > 0, namesRVA != 0,
                let namesOffset = rvaToOffset(namesRVA, sections: sections) {
-                for index in 0..<min(nameCount, 8192) {
+                let ordinalsOffset = ordinalsRVA != 0
+                    ? rvaToOffset(ordinalsRVA, sections: sections) : nil
+                for index in 0..<min(nameCount, 65536) {
                     let entry = namesOffset + index * 4
                     guard entry + 4 <= data.count,
                           let nameRVA = u32(data, entry),
                           let offset = rvaToOffset(nameRVA, sections: sections),
                           let name = cString(data, at: offset) else { continue }
+                    let ordinalIndex: Int
+                    if let ordinalsOffset, ordinalsOffset + index * 2 + 2 <= data.count,
+                       let raw = u16(data, ordinalsOffset + index * 2) {
+                        ordinalIndex = Int(raw)
+                    } else {
+                        ordinalIndex = index
+                    }
+                    let ordinal = ordinalBase + ordinalIndex
+                    var rva: UInt32 = 0
+                    if let functionsOffset, ordinalIndex >= 0,
+                       ordinalIndex < functionCount,
+                       functionsOffset + ordinalIndex * 4 + 4 <= data.count,
+                       let value = u32(data, functionsOffset + ordinalIndex * 4) {
+                        rva = value
+                    }
                     exports.insert(name)
+                    exportEntries.append(Export(name: name, ordinal: ordinal, rva: rva))
                 }
             }
         }
+        exportEntries.sort { ($0.ordinal, $0.name) < ($1.ordinal, $1.name) }
 
         var managed = false
         var managed32BitOnly = false
@@ -221,6 +266,8 @@ struct PortableExecutable: Sendable, Equatable {
             architecture: architecture,
             isManaged: managed,
             isDLL: characteristics & 0x2000 != 0,
+            dllName: dllName,
+            exportEntries: exportEntries,
             imports: imports,
             importedFunctions: importedFunctions,
             exports: exports

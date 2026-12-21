@@ -726,11 +726,11 @@
         if (!onlineRoot) return;
         if (onlineDesc) {
             onlineDesc.textContent = onlineNative
-                ? (onlineRouteInstalled
-                    ? 'Installed. Only the AppID 480 routing is set: uninstall the fix to go '
-                      + 'back to normal.'
-                    : 'Installs the AppID 480 routing for this Mac build. No game files are '
-                      + 'changed, and uninstalling goes back to normal.')
+                ? (onlineFixInstalled
+                    ? 'Installed. Converted OnlineFix dylibs load into the Mac app and it runs '
+                      + 'as AppID 480; uninstall restores the original files.'
+                    : 'Downloads the OnlineFix DLLs from online-fix.me and opens the DLL → dylib '
+                      + 'converter, which turns them into native dylibs inside this Mac app.')
                 : (onlineFixInstalled
                     ? (onlineKeepID
                         ? 'Installed. Launch the game from Steam, it runs as its own AppID.'
@@ -817,10 +817,9 @@
         onlineWindows = build === 'windows' && macCapable;
         onlineNative = build === 'mac' || (build === '' && !!result.nativeMacBuild && !onlineWindows);
         onlineNativeTool = result.compatTool || '';
-        // A Mac build has nothing to install but the identity, so a routed Mac app is
-        // installed as far as the card is concerned: Uninstall turns it back off.
-        onlineRouteInstalled = onlineNative && !!result.inList && !onlineKeepID;
-        if (onlineRouteInstalled) onlineFixInstalled = true;
+        // Native installs now go through the DLL → dylib converter and record a real
+        // FixRecord, so the card is installed only when that conversion is present.
+        onlineRouteInstalled = false;
         if (onlineWindows && onlineNativeTimer) {
             clearTimeout(onlineNativeTimer);
             onlineNativeTimer = null;
@@ -895,28 +894,15 @@
                 const note = document.createElement('div');
                 note.style.cssText = 'font-size:12px;color:#acb2b8;margin-top:8px;'
                     + 'max-width:560px;line-height:1.45';
-                // The Mac build's own files are where this fix goes now, for a game whose
-                // bundle carries the Photon app id or a code patch. Only a build with
-                // nothing to write into is left with the identity alone.
-                note.textContent = result.macPatchable
-                    ? 'This is the Mac build. Install writes the fix into the game\'s own '
-                      + 'files: its Photon app id is swapped for OnlineFix\'s, so no '
-                      + 'Windows file is needed.'
-                    : onlineRouteInstalled
-                        ? 'Installed. This Mac build has nothing for the fix to write into, '
-                          + 'so it starts with the AppID 480 (Spacewar) routing.'
-                        : 'This Mac build has nothing for the fix to write into, so Install '
-                          + 'sets up the AppID 480 (Spacewar) routing.';
+                note.textContent = result.fixInstalled
+                    ? 'Installed. The converted OnlineFix dylibs load into this Mac app on '
+                      + 'launch and it runs as AppID 480 (Spacewar); Uninstall restores the '
+                      + 'original executable and Steam API.'
+                    : 'This is the Mac build. Install downloads the OnlineFix package from '
+                      + 'online-fix.me and opens the DLL → dylib converter: it turns the Windows '
+                      + 'DLLs into native macOS dylibs, installs them into this app, and sets '
+                      + 'up the AppID 480 routing.';
                 onlineRoot.appendChild(note);
-                // A Mac build with a patchable bundle is fixed where it stands; only one
-                // without it is better off as the Windows build.
-                if (!onlineRouteInstalled && !result.macPatchable) {
-                    const windows = actionButton('Get the Windows version',
-                        () => { void switchToWindowsBuild(); });
-                    windows.style.marginLeft = '0';
-                    windows.style.marginTop = '6px';
-                    onlineRoot.appendChild(windows);
-                }
             }
             if (onlineFree) {
                 const warning = document.createElement('div');
@@ -1231,11 +1217,6 @@
     // warned them about, so it does not ask twice.
     async function installOnlineFix(folderName, confirmed) {
         if (onlineBusy) return;
-        // A Mac build takes the routing path, which has no archive to download.
-        if (onlineNative) {
-            await installOnlineRoute();
-            return;
-        }
         if (!onlineButton) return;
         onlineBusy = true;
         const requestedApp = appID;
@@ -1284,6 +1265,18 @@
         if (reply.windowsBuild) {
             clearOnlineInstallGuard();
             void switchToWindowsBuild();
+            return;
+        }
+        // Native build (or any package routed through the converter): the download
+        // finished and the converter installer window is open. Nothing is installed
+        // until the player confirms there, so do not reload the card as installed.
+        if (reply.converterOpened) {
+            clearOnlineInstallGuard();
+            onlineButton.disabled = wasDisabled;
+            onlineStatus.style.color = '#a4d007';
+            onlineStatus.hidden = false;
+            onlineStatus.textContent = reply.message || 'Opened the DLL → dylib installer window.';
+            if (onlineNote) onlineNote.hidden = true;
             return;
         }
         clearOnlineInstallGuard();
