@@ -5,6 +5,22 @@
     <description>Combined macSteam + NotProton releases. Add each one with scripts/appcast-add.sh.</description>
     <language>en</language>
     <item>
+      <title>Version 0.8.52</title>
+      <pubDate>Mon, 21 Dec 2026 06:57:57 GMT</pubDate>
+      <sparkle:version>0.8.52</sparkle:version>
+      <sparkle:shortVersionString>0.8.52</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<div style="white-space: pre-wrap">Fixed achievement progress still requiring a Steam restart to show up after an in-game unlock.
+
+- The library achievement card counts come from React Query queries whose stale time is infinite, so reloading the MobX progress cache and app-details entry alone never changed the visible page. The live UI script now updates the active local achievements query, recomputes the summary and by-status queries from the synced data, and keeps the latest data so a game page opened later picks it up.
+- The achievements page store and app-details cache stay updated in the same live pass, and the local stats watcher now detects sub-second file changes so repeated unlocks are picked up within about a second.
+- Query cache entries are only rewritten when their data actually differs, avoiding constant UI churn.</div>]]></description>
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.52/macSteam-0.8.52.dmg"
+                 type="application/octet-stream"
+                 sparkle:edSignature="mDol1PsmjIu46n5GDnolG+5m0JOeMK1etmRLtbqPDo66LBWnlNCjpILogyHcyPdDT8FK62/K8xahHAAlXzk/Cg=="
+                 length="105696060" />
+    </item>
+    <item>
       <title>Version 0.8.51</title>
       <pubDate>Sun, 20 Dec 2026 09:15:09 GMT</pubDate>
       <sparkle:version>0.8.51</sparkle:version>
