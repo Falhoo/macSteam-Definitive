@@ -76,6 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         buildMenu()
         observeFixesHandoff()
         observeOnlineFixHandoff()
+        observeOnlineFixInstallHandoff()
 
         mainVC = MainViewController(store: store)
         // The SwiftUI shell (MainViewController) owns the title and toolbar, and draws
@@ -116,6 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidBecomeActive(_ notification: Notification) {
         consumeFixesRequest()
+        OnlineFixInstallHandoff.consumePending()
     }
 
     /// The Steam store page cannot install a fix (it runs in a windowless helper), so it
@@ -125,6 +127,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             forName: FixesHandoff.notification, object: nil, queue: .main
         ) { [weak self] _ in
             Task { @MainActor in self?.consumeFixesRequest() }
+        }
+    }
+
+    /// The Steam store card runs in the headless store bridge and cannot show the
+    /// install progress or converter windows. It leaves a request here; the windowed
+    /// app displays the progress window and performs the install.
+    private func observeOnlineFixInstallHandoff() {
+        DistributedNotificationCenter.default().addObserver(
+            forName: OnlineFixInstallHandoff.notification, object: nil, queue: .main
+        ) { _ in
+            Task { @MainActor in OnlineFixInstallHandoff.consumePending() }
+        }
+        DispatchQueue.main.async {
+            OnlineFixInstallHandoff.consumePending()
         }
     }
 
@@ -185,14 +201,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // MacGameFix's menu-bar agent runs from this same bundle ("MacsteamApp
         // --mgf-agent") and can register as a regular app while it starts, before
         // it makes itself a menu-bar app. It is not another macSteam.
-        others.removeAll { isMenuBarAgent($0.processIdentifier) }
+        others.removeAll { isBackgroundHelper($0.processIdentifier) }
         guard let existing = others.first else { return false }
         existing.activate(options: [.activateAllWindows])
         NSApp.terminate(nil)
         return true
     }
 
-    private func isMenuBarAgent(_ pid: pid_t) -> Bool {
+    private func isBackgroundHelper(_ pid: pid_t) -> Bool {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/ps")
         p.arguments = ["-p", "\(pid)", "-o", "command="]
@@ -202,7 +218,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard (try? p.run()) != nil else { return false }
         p.waitUntilExit()
         let command = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        return command.contains("--mgf-agent")
+        return command.contains("--mgf-agent") || command.contains("--hubcap-store-bridge")
     }
 
     private func buildMenu() {

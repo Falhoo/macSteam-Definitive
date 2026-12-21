@@ -18,6 +18,8 @@ final class DLLConverterModel: ObservableObject {
     @Published var busy = false
     @Published var status = ""
     @Published var progress: [String] = []
+    @Published var fraction: Double = 0
+    @Published var didFail = false
     @Published var result: DLLToDylib.Result?
     @Published var error: String?
     @Published var windowsFallbackMessage: String?
@@ -34,7 +36,8 @@ final class DLLConverterModel: ObservableObject {
     var canInstallNatively: Bool { session.bundle != nil && !selected.isEmpty }
     var canPreview: Bool { !selected.isEmpty || !session.supportedCandidates.isEmpty }
 
-    private func append(_ line: String) {
+    private func append(_ line: String, fraction: Double? = nil) {
+        if let fraction { self.fraction = min(max(fraction, 0), 1) }
         status = line
         progress.append(line)
         if progress.count > 200 { progress.removeFirst(progress.count - 200) }
@@ -43,10 +46,12 @@ final class DLLConverterModel: ObservableObject {
     func convert() {
         guard !busy else { return }
         busy = true
+        didFail = false
         error = nil
         windowsFallbackMessage = nil
         result = nil
         progress = []
+        fraction = 0
         let session = self.session
         let selected = self.selected
         let options = DLLToDylib.Options(
@@ -63,22 +68,24 @@ final class DLLConverterModel: ObservableObject {
             candidates: session.candidates.filter { !$0.supported || selected.contains($0.id) },
             packageName: session.packageName, createdAt: session.createdAt)
         Task { @MainActor in
+            defer { self.busy = false }
             do {
-                let converted = try await DLLToDylib.convert(filtered, options: options) { line in
-                    Task { @MainActor in self.append(line) }
+                let converted = try await DLLToDylib.convertReporting(filtered, options: options) { line, fraction in
+                    Task { @MainActor in self.append(line, fraction: fraction) }
                 }
                 self.result = converted
-                self.busy = false
-                self.append(converted.message)
+                self.fraction = 1
+                self.append(converted.message, fraction: 1)
                 if converted.installed {
                     OnlineFixEmbed.finishConversion(
                         appID: session.appID, name: session.name,
                         routeAsSpacewar: self.routeAsSpacewar, result: converted)
                 }
             } catch {
+                self.didFail = true
                 self.error = error.localizedDescription
-                self.status = error.localizedDescription
-                self.busy = false
+                self.status = "Conversion failed — stopped."
+                self.append("✗ FAILED: \(error.localizedDescription)")
             }
         }
     }
@@ -88,41 +95,50 @@ final class DLLConverterModel: ObservableObject {
     func installWindowsFallback() {
         guard !busy, session.bundle == nil else { return }
         busy = true
+        didFail = false
         error = nil
         progress = []
+        fraction = 0
         status = "Installing OnlineFix for the Windows build (Wine/NotProton)…"
         let session = self.session
         let root = session.packageRoot
         Task { @MainActor in
+            defer { self.busy = false }
             do {
                 let outcome = try await Task.detached(priority: .userInitiated) {
                     try FixService.install(
                         appID: session.appID, name: session.name,
                         root: root, packageName: session.packageName,
                         progress: { line in
-                            Task { @MainActor in self.append(line) }
+                            Task { @MainActor in
+                                self.append(line, fraction: InstallProgressRelay.fraction(for: line))
+                            }
                         })
                 }.value
-                if outcome.error == nil && outcome.installed {
-                    var recorded = outcome
-                    let original = SomeAppPhotonPatches.apply(
-                        appID: session.appID, name: session.name,
-                        gameFolder: session.gameFolder, bundle: nil)
-                    if let note = original.note { recorded.notes.append(note) }
-                    OnlineFixEmbed.recordOutcome(
-                        appID: session.appID, name: session.name,
-                        outcome: recorded, routeAsSpacewar: !recorded.keepRealAppID)
-                    self.windowsFallbackMessage = recorded.message
-                    self.status = "Windows OnlineFix installed for \(session.name)."
-                } else {
-                    self.error = outcome.error ?? outcome.message
-                    self.status = self.error ?? "Install failed."
+                if let outcomeError = outcome.error {
+                    throw ManagerError(outcomeError)
                 }
+                guard outcome.installed else {
+                    throw ManagerError(outcome.message.isEmpty
+                        ? "The Windows OnlineFix install did not complete." : outcome.message)
+                }
+                var recorded = outcome
+                let original = SomeAppPhotonPatches.apply(
+                    appID: session.appID, name: session.name,
+                    gameFolder: session.gameFolder, bundle: nil)
+                if let note = original.note { recorded.notes.append(note) }
+                OnlineFixEmbed.recordOutcome(
+                    appID: session.appID, name: session.name,
+                    outcome: recorded, routeAsSpacewar: !recorded.keepRealAppID)
+                self.windowsFallbackMessage = recorded.message
+                self.fraction = 1
+                self.append("Windows OnlineFix installed for \(session.name).", fraction: 1)
             } catch {
+                self.didFail = true
                 self.error = error.localizedDescription
-                self.status = error.localizedDescription
+                self.status = "Install failed — stopped."
+                self.append("✗ FAILED: \(error.localizedDescription)")
             }
-            self.busy = false
         }
     }
 }
@@ -333,6 +349,17 @@ struct DLLConverterView: View {
                         .font(.callout)
                         .foregroundStyle(model.error == nil ? Color.primary : Color.red)
                         .textSelection(.enabled)
+                    Spacer()
+                    if model.busy || model.fraction > 0 {
+                        Text("\(Int((min(max(model.fraction, 0), 1) * 100).rounded()))%")
+                            .font(.callout.monospacedDigit())
+                            .foregroundStyle(model.didFail ? .red : .secondary)
+                    }
+                }
+                if model.busy || model.fraction > 0 {
+                    ProgressView(value: min(max(model.fraction, 0), 1))
+                        .progressViewStyle(.linear)
+                        .tint(model.didFail ? .red : (model.result?.installed == true ? .green : .accentColor))
                 }
                 if !model.progress.isEmpty {
                     ScrollView {

@@ -1,0 +1,253 @@
+// The Steam store card runs in a windowless helper process (`--hubcap-store-bridge`),
+// so it cannot create the install progress window or the DLL → dylib converter window.
+// It hands the install to the windowed macSteam app through small files, just like
+// FixesHandoff does for the Fixes pane, and relays each progress line back to the
+// store card while the windowed app owns the visible windows.
+import AppKit
+import Foundation
+import Darwin
+import OnlineFixApp
+
+enum OnlineFixInstallHandoff {
+    static let notification = Notification.Name("com.macsteam.onlinefix-install-request")
+
+    struct Request: Codable, Sendable {
+        let id: String
+        let appID: Int
+        let name: String
+        let folderName: String?
+        let confirmed: Bool
+        let createdAt: Date
+    }
+
+    struct Response: Codable, Sendable {
+        let id: String
+        let outcome: OnlineFixStoreOutcome?
+        let error: String?
+    }
+
+    private static var directory: URL {
+        Paths.configDir.appendingPathComponent("onlinefix-install", isDirectory: true)
+    }
+
+    private static func requestURL(_ id: String) -> URL {
+        directory.appendingPathComponent("\(id).request.json")
+    }
+
+    private static func progressURL(_ id: String) -> URL {
+        directory.appendingPathComponent("\(id).progress.log")
+    }
+
+    private static func responseURL(_ id: String) -> URL {
+        directory.appendingPathComponent("\(id).response.json")
+    }
+
+    private static let progressLock = NSLock()
+
+    // MARK: - Store bridge (windowless helper) side
+
+    /// Runs an OnlineFix install in the windowed app and waits for its outcome.
+    /// Called from the headless store bridge when the store page's Install button
+    /// is used. The actual operation (and its visible progress/converter windows)
+    /// runs in the windowed macSteam process on the same machine.
+    @MainActor
+    static func runFromStoreBridge(appID: Int, name: String,
+                                   folderName: String? = nil, confirmed: Bool,
+                                   progress: @escaping @Sendable (String) -> Void)
+        async -> OnlineFixStoreOutcome {
+        guard windowedAppIsRunning() else {
+            let message = "macSteam Config is not running, so it cannot open the install "
+                + "progress window. Open macSteam Config, then press Install again."
+            return OnlineFixStoreOutcome(message: nil, error: message,
+                                         needsGame: false, installed: false)
+        }
+        let id = UUID().uuidString
+        let request = Request(id: id, appID: appID, name: name, folderName: folderName,
+                              confirmed: confirmed, createdAt: Date())
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            try encoder.encode(request).write(to: requestURL(id), options: .atomic)
+        } catch {
+            return OnlineFixStoreOutcome(message: nil,
+                                         error: "Could not hand the install to macSteam: \(error.localizedDescription)",
+                                         needsGame: false, installed: false)
+        }
+        DistributedNotificationCenter.default().post(
+            name: notification, object: nil, userInfo: ["id": id])
+
+        var sent = 0
+        let deadline = Date().addingTimeInterval(570)
+        var lastAppCheck = Date()
+        var lastNotify = Date()
+        while Date() < deadline {
+            if Task.isCancelled {
+                cleanup(id)
+                return OnlineFixStoreOutcome(message: nil, error: "The store page cancelled the install.",
+                                             needsGame: false, installed: false)
+            }
+            // Relay new detail lines to the card's step list.
+            let lines = progressLines(id)
+            if lines.count > sent {
+                for line in lines[sent...] { progress(line) }
+                sent = lines.count
+            }
+            if let data = try? Data(contentsOf: responseURL(id)),
+               let response = try? decodeResponse(data) {
+                cleanup(id)
+                if let outcome = response.outcome { return outcome }
+                let error = response.error ?? "macSteam could not complete the OnlineFix install."
+                return OnlineFixStoreOutcome(message: nil, error: error,
+                                             needsGame: false, installed: false)
+            }
+            // If the windowed app closes or crashes mid-install, stop immediately
+            // instead of leaving the card at 0% until the timeout. Re-post the
+            // notification while the request is still pending in case it was missed.
+            if Date().timeIntervalSince(lastAppCheck) >= 1.0 {
+                lastAppCheck = Date()
+                if !windowedAppIsRunning() {
+                    cleanup(id)
+                    return OnlineFixStoreOutcome(
+                        message: nil,
+                        error: "macSteam closed before the install finished, so the install was stopped.",
+                        needsGame: false, installed: false)
+                }
+                if Date().timeIntervalSince(lastNotify) >= 1.0 {
+                    lastNotify = Date()
+                    DistributedNotificationCenter.default().post(
+                        name: notification, object: nil, userInfo: ["id": id])
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(120))
+        }
+        cleanup(id)
+        return OnlineFixStoreOutcome(
+            message: nil,
+            error: "macSteam did not finish the install within 9 minutes and stopped waiting. "
+                + "Check the install progress window and try again.",
+            needsGame: false, installed: false)
+    }
+
+    // MARK: - Windowed app side
+
+    /// Called by the windowed app on launch, activation and on the distributed
+    /// notification. Processes one pending handoff request at a time.
+    @MainActor
+    static func consumePending() {
+        guard activeID == nil else { return }
+        let fm = FileManager.default
+        guard let names = try? fm.contentsOfDirectory(atPath: directory.path) else { return }
+        let requests = names.filter { $0.hasSuffix(".request.json") }.sorted()
+        guard !requests.isEmpty else { return }
+        for file in requests {
+            let url = directory.appendingPathComponent(file)
+            guard let data = try? Data(contentsOf: url),
+                  let request = try? decodeRequest(data) else {
+                // Remove an unreadable/stale request that can never be answered.
+                try? fm.removeItem(at: url)
+                continue
+            }
+            try? fm.removeItem(at: url)
+            if Date().timeIntervalSince(request.createdAt) > 900 {
+                writeResponse(id: request.id, outcome: OnlineFixStoreOutcome(
+                    message: nil, error: "The install request expired before it could start.",
+                    needsGame: false, installed: false))
+                continue
+            }
+            activeID = request.id
+            let id = request.id
+            let progress: @Sendable (String) -> Void = { line in
+                appendProgress(id, line)
+            }
+            Task { @MainActor in
+                let outcome = await OnlineFixEmbed.storeInstall(
+                    appID: request.appID, name: request.name,
+                    folderName: request.folderName, confirmed: request.confirmed,
+                    progress: progress)
+                writeResponse(id: id, outcome: outcome)
+                activeID = nil
+                // Let the store card's owner read the response before the next one.
+                try? await Task.sleep(for: .milliseconds(50))
+                consumePending()
+            }
+            return
+        }
+    }
+
+    @MainActor private static var activeID: String?
+
+    private static func appendProgress(_ id: String, _ line: String) {
+        progressLock.lock()
+        defer { progressLock.unlock() }
+        let clean = line.replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, let data = (clean + "\n").data(using: .utf8) else { return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = progressURL(id)
+        let fd = open(url.path, O_WRONLY | O_CREAT | O_APPEND, 0o600)
+        guard fd >= 0 else { return }
+        defer { close(fd) }
+        data.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress else { return }
+            var remaining = raw.count
+            var cursor = base
+            while remaining > 0 {
+                let written = Darwin.write(fd, cursor, remaining)
+                if written <= 0 { break }
+                cursor = cursor.advanced(by: written)
+                remaining -= written
+            }
+        }
+    }
+
+    private static func progressLines(_ id: String) -> [String] {
+        guard let data = try? Data(contentsOf: progressURL(id)),
+              let text = String(data: data, encoding: .utf8) else { return [] }
+        return text.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
+    }
+
+    private static func writeResponse(id: String, outcome: OnlineFixStoreOutcome) {
+        let response = Response(id: id, outcome: outcome, error: outcome.error)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(response) else { return }
+        try? data.write(to: responseURL(id), options: .atomic)
+    }
+
+    private static func cleanup(_ id: String) {
+        try? FileManager.default.removeItem(at: requestURL(id))
+        try? FileManager.default.removeItem(at: progressURL(id))
+        try? FileManager.default.removeItem(at: responseURL(id))
+    }
+
+    private static func decodeRequest(_ data: Data) throws -> Request {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(Request.self, from: data)
+    }
+
+    private static func decodeResponse(_ data: Data) throws -> Response {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(Response.self, from: data)
+    }
+
+    /// True when a normal (windowed) macSteam process is alive. The helper itself
+    /// runs with `--hubcap-store-bridge` and must not count as the windowed app.
+    private static func windowedAppIsRunning() -> Bool {
+        let me = Int(getpid())
+        let exe = Bundle.main.executableURL?.lastPathComponent ?? "MacsteamApp"
+        let found = Subprocess.run("/usr/bin/pgrep", ["-f", "/\(exe)"])
+        guard found.code == 0 else { return false }
+        for token in found.stdout.split(whereSeparator: { $0 == "\n" || $0 == " " }) {
+            guard let pid = Int(token), pid != me else { continue }
+            let command = Subprocess.run("/bin/ps", ["-p", "\(pid)", "-o", "command="]).stdout
+            if command.contains("--hubcap-store-bridge") || command.contains("--mgf-agent") {
+                continue
+            }
+            return true
+        }
+        return false
+    }
+}

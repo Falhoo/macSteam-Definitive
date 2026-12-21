@@ -467,7 +467,9 @@ private final class HubcapStorePage {
                 OnlineFixEmbed.storeCancelTest()
                 response = ["stopping": true]
             case "onlinefix-install":
-                let outcome = await OnlineFixEmbed.storeInstall(
+                // The store bridge is headless; the windowed app owns the progress
+                // and converter windows, so hand the work to it and relay its steps.
+                let outcome = await OnlineFixInstallHandoff.runFromStoreBridge(
                     appID: request.appID,
                     name: request.name ?? "",
                     folderName: request.folder,
@@ -475,7 +477,9 @@ private final class HubcapStorePage {
                     progress: { @Sendable text in
                         Task { await self.pushOnlineFixProgress(text, context: context) }
                     })
-                syncOnlineFixRouting()
+                // The windowed app that performed the install already writes its
+                // games.json entry and merges routing into config.yaml; syncing the
+                // helper's older in-memory list here would drop the new game.
                 // A Mac build's fix lives in the bundle, but Steam still starts the
                 // Windows build while the game is forced to NotProton, so the patch
                 // would never be what runs. Take the force off once it is installed.

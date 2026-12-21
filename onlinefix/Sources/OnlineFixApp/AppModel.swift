@@ -711,8 +711,14 @@ final class AppModel: ObservableObject {
         busy = true
         fixMessage = ""
         let password = archivePassword.isEmpty ? nil : archivePassword
+        let window = InstallProgressWindowController.shared.begin(
+            title: "Installing OnlineFix — \(game.name)",
+            subtitle: "App \(game.id) · \(folder.path) · \(archiveURL.lastPathComponent)",
+            status: "Extracting the archive…")
+        let relay = InstallProgressRelay(window)
         let note: @Sendable (String) -> Void = { [weak self] text in
             self?.showProgress(text)
+            relay.report(text)
         }
         Task { @MainActor in
             do {
@@ -720,11 +726,16 @@ final class AppModel: ObservableObject {
                     appID: game.id, name: game.name,
                     archive: archiveURL, password: password,
                     gameFolder: folder, progress: note)
+                relay.set("Extracted and analyzed the package; opening the converter window…",
+                          fraction: 0.95)
                 DLLConverterWindowController.shared.show(session: session)
-                self.fixMessage = "Extracted \(archiveURL.lastPathComponent). "
+                let message = "Extracted \(archiveURL.lastPathComponent). "
                     + "Finish converting the DLLs in the DLL → dylib installer window."
+                self.fixMessage = message
+                relay.finish("Package ready — converter window opened.")
             } catch {
                 self.showProgress(error.localizedDescription)
+                relay.fail(error.localizedDescription)
             }
             self.finishBusyOperation()
         }
@@ -760,23 +771,32 @@ final class AppModel: ObservableObject {
         guard let game = games.first(where: { $0.id == fixGameID }) else { return }
         busy = true
         fixMessage = "Contacting online-fix.me…"
+        let folder = Store.gameFolder(for: game.id, name: game.name)
+        let window = InstallProgressWindowController.shared.begin(
+            title: "Installing OnlineFix — \(game.name)",
+            subtitle: "App \(game.id) · \(folder?.path ?? "game folder not found")",
+            status: "Contacting online-fix.me…")
+        let relay = InstallProgressRelay(window)
 
         Task { @MainActor in
             let note: @Sendable (String) -> Void = { text in
                 self.showProgress(text)
+                relay.report(text)
             }
             let matches = await FixSource.findFolders(for: game.name, progress: note)
             guard let best = matches.first else {
-                fixMessage = "No OnlineFix upload folder for “\(game.name)” on online-fix.me. "
+                let message = "No OnlineFix upload folder for “\(game.name)” on online-fix.me. "
                     + "Not every game has one (single-player games often do not). "
                     + "Download the fix from online-fix.me and install it with “Choose archive…”."
+                fixMessage = message
+                relay.fail(message)
                 finishBusyOperation()
                 return
             }
             // Ask unless the folder is the same name spelled differently: another
             // title, edition or sequel means installing somebody else's files.
             if best.isExact {
-                await applyFix(game: game, folder: best, note: note)
+                await applyFix(game: game, folder: best, note: note, relay: relay)
             } else {
                 folderChoices = matches
                 pendingFolderGameID = game.id
@@ -785,6 +805,7 @@ final class AppModel: ObservableObject {
                     ? "Found “\(best.name)” on online-fix.me — is that this game?"
                     : "Several games on online-fix.me look like “\(game.name)”. "
                         + "Pick the right one."
+                relay.finish("Waiting for you to pick the matching upload folder.")
                 finishBusyOperation()
             }
         }
@@ -804,10 +825,17 @@ final class AppModel: ObservableObject {
         busy = true
 
         Task { @MainActor in
+            let folder = Store.gameFolder(for: game.id, name: game.name)
+            let window = InstallProgressWindowController.shared.begin(
+                title: "Installing OnlineFix — \(game.name)",
+                subtitle: "App \(game.id) · \(folder?.path ?? "game folder not found")",
+                status: "Downloading the fix package…")
+            let relay = InstallProgressRelay(window)
             let note: @Sendable (String) -> Void = { text in
                 self.showProgress(text)
+                relay.report(text)
             }
-            await applyFix(game: game, folder: match, note: note)
+            await applyFix(game: game, folder: match, note: note, relay: relay)
         }
     }
 
@@ -821,7 +849,19 @@ final class AppModel: ObservableObject {
 
     /// Downloads the fix from one uploads folder and installs it into the game.
     private func applyFix(game: ManagedGame, folder: FixSource.FolderMatch,
-                          note: @escaping @Sendable (String) -> Void) async {
+                          note: @escaping @Sendable (String) -> Void,
+                          relay: InstallProgressRelay? = nil) async {
+        let folderURL = Store.gameFolder(for: game.id, name: game.name)
+        let activeRelay: InstallProgressRelay
+        if let relay {
+            activeRelay = relay
+        } else {
+            let window = InstallProgressWindowController.shared.begin(
+                title: "Installing OnlineFix — \(game.name)",
+                subtitle: "App \(game.id) · \(folderURL?.path ?? "game folder not found")",
+                status: "Resolving the fix archive…")
+            activeRelay = InstallProgressRelay(window)
+        }
         var downloadDir: URL?
         defer {
             if let downloadDir { try? Paths.fm.removeItem(at: downloadDir) }
@@ -850,21 +890,28 @@ final class AppModel: ObservableObject {
                 throw ManagerError("The server returned no archives for \(game.name).")
             }
 
-            guard let gameFolder = Store.gameFolder(for: game.id, name: game.name) else {
+            guard let gameFolder = folderURL ?? Store.gameFolder(for: game.id, name: game.name) else {
                 throw ManagerError("Install \(game.name) in Steam first; OnlineFix needs its game folder.")
             }
+            activeRelay.set("Extracting the fix package…", fraction: 0.32)
             let session = try await DLLToDylib.stageArchive(
                 appID: game.id, name: game.name,
                 archive: entry, password: FixSource.defaultPassword,
                 gameFolder: gameFolder, progress: note)
+            activeRelay.set("Extracted and analyzed the package; opening the converter window…",
+                            fraction: 0.95)
             DLLConverterWindowController.shared.show(session: session)
             let matched = folder.isExact ? "" : " (matched “\(folder.name)” on online-fix.me)"
-            fixMessage = "Downloaded \(entry.lastPathComponent) from online-fix.me\(matched). "
+            let message = "Downloaded \(entry.lastPathComponent) from online-fix.me\(matched). "
                 + "Finish converting the DLLs in the DLL → dylib installer window."
+            fixMessage = message
+            activeRelay.finish("Package ready — converter window opened.")
         } catch {
-            fixMessage = "Auto-fetch failed: \(error.localizedDescription)\n"
+            let message = "Auto-fetch failed: \(error.localizedDescription)\n"
                 + "\(game.name) stays in My Games and starts as itself until its fix "
                 + "is installed. You can install one later with “Choose archive…”."
+            fixMessage = message
+            activeRelay.fail(error.localizedDescription)
         }
         finishBusyOperation()
     }
@@ -1481,6 +1528,21 @@ final class AppModel: ObservableObject {
                                          needsGame: false, installed: false)
         }
 
+        // Show the live installer window from the very first step — this also
+        // hand-off from the windowless store bridge runs in the windowed app, so
+        // the progress window and converter window have a real AppKit run loop.
+        let windowModel: InstallProgressModel? = interactiveConverter
+            ? InstallProgressWindowController.shared.begin(
+                title: "Installing OnlineFix — \(display)",
+                subtitle: "App \(appID) · \(folder.path)",
+                status: "Preparing OnlineFix install…")
+            : nil
+        let progressRelay = InstallProgressRelay(windowModel)
+        let report: @Sendable (String) -> Void = { text in
+            progress(text)
+            progressRelay.report(text)
+        }
+
         var downloadDir: URL?
         defer {
             if let downloadDir { try? Paths.fm.removeItem(at: downloadDir) }
@@ -1493,10 +1555,10 @@ final class AppModel: ObservableObject {
                 folder = FixSource.FolderMatch(name: folderName,
                                                url: FixSource.folderURL(named: folderName),
                                                score: 1, isExact: true)
-                progress("Using “\(folderName)” on online-fix.me…")
+                report("Using “\(folderName)” on online-fix.me…")
             } else {
-                progress("Looking for \(display) on online-fix.me…")
-                let matches = await FixSource.findFolders(for: display) { progress($0) }
+                report("Looking for \(display) on online-fix.me…")
+                let matches = await FixSource.findFolders(for: display) { report($0) }
                 guard let best = matches.first else {
                     throw ManagerError("No OnlineFix upload folder for “\(display)” on online-fix.me. "
                         + "Not every game has one (single-player games often do not).")
@@ -1504,6 +1566,7 @@ final class AppModel: ObservableObject {
                 // A similar name is a guess, and a wrong guess installs another
                 // game's files, so the store page asks which one it is.
                 if !best.isExact {
+                    progressRelay.finish("Several upload folders matched — pick one on the store card.")
                     return OnlineFixStoreOutcome(
                         message: "Several games on online-fix.me look like “\(display)”. "
                             + "Pick the right one below and it installs that fix.",
@@ -1514,18 +1577,18 @@ final class AppModel: ObservableObject {
                 }
                 folder = best
             }
-            let archives = try await FixSource.fixArchives(inFolder: folder.url) { progress($0) }
+            let archives = try await FixSource.fixArchives(inFolder: folder.url) { report($0) }
 
             let dir = Paths.fm.temporaryDirectory
                 .appendingPathComponent("onlinefix-store-\(UUID().uuidString)", isDirectory: true)
             try Paths.ensureDir(dir)
             downloadDir = dir
 
-            progress("Downloading \(archives.count) file(s) from online-fix.me…")
+            report("Downloading \(archives.count) file(s) from online-fix.me…")
             var downloaded: [URL] = []
             for url in archives {
                 let destination = dir.appendingPathComponent(url.lastPathComponent)
-                try await FixSource.download(url, to: destination) { progress($0) }
+                try await FixSource.download(url, to: destination) { report($0) }
                 downloaded.append(destination)
             }
 
@@ -1536,14 +1599,15 @@ final class AppModel: ObservableObject {
                 throw ManagerError("The server returned no fix archives for \(display).")
             }
 
-            progress("Preparing the DLL → dylib converter for \(entry.lastPathComponent)…")
+            report("Extracting \(entry.lastPathComponent)…")
             guard let gameFolder = Store.gameFolder(for: appID, name: display) else {
                 throw ManagerError("Install \(display) in Steam first; OnlineFix needs its game folder.")
             }
             let session = try await DLLToDylib.stageArchive(
                 appID: appID, name: display,
                 archive: entry, password: FixSource.defaultPassword,
-                gameFolder: gameFolder, progress: progress)
+                gameFolder: gameFolder, progress: report)
+            progressRelay.set("Analyzed package; opening the converter window…", fraction: 0.95)
             if interactiveConverter {
                 DLLConverterWindowController.shared.show(session: session)
                 let message: String
@@ -1556,6 +1620,7 @@ final class AppModel: ObservableObject {
                         + "opened the DLL → dylib installer for \(display). This folder has no native "
                         + "macOS build; the installer can still convert the DLLs and offers the Windows OnlineFix install."
                 }
+                progressRelay.finish("Package ready — converter window opened.")
                 return OnlineFixStoreOutcome(message: message, error: nil,
                                              needsGame: false, installed: false,
                                              converterOpened: true)
@@ -1567,12 +1632,13 @@ final class AppModel: ObservableObject {
                     storeSetKeepRealAppID(result.outcome.keepRealAppID,
                                           appID: appID, name: display)
                 }
+                progressRelay.finish(result.message)
                 let message = result.message
                     + " Launch \(display) from Steam. It runs as AppID 480."
                 return OnlineFixStoreOutcome(message: message, error: nil,
                                              needsGame: false, installed: result.installed)
             }
-            progress("Installing \(entry.lastPathComponent) for the Windows build…")
+            report("Installing \(entry.lastPathComponent) for the Windows build…")
             let photon = photonTargets(appID: appID)
             let test = testAfterInstall && self.testAfterInstall
             let control = LaunchTest.Control()
@@ -1591,11 +1657,22 @@ final class AppModel: ObservableObject {
                 archive: entry, password: FixSource.defaultPassword,
                 photonRealtime: photon.0, photonVoice: photon.1,
                 test: test, control: control,
-                progress: progress)
+                progress: report)
             if outcome.error == nil, outcome.installed {
                 let original = SomeAppPhotonPatches.apply(
                     appID: appID, name: display, gameFolder: gameFolder, bundle: nil)
                 if let note = original.note { outcome.notes.append(note) }
+            }
+            if let error = outcome.error {
+                progressRelay.fail(error)
+                return OnlineFixStoreOutcome(message: nil, error: error,
+                                             needsGame: false, installed: false)
+            }
+            guard outcome.installed else {
+                let message = outcome.message
+                progressRelay.fail(message)
+                return OnlineFixStoreOutcome(message: nil, error: message,
+                                             needsGame: false, installed: false)
             }
             recordFix(outcome, for: game)
             let identity = outcome.keepRealAppID
@@ -1609,17 +1686,18 @@ final class AppModel: ObservableObject {
                       + "online connection. Press Test to launch it once and check."
                     : "")
                 + " Launch \(display) from Steam. It runs as \(identity)."
+            progressRelay.finish("OnlineFix installed for \(display).")
             return OnlineFixStoreOutcome(message: message, error: nil,
                                          needsGame: false, installed: true)
         } catch {
-            // A game with no OnlineFix stays in My Games and starts as itself; only
-            // its fix files are missing, which can be installed later from the patch
-            // sheet or the store page.
+            // Report the failure to the store card and stop: returning error nil here
+            // used to make the card fall through and announce a successful install.
             addGameIfNeeded(id: appID, name: display, imageURL: imageURL)
+            progressRelay.fail(error.localizedDescription)
             return OnlineFixStoreOutcome(
                 message: "\(display) is in My Games. It starts as itself until an "
                     + "OnlineFix fix is installed: \(error.localizedDescription)",
-                error: nil, needsGame: false, installed: false)
+                error: error.localizedDescription, needsGame: false, installed: false)
         }
     }
 

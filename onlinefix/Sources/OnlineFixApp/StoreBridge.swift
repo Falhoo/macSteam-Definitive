@@ -91,6 +91,21 @@ public struct OnlineFixStoreOutcome: Codable, Sendable {
     public let error: String?
     public let needsGame: Bool
     public let installed: Bool
+
+    public init(message: String?, error: String?, needsGame: Bool, installed: Bool,
+                choices: [OnlineFixStoreChoice]? = nil, confirmation: String? = nil,
+                windowsBuild: Bool? = nil, compatTool: String? = nil,
+                converterOpened: Bool? = nil) {
+        self.message = message
+        self.error = error
+        self.needsGame = needsGame
+        self.installed = installed
+        self.choices = choices
+        self.confirmation = confirmation
+        self.windowsBuild = windowsBuild
+        self.compatTool = compatTool
+        self.converterOpened = converterOpened
+    }
     /// Similar uploads folders the store page should offer when the game's own
     /// name had no folder. Picking one re-runs the install with `folder`.
     public var choices: [OnlineFixStoreChoice]? = nil

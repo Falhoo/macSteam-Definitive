@@ -221,7 +221,7 @@ enum FixInstaller {
 
         if result.timedOut {
             try? Paths.fm.removeItem(at: temp)
-            throw ManagerError("Extracting \(name) took longer than 15 minutes and was "
+            throw ManagerError("Extracting \(name) took longer than 5 minutes and was "
                 + "stopped. If that archive is the whole game rather than a fix, unpack it "
                 + "by hand and use “Choose archive…” on the extracted folder's files.")
         }
@@ -233,7 +233,7 @@ enum FixInstaller {
                                        progress: progress)
             if second.timedOut {
                 try? Paths.fm.removeItem(at: temp)
-                throw ManagerError("Extracting \(name) took longer than 15 minutes and was stopped.")
+                throw ManagerError("Extracting \(name) took longer than 5 minutes and was stopped.")
             }
             if second.code == 0 {
                 result = second
@@ -253,7 +253,7 @@ enum FixInstaller {
     private static func extract(sevenZip: URL, args: [String], name: String,
                                 progress: @escaping @Sendable (String) -> Void) async -> Shell.Result {
         let throttle = Throttle()
-        return await Shell.runAsync(sevenZip.path, args, timeout: 900) { line in
+        return await Shell.runAsync(sevenZip.path, args, timeout: 300) { line in
             guard let text = progressText(line, name: name), throttle.allow() else { return }
             progress(text)
         }

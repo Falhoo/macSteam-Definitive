@@ -461,30 +461,142 @@ enum FixSource {
         request.timeoutInterval = 60
         attachCookies(to: &request, for: url)
 
-        progress("Downloading \(url.lastPathComponent)…")
-        var (temp, response) = try await session.download(for: request)
-
-        // First try of a session: the folder listing that issued the auth cookie
-        // may have expired (or never been read). Fetch it once and try again.
-        if let http = response as? HTTPURLResponse, http.statusCode == 403 || http.statusCode == 401 {
-            try? FileManager.default.removeItem(at: temp)
-            await primeCookies(for: url.deletingLastPathComponent())
-            attachCookies(to: &request, for: url)
-            (temp, response) = try await session.download(for: request)
+        let name = url.lastPathComponent
+        progress("Downloading \(name)…")
+        var downloaded: (temp: URL, response: URLResponse)?
+        for attempt in 0..<2 {
+            if attempt > 0 {
+                await primeCookies(for: url.deletingLastPathComponent())
+                attachCookies(to: &request, for: url)
+            }
+            let result = try await downloadWithProgress(request, name: name, progress: progress)
+            if let http = result.response as? HTTPURLResponse,
+               (http.statusCode == 401 || http.statusCode == 403), attempt == 0 {
+                try? FileManager.default.removeItem(at: result.temp)
+                continue
+            }
+            downloaded = result
+            break
         }
-
-        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            throw ManagerError("Download failed (HTTP \(http.statusCode)) for \(url.lastPathComponent)")
+        guard let result = downloaded else {
+            throw ManagerError("Download failed for \(name): online-fix.me kept rejecting the request.")
         }
-        let size = (try? temp.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
+        defer { try? FileManager.default.removeItem(at: result.temp) }
+        if let http = result.response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw ManagerError("Download failed (HTTP \(http.statusCode)) for \(name)")
+        }
+        let size = (try? result.temp.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
+        if size == 0 {
+            throw ManagerError("Download failed for \(name): the server returned an empty file.")
+        }
         if size > maxArchiveBytes {
-            throw ManagerError("\(url.lastPathComponent) is \(size / 1_048_576) MB — that looks like the game, not the fix. Pick the “Fix Repair” archive manually.")
+            throw ManagerError("\(name) is \(size / 1_048_576) MB — that looks like the game, not the fix. Pick the “Fix Repair” archive manually.")
         }
         if FileManager.default.fileExists(atPath: destination.path) {
             try FileManager.default.removeItem(at: destination)
         }
-        try FileManager.default.moveItem(at: temp, to: destination)
-        progress("Downloaded \(url.lastPathComponent)"
-            + (size > 0 ? " (\(size / 1_048_576) MB)" : "") + ".")
+        try FileManager.default.moveItem(at: result.temp, to: destination)
+        progress("Downloaded \(name)" + " (\(String(format: "%.1f", Double(size) / 1_048_576)) MB).")
+    }
+
+    /// Download with URLSession's native progress delegate, so the store card and
+    /// the install progress window show a real percentage instead of one line that
+    /// jumps from "Downloading" to "Downloaded".
+    private static func downloadWithProgress(_ request: URLRequest, name: String,
+                                             progress: @escaping @Sendable (String) -> Void)
+        async throws -> (temp: URL, response: URLResponse) {
+        let configuration = URLSessionConfiguration.default
+        configuration.httpCookieStorage = HTTPCookieStorage.shared
+        configuration.httpShouldSetCookies = true
+        configuration.timeoutIntervalForRequest = 60
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        let delegate = ProgressDownloadDelegate(name: name, progress: progress)
+        let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        return try await withCheckedThrowingContinuation { continuation in
+            delegate.continuation = continuation
+            let task = session.downloadTask(with: request)
+            delegate.task = task
+            task.resume()
+        }
+    }
+
+    private final class ProgressDownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+        let name: String
+        let progress: @Sendable (String) -> Void
+        var continuation: CheckedContinuation<(temp: URL, response: URLResponse), Error>?
+        var task: URLSessionDownloadTask?
+        private var lastPercent = -1
+        private var lastReport = Date.distantPast
+
+        init(name: String, progress: @escaping @Sendable (String) -> Void) {
+            self.name = name
+            self.progress = progress
+        }
+
+        func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                        didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
+                        totalBytesExpectedToWrite: Int64) {
+            let expected = totalBytesExpectedToWrite > 0
+                ? totalBytesExpectedToWrite : downloadTask.countOfBytesExpectedToReceive
+            let now = Date()
+            let mb = Double(totalBytesWritten) / 1_048_576
+            if expected > 0 {
+                let percent = min(100, Int((Double(totalBytesWritten) / Double(expected) * 100).rounded()))
+                guard percent != lastPercent, now.timeIntervalSince(lastReport) >= 0.15 || percent == 100
+                else { return }
+                lastPercent = percent
+                lastReport = now
+                progress("Downloading \(name)… \(percent)% (\(String(format: "%.1f", mb)) MB)")
+            } else if now.timeIntervalSince(lastReport) >= 0.5 {
+                lastReport = now
+                progress("Downloading \(name)… \(String(format: "%.1f", mb)) MB")
+            }
+        }
+
+        func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                        didFinishDownloadingTo location: URL) {
+            // URLSession deletes `location` as soon as this callback returns, so
+            // move it somewhere the caller owns before completing the continuation.
+            let copy = FileManager.default.temporaryDirectory
+                .appendingPathComponent("onlinefix-download-\(UUID().uuidString)")
+            do {
+                try FileManager.default.moveItem(at: location, to: copy)
+                guard let response = downloadTask.response else {
+                    throw ManagerError("Download failed for \(name): no server response.")
+                }
+                let continuation = self.continuation
+                self.continuation = nil
+                continuation?.resume(returning: (copy, response))
+            } catch {
+                guard let response = downloadTask.response else {
+                    let continuation = self.continuation
+                    self.continuation = nil
+                    continuation?.resume(throwing: error)
+                    return
+                }
+                let continuation = self.continuation
+                self.continuation = nil
+                continuation?.resume(returning: (copy, response))
+            }
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+                        didCompleteWithError error: Error?) {
+            guard let error else {
+                // If didFinishDownloadingTo did not resume (missing response), fail
+                // instead of leaving the install hanging at 0%.
+                if let continuation {
+                    self.continuation = nil
+                    continuation.resume(throwing: error ?? ManagerError(
+                        "Download failed for \(name): the download completed without a file."))
+                }
+                return
+            }
+            if let continuation {
+                self.continuation = nil
+                continuation.resume(throwing: error)
+            }
+        }
     }
 }

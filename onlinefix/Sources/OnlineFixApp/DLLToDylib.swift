@@ -533,15 +533,28 @@ enum DLLToDylib {
 
     static func convert(_ session: Session, options: Options = Options(),
                         progress: @escaping @Sendable (String) -> Void = { _ in }) async throws -> Result {
+        try await convertReporting(session, options: options) { line, _ in progress(line) }
+    }
+
+    /// Converter with an explicit 0...1 completion fraction for the installer window.
+    static func convertReporting(_ session: Session, options: Options = Options(),
+                                 progress: @escaping @Sendable (String, Double) -> Void = { _, _ in })
+        async throws -> Result {
         try await Task.detached(priority: .userInitiated) {
             try convertSync(session, options: options, progress: progress)
         }.value
     }
 
     private static func convertSync(_ session: Session, options: Options,
-                                    progress: @escaping @Sendable (String) -> Void) throws -> Result {
+                                    progress: @escaping @Sendable (String, Double) -> Void) throws -> Result {
+        func report(_ line: String, _ fraction: Double) {
+            progress(line, min(max(fraction, 0), 1))
+        }
         try requireTool("/usr/bin/clang")
         try requireTool("/usr/bin/codesign")
+        guard !session.supportedCandidates.isEmpty else {
+            throw ManagerError("No convertible Windows DLLs were found in the downloaded package. The fix was not installed.")
+        }
         let fm = Paths.fm
         if fm.fileExists(atPath: session.outputRoot.path) {
             try fm.removeItem(at: session.outputRoot)
@@ -549,6 +562,7 @@ enum DLLToDylib {
         try Paths.ensureDir(session.outputRoot)
         let sources = session.outputRoot.appendingPathComponent("sources", isDirectory: true)
         try Paths.ensureDir(sources)
+        report("Preparing the native converter…", 0.02)
         let probe = try makeProbe(in: session.outputRoot.appendingPathComponent("probe", isDirectory: true))
 
         if let bundle = session.bundle, hasConversion(in: bundle) {
@@ -562,15 +576,17 @@ enum DLLToDylib {
             let backup = URL(fileURLWithPath: originalNative.path + ".onlinefix-backup")
             let source = fm.fileExists(atPath: backup.path) ? backup : originalNative
             nativeExports = machOExports(source)
-            progress("Native Steam API exports: \(nativeExports.count) symbol(s).")
+            report("Native Steam API exports: \(nativeExports.count) symbol(s).", 0.04)
         }
 
         var converted: [Converted] = []
         var notes: [String] = []
         var usedOriginals: Set<URL> = []
+        let candidateCount = max(session.supportedCandidates.count, 1)
 
-        for candidate in session.supportedCandidates {
-            progress("Converting \(candidate.relativePath)…")
+        for (candidateIndex, candidate) in session.supportedCandidates.enumerated() {
+            let base = 0.05 + 0.72 * Double(candidateIndex) / Double(candidateCount)
+            report("Converting \(candidate.relativePath)…", base)
             let expected = candidate.exports.map(\.name)
             var unsupported: [String] = []
             var stubs: [String] = []
@@ -640,8 +656,15 @@ enum DLLToDylib {
                 missing.append(String(line.dropFirst("missing ".count)))
             }
             let dlopenOK = probeRun.code == 0 || (missing.isEmpty && probeRun.out.contains("checked "))
-            if !dlopenOK && missing.isEmpty {
-                notes.append("\(candidate.outputName): probe failed: \((probeRun.err + probeRun.out).suffix(300))")
+            if !dlopenOK {
+                let detail = (probeRun.err + probeRun.out).trimmingCharacters(in: .whitespacesAndNewlines)
+                throw ManagerError("\(candidate.outputName) failed its dlopen/export probe"
+                    + (detail.isEmpty ? "." : ": \(detail.suffix(300))")
+                    + " The fix was not installed.")
+            }
+            if !missing.isEmpty {
+                throw ManagerError("\(candidate.outputName) did not resolve \(missing.count) export(s) "
+                    + "(first: \(missing[0])). The fix was not installed.")
             }
             let resolved = expected.filter { !unsupported.contains($0) && !missing.contains($0) }.count
             let dependencies: [String]
@@ -652,9 +675,6 @@ enum DLLToDylib {
             }
             if !unsupported.isEmpty {
                 notes.append("\(candidate.name): \(unsupported.count) export(s) are not valid C/Mach-O symbol names and were left out.")
-            }
-            if !missing.isEmpty {
-                notes.append("\(candidate.name): \(missing.count) export(s) did not resolve at runtime.")
             }
             converted.append(Converted(
                 sourceDLL: candidate.relativePath,
@@ -672,8 +692,13 @@ enum DLLToDylib {
                 dlopenPassed: dlopenOK,
                 sha256: candidate.sha256,
                 dependencies: dependencies))
-            progress("  \(candidate.outputName): \(resolved)/\(expected.count) exports verified")
+            report("  \(candidate.outputName): \(resolved)/\(expected.count) exports verified",
+                   0.05 + 0.72 * Double(candidateIndex + 1) / Double(candidateCount))
         }
+        guard !converted.isEmpty else {
+            throw ManagerError("The converter produced no dylibs. The fix was not installed.")
+        }
+        report("All \(converted.count) dylib(s) passed the runtime export probe.", 0.79)
 
         let markerPath = session.outputRoot.appendingPathComponent("conversion.json")
         let preliminary = Marker(
@@ -684,6 +709,7 @@ enum DLLToDylib {
         try writeJSON(preliminary, to: markerPath)
 
         guard options.installIntoGame else {
+            report("Preview conversion complete. Nothing was installed into the game.", 1.0)
             let outcome = FixService.Outcome(files: [], notes: notes, installed: false)
             return Result(sessionID: session.id, outputRoot: session.outputRoot,
                           converted: converted, installed: false, bundle: session.bundle,
@@ -710,6 +736,13 @@ enum DLLToDylib {
         try Paths.ensureDir(dylibDir)
         var written: [String] = []
         var injected: [String] = []
+        var steamAPIBackupCreated: URL?
+        var executableBackupCreated = false
+        var photonIDs: [String] = []
+        var photonPatched = false
+        var originalPhotonApplied = false
+        do {
+        report("Installing converted dylibs into \(bundle.lastPathComponent)…", 0.84)
         for item in converted {
             guard let candidate = session.candidates.first(where: { $0.relativePath == item.relativePath })
             else { continue }
@@ -718,6 +751,7 @@ enum DLLToDylib {
                 let backup = URL(fileURLWithPath: original.path + ".onlinefix-backup")
                 if !fm.fileExists(atPath: backup.path) {
                     try fm.copyItem(at: original, to: backup)
+                    steamAPIBackupCreated = backup
                 }
                 if fm.fileExists(atPath: original.path) { try fm.removeItem(at: original) }
                 try fm.copyItem(at: built, to: original)
@@ -734,9 +768,7 @@ enum DLLToDylib {
             }
         }
 
-        var photonIDs: [String] = []
-        var photonPatched = false
-        var originalPhotonApplied = false
+        report("Applying Photon/routing patches…", 0.91)
         if options.patchPhoton {
             let report = SomeAppPhotonPatches.apply(
                 appID: session.appID, name: session.name,
@@ -763,6 +795,7 @@ enum DLLToDylib {
         }
 
         if options.injectIntoApp && !injected.isEmpty {
+            report("Building the native bundle launcher…", 0.95)
             let launcherSource = sources.appendingPathComponent("launcher.c")
             var code = """
             #include <limits.h>
@@ -827,6 +860,7 @@ enum DLLToDylib {
             _ = try tool("/usr/bin/codesign", fallback: "codesign",
                          ["-f", "-s", "-", "--timestamp=none", builtLauncher.path])
             try fm.copyItem(at: executable, to: execBackup)
+            executableBackupCreated = true
             if fm.fileExists(atPath: executable.path) { try fm.removeItem(at: executable) }
             try fm.copyItem(at: builtLauncher, to: executable)
             try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
@@ -836,13 +870,11 @@ enum DLLToDylib {
         }
 
         if options.signBundle {
-            do {
-                try PhotonPatch.resign(bundle)
-            } catch {
-                notes.append("Bundle signing: \(error.localizedDescription)")
-            }
+            report("Signing \(bundle.lastPathComponent)…", 0.98)
+            try PhotonPatch.resign(bundle)
         }
 
+        report("Writing the conversion record…", 0.99)
         let marker = Marker(
             appID: session.appID, name: session.name, sessionID: session.id,
             installedAt: Date(), outputRoot: session.outputRoot.path,
@@ -852,7 +884,39 @@ enum DLLToDylib {
         try writeJSON(marker, to: installedMarker)
         written.append(installedMarker.path)
         try writeJSON(marker, to: markerPath)
+        } catch {
+            // Roll back anything this attempt touched before reporting failure, so a
+            // failed install leaves the game exactly as it was found.
+            if originalPhotonApplied {
+                SomeAppPhotonPatches.restore(appID: session.appID,
+                                             gameFolder: session.gameFolder, bundle: bundle)
+            } else if photonPatched {
+                _ = try? MacBundlePatch.setEnabled(false, app: bundle)
+            }
+            if executableBackupCreated, fm.fileExists(atPath: execBackup.path) {
+                try? fm.removeItem(at: executable)
+                try? fm.copyItem(at: execBackup, to: executable)
+                try? fm.removeItem(at: execBackup)
+            }
+            if let backup = steamAPIBackupCreated, let original = session.originalSteamAPI,
+               fm.fileExists(atPath: backup.path) {
+                try? fm.removeItem(at: original)
+                try? fm.copyItem(at: backup, to: original)
+                try? fm.removeItem(at: backup)
+            }
+            if fm.fileExists(atPath: dylibDir.path) {
+                try? fm.removeItem(at: dylibDir)
+            }
+            if fm.fileExists(atPath: markerPath.path) {
+                try? fm.removeItem(at: markerPath)
+            }
+            if executableBackupCreated || steamAPIBackupCreated != nil || photonPatched {
+                try? PhotonPatch.resign(bundle)
+            }
+            throw error
+        }
 
+        report("Converted and installed every dylib; conversion complete.", 1.0)
         var outcome = FixService.Outcome()
         outcome.files = written
         outcome.installed = true
@@ -969,8 +1033,12 @@ enum DLLToDylib {
             try Paths.fm.copyItem(at: extracted, to: package)
             try? Paths.fm.removeItem(at: extracted)
         }
-        return try makeSession(appID: appID, name: name, packageRoot: package,
-                               gameFolder: gameFolder,
-                               outputRoot: dir.appendingPathComponent("converted", isDirectory: true))
+        let session = try makeSession(appID: appID, name: name, packageRoot: package,
+                                      gameFolder: gameFolder,
+                                      outputRoot: dir.appendingPathComponent("converted", isDirectory: true))
+        guard !session.supportedCandidates.isEmpty else {
+            throw ManagerError("The downloaded package contains no convertible Windows DLLs; the fix was not installed.")
+        }
+        return session
     }
 }

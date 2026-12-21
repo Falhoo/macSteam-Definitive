@@ -152,9 +152,21 @@ struct DLLToDylibTests {
             }
         }
         let progress = ProgressBox()
-        let result = try await DLLToDylib.convert(session) { line in
-            progress.add(line)
+        final class FractionBox: @unchecked Sendable {
+            private let lock = NSLock()
+            private var values: [Double] = []
+            func add(_ value: Double) { lock.lock(); values.append(value); lock.unlock() }
+            var all: [Double] { lock.lock(); defer { lock.unlock() }; return values }
         }
+        let fractionBox = FractionBox()
+        let result = try await DLLToDylib.convertReporting(session) { line, fraction in
+            progress.add(line)
+            fractionBox.add(fraction)
+        }
+        let reportedFractions = fractionBox.all
+        #expect(reportedFractions.count > 2)
+        #expect(reportedFractions == reportedFractions.sorted())
+        #expect(reportedFractions.last == 1.0)
         #expect(result.installed)
         #expect(result.converted.count == 2)
         for item in result.converted {
@@ -282,5 +294,30 @@ struct DLLToDylibTests {
                                                 gameFolder: missing, bundle: nil)
         #expect(!report.applied)
         #expect(report.note == nil)
+    }
+
+    @Test
+    func aPackageWithNoConvertibleDLLsFailsAndWritesNothing() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory
+            .appendingPathComponent("of-dll2dylib-empty-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let package = root.appendingPathComponent("package", isDirectory: true)
+        try fm.createDirectory(at: package, withIntermediateDirectories: true)
+        try write("just readme", to: package.appendingPathComponent("readme.txt"))
+        let game = root.appendingPathComponent("Game", isDirectory: true)
+        try fm.createDirectory(at: game, withIntermediateDirectories: true)
+        let session = try DLLToDylib.makeSession(
+            appID: 424244, name: "Empty Package", packageRoot: package, gameFolder: game,
+            outputRoot: root.appendingPathComponent("converted", isDirectory: true))
+        #expect(session.supportedCandidates.isEmpty)
+        do {
+            _ = try await DLLToDylib.convert(session)
+            Issue.record("The converter should reject a package with no convertible DLLs.")
+        } catch {
+            #expect(error.localizedDescription.contains("No convertible Windows DLLs"))
+        }
+        #expect(!fm.fileExists(atPath: session.outputRoot.path))
     }
 }
