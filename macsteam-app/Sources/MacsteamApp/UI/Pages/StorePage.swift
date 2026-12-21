@@ -393,7 +393,46 @@ final class StoreModel: ObservableObject {
         NSWorkspace.shared.open(url)
     }
 
+    /// Launch the installed Steam client and ask its UI to show the game's page.
+    /// Used before adding, so Steam is live and Restart can fetch achievements once added.
+    func openSteam(appID: Int) {
+        if SteamRestarter.steamIsRunning() {
+            Task { _ = await SteamUICompat.openAppPage(appID: appID) }
+            return
+        }
+        if FileManager.default.fileExists(atPath: Paths.steamApp.path) {
+            NSWorkspace.shared.open(Paths.steamApp)
+            Task {
+                let deadline = Date().addingTimeInterval(45)
+                while Date() < deadline {
+                    if SteamRestarter.steamIsRunning() { break }
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
+                guard let pageURL = URL(string: "steam://store/\(appID)") else { return }
+                NSWorkspace.shared.open(pageURL)
+            }
+        } else if let pageURL = URL(string: "steam://store/\(appID)") {
+            NSWorkspace.shared.open(pageURL)
+        }
+    }
+
     // MARK: Add flow
+
+    static let steamFirstMessage = "please have steam open first, it helps load achivements, trust me"
+
+    static func steamFirstBlockMessage(isSteamRunning: Bool) -> String? {
+        isSteamRunning ? nil : steamFirstMessage
+    }
+
+    /// Adding a game writes the library entry while Steam is live, so its client
+    /// can open the page and pull the achievements before the Restart button does
+    /// its job. Without Steam running that step would have nothing to talk to.
+    func requireSteamForAdd() -> Bool {
+        guard let message = Self.steamFirstBlockMessage(
+            isSteamRunning: SteamRestarter.steamIsRunning()) else { return true }
+        presentAlert("Open Steam first", message, style: .warning)
+        return false
+    }
 
     func canAdd(appID: Int) -> Bool {
         !isConfigured(appID) && addingAppID == nil
@@ -402,6 +441,7 @@ final class StoreModel: ObservableObject {
     func add(appID: Int, name: String) {
         guard addingAppID == nil else { return }
         guard !isConfigured(appID) else { return }
+        guard requireSteamForAdd() else { return }
         if provider == .luaTools, usageRemaining == 0 {
             presentAlert("LuaTools daily limit reached",
                          "LuaTools has no downloads left today. Wait for the reset or switch the Lua source to Hubcap in Settings.",

@@ -380,6 +380,21 @@ struct StoreDetailView: View {
                         text: "Source: \(model.provider.title)")
                 }
 
+                if !model.isConfigured(appID) {
+                    HStack(alignment: .center, spacing: 10) {
+                        Text(StoreModel.steamFirstMessage)
+                            .font(.callout)
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 8)
+                        Button("Open Steam first", systemImage: "arrow.up.forward.app") {
+                            model.openSteam(appID: appID)
+                        }
+                        .buttonStyle(.glass)
+                        .help("Launch Steam, then add the game")
+                    }
+                }
+
                 HStack(spacing: 10) {
                     if model.isConfigured(appID) {
                         Button("Restart Steam", systemImage: "arrow.clockwise") {

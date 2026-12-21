@@ -198,7 +198,10 @@ enum SteamRestarter {
         return false
     }
 
-    private static func steamIsRunning() -> Bool {
+    /// Whether the Steam client is running right now. Adding a game needs Steam
+    /// open so the Restart button can ask the live client to load the game's
+    /// library page and pull down its achievements before restarting.
+    static func steamIsRunning() -> Bool {
         Subprocess.run("/usr/bin/pgrep", ["-x", "steam_osx"]).code == 0
     }
 
