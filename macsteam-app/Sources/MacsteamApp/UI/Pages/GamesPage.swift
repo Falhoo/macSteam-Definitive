@@ -509,7 +509,7 @@ private struct OnlineFixLibraryCard: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
-                    Button(status?.fixInstalled == true ? "Reinstall OnlineFix" : "Install OnlineFix") {
+                    Button(status?.fixInstalled == true ? "Install again" : "Install") {
                         install()
                     }
                     .buttonStyle(.glassProminent)

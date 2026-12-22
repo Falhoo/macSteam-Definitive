@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Finds and downloads a game's fix package from online-fix.me's file server.
 ///
@@ -51,16 +52,30 @@ enum FixSource {
         _ = try? await session.data(for: request)
     }
 
+    /// The uploads server uses HTTP 401 for a folder that does not exist but still
+    /// issues its cookie for it. The next exact-name request can succeed, so a
+    /// 401 is not a confirmed negative: without the cookie/retry `probe` would
+    /// mistake a fix that is actually there for a missing one.
     static func html(_ url: URL) async throws -> String {
-        var request = URLRequest(url: url)
-        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-        request.timeoutInterval = 30
-        attachCookies(to: &request, for: url)
-        let (data, response) = try await session.data(for: request)
-        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            throw ManagerError("online-fix.me returned HTTP \(http.statusCode) for \(url.lastPathComponent)")
+        func response() async throws -> (Data, URLResponse) {
+            var request = URLRequest(url: url)
+            request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+            request.timeoutInterval = 30
+            attachCookies(to: &request, for: url)
+            return try await session.data(for: request)
         }
-        return String(decoding: data, as: UTF8.self)
+        var result = try await response()
+        if let http = result.1 as? HTTPURLResponse,
+           http.statusCode == 401 || http.statusCode == 403 {
+            await primeCookies(for: url)
+            result = try await response()
+        }
+        if let http = result.1 as? HTTPURLResponse,
+           !(200..<300).contains(http.statusCode) {
+            throw ManagerError("online-fix.me returned HTTP \(http.statusCode) for "
+                + "\(url.lastPathComponent)")
+        }
+        return String(decoding: result.0, as: UTF8.self)
     }
 
     static func entries(in html: String, base: URL) -> [Entry] {
@@ -382,37 +397,105 @@ enum FixSource {
         let available: Bool
         let gdk: Bool
         let folder: String?
+        /// Some name could not be checked because the server asked for retry or
+        /// was unreachable. That is not proof that online-fix.me has no fix.
+        let checkFailed: Bool
+
+        init(available: Bool, gdk: Bool, folder: String?, checkFailed: Bool = false) {
+            self.available = available
+            self.gdk = gdk
+            self.folder = folder
+            self.checkFailed = checkFailed
+        }
     }
 
-    private static var probes: [String: Probe] = [:]
+    private static let probeSession: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.httpCookieStorage = HTTPCookieStorage.shared
+        configuration.httpShouldSetCookies = true
+        configuration.timeoutIntervalForRequest = 30
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: configuration)
+    }()
 
-    static func probe(name: String) async -> Probe {
+    private static let probeCache: OSAllocatedUnfairLock<[String: (probe: Probe, checkedAt: Date)]> =
+        OSAllocatedUnfairLock(initialState: [:])
+    private static let probeCacheLifetime: TimeInterval = 15
+
+    private static func probeHTML(_ url: URL) async throws -> String {
+        func response() async throws -> (Data, URLResponse) {
+            var request = URLRequest(url: url)
+            request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+            request.timeoutInterval = 30
+            attachCookies(to: &request, for: url)
+            return try await probeSession.data(for: request)
+        }
+        var result = try await response()
+        if let http = result.1 as? HTTPURLResponse,
+           http.statusCode == 401 || http.statusCode == 403 {
+            await primeCookies(for: url)
+            result = try await response()
+        }
+        if let http = result.1 as? HTTPURLResponse,
+           !(200..<300).contains(http.statusCode) {
+            throw ManagerError("online-fix.me returned HTTP \(http.statusCode)")
+        }
+        return String(decoding: result.0, as: UTF8.self)
+    }
+
+    /// Check the page's exact name variants. Repeated page refreshes reuse the
+    /// result briefly; a retry after a temporary error is not negative-cached.
+    /// `probeFetch` is a dependency seam for deterministic regression tests.
+    static func probe(name: String, fresh: Bool = false,
+                      now: Date = Date(),
+                      cacheLifetime: TimeInterval? = nil,
+                      probeFetch: @escaping @Sendable (URL) async throws -> String
+                        = { url in try await FixSource.probeHTML(url) }) async -> Probe {
         let key = normalize(name)
-        if let known = probes[key] { return known }
+        let lifetime = cacheLifetime ?? probeCacheLifetime
+        if !fresh, let known = probeCache.withLock({ $0[key] }),
+           now.timeIntervalSince(known.checkedAt) < lifetime { return known.probe }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return Probe(available: false, gdk: false, folder: nil) }
 
+        var unreliable = false
+        var suggested: String?
         for variant in nameVariants(trimmed) {
             let url = folderURL(named: variant)
-            guard let body = try? await html(url),
-                  let listing = Optional(entries(in: body, base: url)), !listing.isEmpty else { continue }
+            let body: String
+            do { body = try await probeFetch(url) }
+            catch {
+                unreliable = true
+                continue
+            }
+            let listing = entries(in: body, base: url)
+            guard !listing.isEmpty else { continue }
+            suggested = suggested ?? variant
             var archives: [Entry] = []
             if let fixFolder = listing.first(where: {
                 $0.isDirectory && normalize($0.name).contains("fix")
-            }), let innerHTML = try? await html(fixFolder.url) {
-                archives = entries(in: innerHTML, base: fixFolder.url)
+            }) {
+                do {
+                    archives = entries(in: try await probeFetch(fixFolder.url),
+                                       base: fixFolder.url)
+                } catch {
+                    unreliable = true
+                }
             }
             archives += listing.filter {
                 !$0.isDirectory && normalize($0.name).contains("fix")
             }
-            let result = Probe(available: !archives.isEmpty,
-                               gdk: archives.contains { $0.name.lowercased().contains("gdk") },
-                               folder: variant)
-            probes[key] = result
-            return result
+            if !archives.isEmpty {
+                let result = Probe(available: true,
+                                   gdk: archives.contains { $0.name.lowercased().contains("gdk") },
+                                   folder: variant)
+                probeCache.withLock { $0[key] = (result, now) }
+                return result
+            }
         }
-        let empty = Probe(available: false, gdk: false, folder: nil)
-        probes[key] = empty
+        let empty = Probe(available: false, gdk: false, folder: unreliable ? nil : suggested,
+                          checkFailed: unreliable)
+        if !unreliable { probeCache.withLock { $0[key] = (empty, now) } }
         return empty
     }
 

@@ -117,10 +117,12 @@ public enum OnlineFixEmbed {
     }
 
     /// What online-fix.me has for a game, for the store card before anything is
-    /// installed: a fix at all, and whether it is the GDK build.
-    public static func probeFix(name: String) async -> (available: Bool, gdk: Bool, folder: String?) {
-        let probe = await FixSource.probe(name: name)
-        return (probe.available, probe.gdk, probe.folder)
+    /// installed: a fix at all, whether it is the GDK build, and whether a
+    /// temporary request failure prevents proving there is no fix.
+    public static func probeFix(name: String, fresh: Bool = false) async
+        -> (available: Bool, gdk: Bool, folder: String?, checkFailed: Bool) {
+        let probe = await FixSource.probe(name: name, fresh: fresh)
+        return (probe.available, probe.gdk, probe.folder, probe.checkFailed)
     }
 
     /// The newest NotProton compatibility tool Steam has installed, so the store
@@ -136,11 +138,19 @@ public enum OnlineFixEmbed {
         await model.storeRouteAsSpacewar(on, appID: appID, name: name)
     }
 
+    /// A Store page's explicit route fallback after it found no fix. Same as
+    /// storeInstall's route-only behavior, without requiring a finder window.
+    @MainActor
+    public static func storeInstallNoFixRouting(appID: Int, name: String)
+        async -> OnlineFixStoreOutcome {
+        await model.installNoFixRoutingFromStore(appID: appID, name: name)
+    }
+
     /// Starts the game as its own AppID instead of Spacewar (480), which is what a
     /// game without an OnlineFix needs when its own code uses Steam's relay. A game
     /// with an OnlineFix matches players as Spacewar, so it does not need this.
-    /// A game that is not in My Games yet is added first, so the store page can
-    /// offer the choice for any game. Returns false only for an invalid AppID.
+    /// A game not in My Games yet is added first, so the store page can offer the
+    /// choice for any game. Returns false only for an invalid AppID.
     @MainActor
     @discardableResult
     public static func storeKeepRealAppID(appID: Int, name: String = "", keep: Bool) -> Bool {

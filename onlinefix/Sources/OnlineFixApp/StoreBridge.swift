@@ -93,7 +93,8 @@ public struct OnlineFixStoreOutcome: Codable, Sendable {
 
     public init(message: String?, error: String?, needsGame: Bool, installed: Bool,
                 choices: [OnlineFixStoreChoice]? = nil, confirmation: String? = nil,
-                windowsBuild: Bool? = nil, compatTool: String? = nil) {
+                windowsBuild: Bool? = nil, compatTool: String? = nil,
+                noOnlineFix: Bool? = nil) {
         self.message = message
         self.error = error
         self.needsGame = needsGame
@@ -102,6 +103,7 @@ public struct OnlineFixStoreOutcome: Codable, Sendable {
         self.confirmation = confirmation
         self.windowsBuild = windowsBuild
         self.compatTool = compatTool
+        self.noOnlineFix = noOnlineFix
     }
     /// Similar uploads folders the store page should offer when the game's own
     /// name had no folder. Picking one re-runs the install with `folder`.
@@ -115,6 +117,9 @@ public struct OnlineFixStoreOutcome: Codable, Sendable {
     /// is what gets downloaded.
     public var windowsBuild: Bool? = nil
     public var compatTool: String? = nil
+    /// All names on online-fix.me were checked and there is no fix archive for
+    /// this game. The Store card routes it through Spacewar (480) only.
+    public var noOnlineFix: Bool? = nil
 }
 
 /// One folder that could be the game's fix, as offered on the store page.

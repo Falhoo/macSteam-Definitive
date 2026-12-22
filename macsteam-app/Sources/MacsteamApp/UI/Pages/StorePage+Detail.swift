@@ -510,20 +510,23 @@ struct StoreDetailView: View {
                     }
                     Spacer(minLength: 8)
                     if let status = model.onlineStatus {
-                        if status.fixInstalled {
+                        if status.fixInstalled || model.onlineNoFixRouted {
                             StorePill(text: "Installed", symbol: "checkmark",
                                       tint: status.photonIssue == nil ? .green : .orange)
                         } else if status.inList {
                             StorePill(text: "In My Games", symbol: "list.bullet", tint: .secondary)
                         }
                     }
-                    if let probe = model.onlineProbe {
+                    if let probe = model.onlineProbe, !model.onlineChecking {
                         if probe.available {
                             StorePill(text: probe.gdk ? "Fix found (GDK)" : "Fix found",
                                       symbol: "arrow.down.circle.fill",
                                       tint: probe.gdk ? .orange : .blue)
-                        } else {
+                        } else if probe.confirmed {
                             StorePill(text: "Not found", symbol: "minus", tint: .secondary)
+                        } else {
+                            StorePill(text: "Check failed", symbol: "exclamationmark.triangle",
+                                      tint: .orange)
                         }
                     }
                 }
@@ -540,9 +543,7 @@ struct StoreDetailView: View {
                     }
                     .buttonStyle(.glassProminent)
                     .disabled(!model.canInstallOnlineFix)
-                    .help(model.canInstallOnlineFix
-                          ? "Download and install OnlineFix for this game"
-                          : "OnlineFix needs the game's folder in Steam; install the game in Steam first")
+                    .help(model.onlineInstallHelp)
                     Button("Uninstall", systemImage: "trash", role: .destructive) {
                         model.uninstallOnlineFix(appID: appID, name: model.detailName)
                     }
@@ -579,10 +580,10 @@ struct StoreDetailView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Text("Install downloads the game's fix from online-fix.me and installs it with "
-                     + "the normal macSteam flow. The game is not launched automatically; start it "
-                     + "from Steam when ready. Uninstall restores the files the fix replaced and "
-                     + "removes its AppID 480 routing.")
+                Text("Install downloads the game's fix from online-fix.me. If there is no fix, "
+                     + "it only sets AppID 480 (Spacewar) routing and leaves the game files "
+                     + "alone. Uninstall restores the files the fix replaced and removes its "
+                     + "AppID 480 routing.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

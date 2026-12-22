@@ -444,6 +444,23 @@ final class AppModel: ObservableObject {
         return "\(evidence.title). \(evidence.detail) \(evidence.remedy)"
     }
 
+    /// The Store page's confirmed-no-fix Install action. It adds the game and
+    /// turns on Spacewar (480) routing only; no game files are changed, and it
+    /// doesn't need the installer/finder window to be running.
+    func installNoFixRoutingFromStore(appID: Int, name: String) async -> OnlineFixStoreOutcome {
+        let fallback = await storeRouteAsSpacewar(true, appID: appID, name: name)
+        guard fallback.inList, !fallback.keepRealAppID else {
+            return OnlineFixStoreOutcome(
+                message: nil, error: "The game could not be added to My Games.",
+                needsGame: false, installed: false, noOnlineFix: true)
+        }
+        return OnlineFixStoreOutcome(
+            message: "OnlineFix installed: no OnlineFix files were found, so only the "
+                + "Spacewar (480) routing is set. No game files were changed. Restart "
+                + "Steam and launch the game; Uninstall turns the routing back off.",
+            error: nil, needsGame: false, installed: false, noOnlineFix: true)
+    }
+
     /// The list and toggles macSteam's dylib applies at each game's launch.
     ///
     /// A game whose recorded fix is no longer on disk is left out: Steam put the
@@ -1511,6 +1528,14 @@ final class AppModel: ObservableObject {
                 report("Using “\(folderName)” on online-fix.me…")
             } else {
                 report("Looking for \(display) on online-fix.me…")
+                let probe = await FixSource.probe(name: display, fresh: true)
+                if probe.checkFailed {
+                    throw ManagerError("Could not check online-fix.me for \(display). Try Install again.")
+                }
+                if !probe.available {
+                    progressRelay.finish("No OnlineFix upload for \(display); installing Spacewar routing only.")
+                    return await installNoFixRoutingFromStore(appID: appID, name: display)
+                }
                 let matches = await FixSource.findFolders(for: display) { report($0) }
                 guard let best = matches.first else {
                     throw ManagerError("No OnlineFix upload folder for “\(display)” on online-fix.me. "

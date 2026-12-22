@@ -38,6 +38,7 @@
     let onlineMacPatchable = false;
     // A Mac build whose only fix is the AppID 480 routing, and that routing is on.
     let onlineRouteInstalled = false;
+    let onlineGameRouted = false;
     // What online-fix.me has for this page's game, asked once before any install.
     let onlineProbe = null;
     let onlineProbeFor = 0;
@@ -751,18 +752,29 @@
     }
     function refreshOnlineButton() {
         if (!onlineButton) return;
-        // A patchable native build takes the routing install; an unpatchable native
-        // build's primary action switches Steam to the Windows version.
+        // A patchable native build and a confirmed no-fix game take the routing
+        // install; an unpatchable native build's primary action switches Steam to the
+        // Windows version.
+        const routeGame = (onlineNative && onlineMacPatchable)
+            || (onlineProbeFor === appID && !!onlineProbe && !onlineProbe.available
+                && !onlineProbe.error && !onlineProbe.gdk);
         if (onlineNative && onlineMacPatchable) {
             onlineButton.disabled = !onlineGameInstalled;
             return;
         }
         onlineButton.disabled = !onlineGameInstalled
-            || (!onlineConfirmed && (!!onlineGdk || !!onlineFree));
+            || (routeGame ? false : (!onlineConfirmed && (!!onlineGdk || !!onlineFree)));
+    }
+    function onlineNoFix() {
+        return onlineProbeFor === appID && !!onlineProbe
+            && !onlineProbe.available && !onlineProbe.error && !onlineProbe.gdk;
     }
     // Keeps the card's description and action in sync with the current state.
     function applyOnlineCard() {
         if (!onlineRoot) return;
+        const noFix = onlineNoFix();
+        const hasInstalledFix = ((onlineFixInstalled && !noFix) || onlineGameRouted)
+            && !(onlineNative && !onlineMacPatchable);
         if (onlineDesc) {
             onlineDesc.textContent = onlineNative
                 ? (!onlineMacPatchable
@@ -774,15 +786,22 @@
                           + 'back to normal.'
                         : 'Installs the AppID 480 routing for this Mac build. No game files are '
                           + 'changed, and uninstalling goes back to normal.'))
-                : (onlineFixInstalled
-                    ? (onlineKeepID
-                        ? 'Installed. Launch the game from Steam, it runs as its own AppID.'
-                        : 'Installed. Launch the game from Steam, it runs as AppID 480.')
-                    : (onlineKeepID
-                        ? 'Installs the game\'s fix and keeps its own Steam AppID, so Steam can '
-                          + 'grant its relay network.'
-                        : 'Installs the game\'s fix and runs its Steam session as AppID 480 '
-                          + '(Spacewar).'));
+                : (noFix
+                    ? (onlineGameRouted
+                        ? 'Installed. This game has no OnlineFix, so only the AppID 480 '
+                          + '(Spacewar) routing is set: no game files are changed. '
+                          + 'Uninstall or use Install again to set it up again.'
+                        : 'This game has no OnlineFix, so Install only sets up the AppID 480 '
+                          + '(Spacewar) routing. No game files are changed.')
+                    : (onlineFixInstalled
+                        ? (onlineKeepID
+                            ? 'Installed. Launch the game from Steam, it runs as its own AppID.'
+                            : 'Installed. Launch the game from Steam, it runs as AppID 480.')
+                        : (onlineKeepID
+                            ? 'Installs the game\'s fix and keeps its own Steam AppID, so Steam '
+                              + 'can grant its relay network.'
+                            : 'Installs the game\'s fix and runs its Steam session as AppID 480 '
+                              + '(Spacewar).')));
         }
         if (onlineNote) {
             // Test results are no longer kept or shown on the card. Clear an old
@@ -790,7 +809,7 @@
             onlineNote.hidden = true;
             onlineNote.textContent = '';
         }
-        if (onlineFixInstalled && !(onlineNative && !onlineMacPatchable)) {
+        if (hasInstalledFix || (noFix && onlineGameRouted && onlineGameInstalled)) {
             // A finished install reads 100%. This also replaces a stale partial
             // percentage left by the old progress bridge on a previously saved page.
             onlineInstallTerminal = true;
@@ -802,8 +821,17 @@
         if (onlineButton) {
             const label = onlineNative && !onlineMacPatchable
                 ? 'Install Windows version'
-                : (onlineFixInstalled ? 'Reinstall' : 'Install');
-            onlineButton.querySelector('span').textContent = label;
+                : (hasInstalledFix ? 'Install again' : 'Install');
+            const title = onlineButton.querySelector('span');
+            if (title.textContent !== label) title.textContent = label;
+            onlineButton.title = onlineNative && !onlineMacPatchable
+                ? 'Open the game’s Properties and switch NotProton to download the Windows build'
+                : (hasInstalledFix
+                    ? (noFix ? 'Set up the Spacewar (480) routing again'
+                             : 'Download and install the OnlineFix again')
+                    : (noFix
+                        ? 'Set up the Spacewar (480) routing without changing game files'
+                        : 'Download and install the OnlineFix from online-fix.me'));
             refreshOnlineButton();
         }
     }
@@ -814,6 +842,9 @@
         const signature = JSON.stringify({
             inList: !!result.inList,
             fixInstalled: !!result.fixInstalled,
+            routed: onlineNoFix() && !!result.inList && !result.keepRealAppID
+                && !result.fixInstalled && !result.macPatchable
+                && !result.windowsBuildInstalled,
             gameInstalled: !!result.gameInstalled,
             usesSDR: !!result.usesSteamNetworking,
             keepID: !!result.keepRealAppID,
@@ -821,7 +852,8 @@
             gdk: !!result.gdkRestricted || !!(onlineProbe && onlineProbe.gdk),
             overlayStub: !!result.overlayStub,
             free: !!freeGame,
-            probe: onlineProbe ? [!!onlineProbe.available, !!onlineProbe.gdk] : null,
+            probe: onlineProbe ? [!!onlineProbe.available, !!onlineProbe.gdk,
+                                  !!onlineProbe.error, onlineProbeFor === appID] : null,
             nativeMac: !!result.nativeMacBuild,
             windows: !!result.windowsBuildInstalled,
             build: result.buildInUse || '',
@@ -872,6 +904,11 @@
         // installed as far as the card is concerned: Uninstall turns it back off.
         onlineRouteInstalled = onlineNative && onlineMacPatchable && !!result.inList && !onlineKeepID;
         if (onlineRouteInstalled) onlineFixInstalled = true;
+        // Some games have no OnlineFix at all. With no archive and no installed
+        // files, a Spacewar route is the whole install; an installed fix keeps its files.
+        const routeGame = onlineNoFix();
+        onlineGameRouted = routeGame && !!result.inList && !onlineKeepID
+            && !result.fixInstalled;
         if (onlineWindows && onlineNativeTimer) {
             clearTimeout(onlineNativeTimer);
             onlineNativeTimer = null;
@@ -887,10 +924,12 @@
         info.append(name, desc);
         const actions = document.createElement('div');
         actions.style.cssText = 'white-space:nowrap';
-        if ((result.fixInstalled && !(onlineNative && !onlineMacPatchable)) || onlineRouteInstalled) {
-            // Installed fixes offer Uninstall and Reinstall only. There is no
-            // automatic or manual test launch on the store card.
+        if (result.fixInstalled || onlineFixInstalled || onlineRouteInstalled || onlineGameRouted) {
+            // Installed fixes offer Uninstall alongside the install action. There is
+            // no automatic or manual test launch on the store card.
             const remove = actionButton('Uninstall', () => uninstallOnlineFix());
+            remove.disabled = !result.inList && !result.fixInstalled && !onlineRouteInstalled
+                && !onlineGameRouted;
             actions.appendChild(remove);
         }
         // A routed Mac build has nothing to reinstall: Uninstall is the only action.
@@ -899,7 +938,7 @@
         } else {
             const label = onlineNative && !onlineMacPatchable
                 ? 'Install Windows version'
-                : (result.fixInstalled ? 'Reinstall' : 'Install');
+                : ((onlineFixInstalled || onlineGameRouted) ? 'Install again' : 'Install');
             onlineButton = actionButton(label,
                 () => onlineNative && !onlineMacPatchable
                     ? (void switchToWindowsBuild())
@@ -969,16 +1008,20 @@
         // R.E.P.O.'s Photon app is stored in the game's asset file. When OnlineFix's
         // default app is overloaded, a pair the player supplies can be written there,
         // the same patch the original OnlineFix Manager offers.
-        // Nothing installed yet: ask online-fix.me what exists for this game, so a GDK
-        // package is warned about before anything is downloaded.
-        if (!result.fixInstalled && onlineProbeFor !== appID && !onlineProbeBusy) {
+        // Ask online-fix.me what exists for this page's game even if an old fix is
+        // installed: a removed upload makes Install fall back to Spacewar routing.
+        if (onlineProbeFor !== appID && !onlineProbeBusy && result.gameInstalled) {
             onlineProbeBusy = true;
             const requestedApp = appID;
             void request('onlinefix-probe', null, gameName()).then(reply => {
+                if (requestedApp !== appID) return;
                 onlineProbeBusy = false;
-                if (requestedApp !== appID || reply.error) return;
+                // Transport errors are not proof the site has no upload. Keep the
+                // independent Spacewar button, and let Install try again.
                 onlineProbeFor = requestedApp;
-                onlineProbe = { available: !!reply.available, gdk: !!reply.gdk };
+                onlineProbe = reply.error
+                    ? { available: false, gdk: false, unconfirmed: true, error: true }
+                    : { available: !!reply.available, gdk: !!reply.gdk };
                 void loadOnlineFix();
             });
         }
@@ -987,11 +1030,17 @@
             && !onlineNative && result.gameInstalled) {
             const found = document.createElement('div');
             found.style.cssText = 'font-size:11px;margin-top:8px;max-width:560px;line-height:1.4;'
-                + (onlineProbe.available ? 'color:#a4d007' : 'color:#8f98a0');
+                + (onlineProbe.available ? 'color:#a4d007'
+                    : onlineProbe.error ? 'color:#e8a54b' : 'color:#8f98a0');
             found.textContent = onlineProbe.available
                 ? 'OnlineFix has a fix for this game; its files are laid out automatically '
                   + 'when you install it.'
-                : 'No OnlineFix folder was found for this game on online-fix.me.';
+                : onlineProbe.error
+                    ? 'Could not check online-fix.me for an OnlineFix. Install will check '
+                      + 'again. You can also set up Spacewar (480) routing below.'
+                    : 'No OnlineFix folder was found for this game on online-fix.me. '
+                      + 'Install only sets up AppID 480 (Spacewar) routing and changes no '
+                      + 'game files.';
             onlineRoot.appendChild(found);
         }
         // The identity Steam starts this game with, for the games that can take fix
@@ -1118,6 +1167,8 @@
         onlineStatus.hidden = false;
         onlineStatus.style.color = '#acb2b8';
         onlineStatus.textContent = 'Removing the OnlineFix…';
+        hideOnlineProgress();
+        onlineInstallTerminal = true;
         const reply = await request('onlinefix-uninstall');
         onlineBusy = false;
         if (!onlineRoot) return;
@@ -1213,6 +1264,7 @@
             onlineStatus.textContent = 'Setting up the AppID 480 (Spacewar) routing…';
         }
         const requestedApp = appID;
+        const wasMac = onlineNative;
         const reply = await request('onlinefix-route', null, gameName(), null, true);
         onlineBusy = false;
         if (requestedApp !== appID || !onlineRoot) return;
@@ -1228,9 +1280,13 @@
         if (onlineStatus) {
             onlineStatus.style.color = '#a4d007';
             onlineStatus.hidden = false;
-            onlineStatus.textContent = 'OnlineFix installed for this Mac build: it only routes '
-                + 'the game through AppID 480 (Spacewar), and no game files were changed. '
-                + 'Uninstall the fix to go back to normal.';
+            onlineStatus.textContent = wasMac
+                ? 'OnlineFix installed for this Mac build: it only routes the game through '
+                  + 'AppID 480 (Spacewar), and no game files were changed. Uninstall the '
+                  + 'fix to go back to normal.'
+                : 'OnlineFix installed: the game has no OnlineFix files, so only the AppID '
+                  + '480 (Spacewar) routing is set. No game files were changed. Restart '
+                  + 'Steam and launch the game; Uninstall turns the routing back off.';
         }
     }
     // `confirmed` is set when the player already said to install a fix the app
@@ -1248,6 +1304,14 @@
             return;
         }
         if (!onlineButton) return;
+        // If the page-open check found no OnlineFix, Install is a Spacewar-only
+        // install, just as on a native Mac build. A user-selected similar upload
+        // folder still gets its archive, and missing game/transport errors still
+        // go through the installer so their errors stay specific.
+        if (!folderName && onlineNoFix()) {
+            await installOnlineRoute();
+            return;
+        }
         onlineBusy = true;
         const requestedApp = appID;
         const wasDisabled = onlineButton.disabled;
@@ -1268,6 +1332,18 @@
         // the handoff arrives before or after the next status fetch.
         onlineInstallTerminal = true;
         if (requestedApp !== appID || !onlineRoot) return;
+        // The page-open check may have failed or been stale. If the installer
+        // confirms there is no fix to download, install Spacewar-only routing and
+        // never require the windowed app just to turn the routing on.
+        if (reply.noOnlineFix && !reply.confirmation && !reply.error) {
+            clearOnlineInstallGuard();
+            hideOnlineProgress();
+            onlineProbeFor = appID;
+            onlineProbe = { available: false, gdk: false };
+            onlineButton.disabled = wasDisabled;
+            await installOnlineRoute();
+            return;
+        }
         // The fix may not work: say why, and install only if the player still wants it.
         if (reply.confirmation) {
             clearOnlineInstallGuard();
@@ -1311,9 +1387,12 @@
         await loadOnlineFix();
         onlineInstallTerminal = true;
         setOnlineProgress(1);
-        onlineStatus.style.color = '#a4d007';
-        onlineStatus.hidden = false;
-        onlineStatus.textContent = reply.message || 'OnlineFix installed.';
+        // loadOnlineFix can rebuild a changed card, replacing its status node.
+        if (onlineStatus) {
+            onlineStatus.style.color = '#a4d007';
+            onlineStatus.hidden = false;
+            onlineStatus.textContent = reply.message || 'OnlineFix installed.';
+        }
         if (onlineNote) onlineNote.hidden = true;
     }
     // A game added while Steam runs only gets its achievement list the next time
@@ -1660,6 +1739,8 @@
             onlineOverlay = false;
             onlineNative = false;
             onlineNativeTool = '';
+            onlineRouteInstalled = false;
+            onlineGameRouted = false;
             onlineProbe = null;
             onlineProbeFor = 0;
             onlineProbeBusy = false;
