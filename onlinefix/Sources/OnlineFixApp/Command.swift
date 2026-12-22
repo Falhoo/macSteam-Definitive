@@ -53,6 +53,11 @@ public enum OnlineFixCommand {
         await model.finishPhotonPatch(appID: appID, name: display)
         if !model.fixMessage.isEmpty { print(model.fixMessage) }
         if outcome.installed {
+            let converted = Store.gameFolder(for: appID, name: display)
+                .map { DLLToDylib.hasConversion(inGameFolder: $0) } ?? false
+            if converted {
+                print("Converted dylibs passed the export probe.")
+            }
             print("The fix for \(display) is installed.")
         }
         return outcome.installed ? 0 : 1

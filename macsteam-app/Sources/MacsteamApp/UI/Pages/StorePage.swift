@@ -25,9 +25,6 @@ final class StoreModel: ObservableObject {
         let available: Bool
         let gdk: Bool
         let folder: String?
-        /// No fix, and the server's answer is authoritative. An error can leave
-        /// the Spacewar button usable but should not let Install skip the check.
-        var confirmed: Bool = true
     }
 
     // MARK: Dependencies
@@ -596,10 +593,8 @@ final class StoreModel: ObservableObject {
     private func refreshTools(appID: Int, name: String) {
         toolsGeneration += 1
         let generation = toolsGeneration
-        let cachedProbe = onlineProbes[appID]
-        let needsFreshProbe = cachedProbe == nil || !cachedProbe!.confirmed
-        onlineChecking = needsFreshProbe
-        onlineProbe = cachedProbe
+        onlineChecking = onlineProbes[appID] == nil
+        if let cached = onlineProbes[appID] { onlineProbe = cached }
         toolsTask?.cancel()
         toolsTask = Task { [weak self] in
             guard let self else { return }
@@ -607,7 +602,7 @@ final class StoreModel: ObservableObject {
             guard !Task.isCancelled, generation == self.toolsGeneration,
                   self.selected?.appID == appID else { return }
             self.applyOnlineStatus(status)
-            let probe = await self.probeOnlineFix(appID: appID, name: name, force: !needsFreshProbe)
+            let probe = await self.probeOnlineFix(appID: appID, name: name, force: false)
             guard !Task.isCancelled, generation == self.toolsGeneration,
                   self.selected?.appID == appID else { return }
             self.onlineProbe = probe
@@ -618,37 +613,15 @@ final class StoreModel: ObservableObject {
 
     private func probeOnlineFix(appID: Int, name: String, force: Bool) async -> OnlineProbe {
         if !force, let cached = onlineProbes[appID] { return cached }
-        let result = await OnlineFixEmbed.probeFix(name: name, fresh: force)
+        let result = await OnlineFixEmbed.probeFix(name: name)
         let probe = OnlineProbe(available: result.available, gdk: result.gdk,
-                                folder: result.folder, confirmed: !result.checkFailed)
+                                folder: result.folder)
         onlineProbes[appID] = probe
         return probe
     }
 
     private func applyOnlineStatus(_ status: OnlineFixStoreStatus) {
         onlineStatus = status
-    }
-
-    func applyOnlineStatusForTesting(_ status: OnlineFixStoreStatus, probe: OnlineProbe?) {
-        applyOnlineStatus(status)
-        onlineProbe = probe
-        onlineChecking = false
-    }
-
-    /// Test helper: decode the bridge's public JSON shape without adding a second
-    /// status initializer to OnlineFixApp.
-    static func testStatus(inList: Bool, fixInstalled: Bool,
-                           keepReal: Bool = false) throws -> OnlineFixStoreStatus {
-        let json: [String: Any] = [
-            "inList": inList, "fixInstalled": fixInstalled,
-            "gameInstalled": true, "usesSteamNetworking": false,
-            "keepRealAppID": keepReal, "gdkRestricted": false,
-            "nativeMacBuild": false, "macPatchable": false,
-            "windowsBuildInstalled": false, "buildInUse": "windows",
-            "macBuildInstalled": false, "overlayStub": false,
-        ]
-        let data = try JSONSerialization.data(withJSONObject: json)
-        return try JSONDecoder().decode(OnlineFixStoreStatus.self, from: data)
     }
 
     private func refreshOnlineAndProbe(appID: Int, name: String) async {
@@ -675,9 +648,6 @@ final class StoreModel: ObservableObject {
         var text: String
         if status.fixInstalled {
             text = "OnlineFix is installed."
-        } else if onlineNoFixRouted {
-            text = "Installed. Only the AppID 480 (Spacewar) routing is set; "
-                + "no OnlineFix files were written."
         } else if status.inList {
             text = "In My Games, but its fix is not installed."
         } else {
@@ -687,11 +657,8 @@ final class StoreModel: ObservableObject {
             text += " " + issue
         }
         if let probe = onlineProbe {
-            if !probe.available && !probe.confirmed {
-                text += " Could not check online-fix.me for an OnlineFix. Install will try again."
-            } else if !probe.available {
-                text += " No OnlineFix upload was found on online-fix.me for this game. "
-                    + "Install only turns on AppID 480 (Spacewar) routing and changes no game files."
+            if !probe.available {
+                text += " No OnlineFix upload was found on online-fix.me for this game."
             } else if probe.gdk || status.gdkRestricted {
                 text += " OnlineFix lists a fix, but this game uses the Microsoft Store (GDK) "
                     + "runtime, so the fix may not work."
@@ -705,43 +672,24 @@ final class StoreModel: ObservableObject {
         if !status.gameInstalled { return .warn }
         if status.fixInstalled && status.photonIssue == nil { return .ok }
         if status.photonIssue != nil { return .warn }
-        if onlineNoFixRouted { return .ok }
         if onlineProbe?.available == false { return .warn }
         if onlineProbe?.gdk == true || status.gdkRestricted { return .warn }
         return .neutral
     }
 
-    var onlineNoFixRouted: Bool {
-        guard let status = onlineStatus, onlineProbe?.confirmed == true else { return false }
-        return !onlineProbe!.available && status.inList && !status.keepRealAppID
-            && !status.fixInstalled
-    }
-
     var onlineInstallTitle: String {
-        onlineStatus?.fixInstalled == true || onlineNoFixRouted ? "Install again" : "Install"
-    }
-
-    var onlineCanInstall: Bool {
-        guard let status = onlineStatus else { return false }
-        return status.gameInstalled && !onlineBusy
+        onlineStatus?.fixInstalled == true ? "Reinstall OnlineFix" : "Install OnlineFix"
     }
 
     var canInstallOnlineFix: Bool {
-        onlineCanInstall && !(onlineProbe?.confirmed == false)
-    }
-
-    var onlineInstallHelp: String {
-        if !onlineCanInstall {
-            return "OnlineFix needs the game's folder in Steam; install the game in Steam first"
-        }
-        if onlineProbe?.available == false, onlineProbe?.confirmed == true {
-            return "Set up Spacewar (480) routing only. No OnlineFix files will be written."
-        }
-        return "Download and install OnlineFix, or set up Spacewar (480) routing when no fix exists"
+        guard let status = onlineStatus else { return false }
+        guard status.gameInstalled, !onlineBusy else { return false }
+        if let probe = onlineProbe, !probe.available { return false }
+        return true
     }
 
     var canUninstallOnlineFix: Bool {
-        (onlineStatus?.fixInstalled == true || onlineNoFixRouted) && !onlineBusy
+        onlineStatus?.fixInstalled == true && !onlineBusy
     }
 
     func installOnlineFix(appID: Int, name: String, confirmed: Bool = false) {
@@ -750,23 +698,7 @@ final class StoreModel: ObservableObject {
         onlineProgress = 0
         onlineTone = .neutral
         onlineMessage = "Starting…"
-        let routed = onlineStatus?.inList == true && onlineStatus?.keepRealAppID == false
-            && onlineStatus?.fixInstalled != true
-            && onlineProbe?.available == false && onlineProbe?.confirmed == true
         Task { @MainActor [weak self] in
-            if let probe = self?.onlineProbe, !probe.available, probe.confirmed {
-                let outcome = await OnlineFixEmbed.storeInstallNoFixRouting(appID: appID, name: name)
-                guard let self, self.selected?.appID == appID else { return }
-                self.onlineBusy = false
-                self.onlineProgress = outcome.error == nil && routed ? 1 : nil
-                self.onlineTone = outcome.error == nil ? .ok : .bad
-                self.onlineMessage = outcome.message ?? outcome.error ?? ""
-                self.onConfigChanged()
-                self.store.load()
-                self.refreshConfigured()
-                await self.refreshOnlineAndProbe(appID: appID, name: name)
-                return
-            }
             let outcome = await OnlineFixEmbed.storeInstall(
                 appID: appID, name: name, confirmed: confirmed,
                 progress: { [weak self] text in
@@ -796,11 +728,11 @@ final class StoreModel: ObservableObject {
                 }
                 return
             }
-            self.onlineProgress = (outcome.error == nil && (outcome.installed || routed)) ? 1 : nil
+            self.onlineProgress = (outcome.error == nil && outcome.installed) ? 1 : nil
             guard self.selected?.appID == appID else { return }
             self.onlineTone = outcome.error == nil ? .ok : .bad
             self.onlineMessage = outcome.message ?? outcome.error
-                ?? (outcome.installed || routed ? "OnlineFix installed." : "")
+                ?? (outcome.installed ? "OnlineFix installed." : "")
             self.onConfigChanged()
             self.store.load()
             self.refreshConfigured()

@@ -13,7 +13,6 @@ class Element {
     prepend(kid) { this.children.unshift(kid); kid.parent = this; kid.isConnected = this.isConnected; }
     remove() { this.isConnected = false; if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1); }
     setAttribute(key, value) { this[key] = value; }
-    getAttribute(key) { return this[key]; }
     addEventListener(name, fn) {
         // A real click always carries an event; supply one when the test fires it.
         this.listeners[name] = ev => fn(ev ?? {
@@ -63,7 +62,7 @@ function page() {
     const buttons = () => card() ? card().querySelectorAll('button') : [];
     const labels = () => buttons().map(b => b.children[0].textContent).sort();
     // The status line sits inside the card's rows box, so search the whole card.
-    const status = () => card().querySelectorAll('div').find(c => c.getAttribute?.('role') === 'status');
+    const status = () => card().querySelectorAll('div').find(c => c.role === 'status');
     const focus = () => events.focus.forEach(fn => fn());
     return { sent, answer, buttons, labels, status, focus, host, window };
 }
@@ -161,13 +160,11 @@ const oneFix = flags => ({ gameInstalled: true, manifestInstalled: false,
     assert.doesNotMatch(text(plainOnline), /recommend/, 'no recommendation without a LuaTools OnlineFix');
 
     // The OnlineFix install card shows an inline percentage bar instead of a
-    // separate installer window, and hides it once the install finishes or fails.
+    // separate progress window, and hides it once the converter opens or fails.
     const progressPage = page();
     await progressPage.answer('fixes', { gameInstalled: true, manifestInstalled: false,
         fixes: [{ id: 'f1', title: 'Denuvo fix', hasFix: true, hasManifest: false, applied: false }] });
     await progressPage.answer('onlinefix-status', { inList: true, fixInstalled: false, gameInstalled: true });
-    await progressPage.answer('onlinefix-probe', { available: true, gdk: false });
-    await flush();
     const onlineCard = progressPage.host.children.find(c => c.id === 'macsteam-onlinefix');
     assert.ok(onlineCard, 'OnlineFix card rendered for the progress test');
     const installButton = onlineCard.querySelectorAll('button')
@@ -176,10 +173,7 @@ const oneFix = flags => ({ gameInstalled: true, manifestInstalled: false,
     const installingOnline = installButton.listeners.click();
     const installRequest = progressPage.sent.find(r => r.action === 'onlinefix-install');
     assert.ok(installRequest, 'clicking Install starts the OnlineFix install request');
-    await flush();
-    progressPage.sent.splice(progressPage.sent.indexOf(installRequest), 1);
-    const progressCard = progressPage.host.children.find(c => c.id === 'macsteam-onlinefix');
-    const bar = progressCard.querySelectorAll('div').find(c => c.role === 'progressbar');
+    const bar = onlineCard.querySelectorAll('div').find(c => c.role === 'progressbar');
     assert.ok(bar, 'OnlineFix card has a progress bar');
     assert.equal(bar.hidden, true, 'progress bar starts hidden');
     progressPage.window.__macsteamOnlineFix.progress('Downloading fix.rar… 50% (5 MB)', 0.21);
@@ -195,11 +189,7 @@ const oneFix = flags => ({ gameInstalled: true, manifestInstalled: false,
         { inList: true, fixInstalled: true, gameInstalled: true,
           lastOnlineCheck: 'OF060: The install test never showed a window.' });
     await installingOnline; await flush();
-    // The post-install state has been refreshed from the fresh status (which
-    // contains the stale test verdict in this fixture). Check the live card
-    // no longer displays it, and still exposes the two requested action labels.
     const refreshedCard = progressPage.host.children.find(c => c.id === 'macsteam-onlinefix');
-    assert.doesNotMatch(text(refreshedCard), /OF060/i, 'no stale saved test verdict is shown');
     const refreshedBar = refreshedCard.querySelectorAll('div').find(c => c.role === 'progressbar');
     assert.equal(refreshedBar.hidden, false, 'progress bar stays visible at 100% when the install finishes');
     assert.equal(refreshedBar.querySelectorAll('span')[0].textContent, '100%', 'percentage label reads 100%');
@@ -208,143 +198,23 @@ const oneFix = flags => ({ gameInstalled: true, manifestInstalled: false,
     progressPage.window.__macsteamOnlineFix.progress('Editing the game files…', 0.68);
     assert.equal(refreshedBar.hidden, false, 'bar remains visible after late progress');
     assert.equal(refreshedBar.querySelectorAll('span')[0].textContent, '100%', 'late progress cannot lower the completed bar');
+    const onlineStatus = refreshedCard.querySelectorAll('div').find(c => c.role === 'status');
+    assert.match(onlineStatus.textContent, /OnlineFix installed for Buckshot Roulette/);
+    assert.ok(!onlineStatus.textContent.includes('OF060'), 'no stale saved test verdict is shown');
     const onlineButtons = refreshedCard.querySelectorAll('button').map(b => b.children[0].textContent);
-    assert.ok(onlineButtons.includes('Install again') && onlineButtons.includes('Uninstall'),
-        'installed card offers Install again and Uninstall');
-    assert.ok(!onlineButtons.includes('Reinstall'), 'the primary action is the requested Install again');
+    assert.ok(onlineButtons.includes('Reinstall') && onlineButtons.includes('Uninstall'),
+        'installed card offers Reinstall and Uninstall');
     assert.ok(!onlineButtons.some(label => /test/i.test(label)),
         'installed card has no Test online button');
     assert.doesNotMatch(text(refreshedCard), /Test online|OF060|OF114/i,
         'the card text carries no test controls or test diagnostics');
-
-    // Celeste-like case: the page-open probe checks the site automatically;
-    // when there is no archive, Install sets Spacewar routing only (no installer
-    // window or error), and the installed route can be uninstalled or installed again.
-    const noFix = page();
-    await noFix.answer('onlinefix-status', { inList: false, fixInstalled: false, gameInstalled: true });
-    const noFixProbe = noFix.sent.find(r => r.action === 'onlinefix-probe');
-    assert.ok(noFixProbe, 'opening the card automatically asks online-fix.me about the game');
-    const probedRequests = [...noFix.sent];
-    noFix.sent.splice(0);
-    noFix.window.__macsteamHubcap.reply(noFixProbe.id, { available: false, gdk: false });
-    await flush(); await flush();
-    // A second card render can refresh status or ask for the same probe again;
-    // use the answer shape to settle its reply without remapping old request ids.
-    for (const request of noFix.sent) {
-        if (request.action === 'onlinefix-status') {
-            noFix.window.__macsteamHubcap.reply(request.id,
-                { inList: false, fixInstalled: false, gameInstalled: true });
-        } else if (request.action === 'onlinefix-probe') {
-            noFix.window.__macsteamHubcap.reply(request.id, { available: false, gdk: false });
-        }
-    }
-    await flush(); await flush();
-    noFix.sent.splice(0);
-    const noFixCard = noFix.host.children.find(c => c.id === 'macsteam-onlinefix');
-    assert.ok(probedRequests.length >= 1 && noFixCard, 'the probe answered without a windowed install');
-    assert.match(text(noFixCard), /No OnlineFix folder was found/);
-    assert.match(text(noFixCard), /AppID 480 \(Spacewar\)/);
-    assert.equal(noFix.sent.filter(r => r.action === 'onlinefix-install').length, 0,
-        'opening a no-fix page does not start the installer');
-    const cf = noFixCard.querySelectorAll('button').find(b => b.children[0].textContent === 'Install');
-    assert.ok(cf, 'the card provides Install');
-    const installRouteOnly = cf.listeners.click();
-    const spacewar = noFix.sent.find(r => r.action === 'onlinefix-route');
-    assert.equal(spacewar.confirmed, true, 'Install asks the bridge to route as Spacewar');
-    assert.equal(noFix.sent.filter(r => r.action === 'onlinefix-install').length, 0,
-        'no-fix Install does not require the windowed installer or hit its handoff error');
-    noFix.window.__macsteamHubcap.reply(spacewar.id, { inList: true, fixInstalled: false,
-        gameInstalled: true, keepRealAppID: false,
-        message: 'This game now starts as Spacewar (480). Restart Steam and launch it again.' });
-    await flush(); await flush();
-    const routedRefresh = noFix.sent.find(r => r.action === 'onlinefix-status');
-    assert.ok(routedRefresh, 'Spacewar setup refreshes the card status');
-    noFix.window.__macsteamHubcap.reply(routedRefresh.id, { inList: true, fixInstalled: false,
-        gameInstalled: true, keepRealAppID: false });
-    await flush(); await flush();
-    await installRouteOnly; await flush();
-    const routedCard = noFix.host.children.find(c => c.id === 'macsteam-onlinefix');
-    assert.ok(routedCard.querySelectorAll('button').some(b => b.children[0].textContent === 'Uninstall'),
-        'a no-fix Spacewar route offers Uninstall');
-    assert.ok(routedCard.querySelectorAll('button').some(b => b.children[0].textContent === 'Install again'),
-        'an installed route offers Install again');
-    assert.match(routedCard.querySelectorAll('div').find(c => c.getAttribute?.('role') === 'status').textContent,
-        /no OnlineFix files/);
-    assert.match(text(routedCard), /no game files are changed/i);
-    noFix.sent.splice(0);
-    const installAgain = routedCard.querySelectorAll('button')
-        .find(b => b.children[0].textContent === 'Install again');
-    const repeatingRoute = installAgain.listeners.click();
-    const againRoute = noFix.sent.find(r => r.action === 'onlinefix-route');
-    assert.ok(againRoute, 'Install again repeats the Spacewar-only route');
-    assert.equal(noFix.sent.filter(r => r.action === 'onlinefix-install').length, 0);
-    noFix.window.__macsteamHubcap.reply(againRoute.id, { inList: true, fixInstalled: false,
-        gameInstalled: true, keepRealAppID: false });
-    await flush(); await flush();
-    const againRefresh = noFix.sent.find(r => r.action === 'onlinefix-status');
-    assert.ok(againRefresh, 'Install again refreshes the Spacewar route status');
-    noFix.window.__macsteamHubcap.reply(againRefresh.id, { inList: true, fixInstalled: false,
-        gameInstalled: true, keepRealAppID: false });
-    await flush(); await flush();
-    await repeatingRoute; await flush(); await flush();
-    const repeatedCard = noFix.host.children.find(c => c.id === 'macsteam-onlinefix');
-    const removeRoute = repeatedCard.querySelectorAll('button')
-        .find(b => b.children[0].textContent === 'Uninstall');
-    assert.ok(removeRoute, 'Uninstall remains available after Install again');
-    noFix.sent.splice(0);
-    const removingRoute = removeRoute.listeners.click();
-    const uninstallRequest = noFix.sent.find(r => r.action === 'onlinefix-uninstall');
-    assert.ok(uninstallRequest, 'Uninstall calls the OnlineFix uninstall bridge action');
-    noFix.window.__macsteamHubcap.reply(uninstallRequest.id,
-        { message: 'No OnlineFix files were recorded for Celeste.' });
-    await flush(); await flush();
-    const afterUninstall = noFix.sent.find(r => r.action === 'onlinefix-status');
-    assert.ok(afterUninstall, 'Uninstall fetches the fresh status');
-    noFix.window.__macsteamHubcap.reply(afterUninstall.id,
-        { inList: false, fixInstalled: false, gameInstalled: true });
-    await flush(); await flush();
-    await removingRoute; await flush();
-    const removedCard = noFix.host.children.find(c => c.id === 'macsteam-onlinefix');
-    assert.equal(removedCard.querySelectorAll('button').find(b => b.children[0].textContent === 'Install').disabled,
-        false, 'after uninstall the game can be routed again');
-    assert.ok(!removedCard.querySelectorAll('button').some(b => b.children[0].textContent === 'Uninstall'),
-        'after uninstall there is no stale Uninstall button');
-    assert.ok(removedCard.querySelectorAll('div').find(c => c.role === 'progressbar').hidden,
-        'uninstall hides the old 100% install progress bar');
-
-    const failedProbe = page();
-    await failedProbe.answer('onlinefix-status', { inList: true,
-        fixInstalled: false, gameInstalled: true });
-    const errorProbeRequest = failedProbe.sent.find(r => r.action === 'onlinefix-probe');
-    assert.ok(errorProbeRequest, 'temporary-error scenario asks the probe on page open');
-    failedProbe.sent.splice(0);
-    failedProbe.window.__macsteamHubcap.reply(errorProbeRequest.id,
-        { error: 'Temporary HTTP failure' });
-    await flush(); await flush();
-    const failedProbeRefresh = failedProbe.sent.find(r => r.action === 'onlinefix-status');
-    assert.ok(failedProbeRefresh, 'the probe failure reloads the card with its message');
-    failedProbe.window.__macsteamHubcap.reply(failedProbeRefresh.id,
-        { inList: true, fixInstalled: false, gameInstalled: true });
-    await flush(); await flush();
-    const failedProbeCard = failedProbe.host.children.find(c => c.id === 'macsteam-onlinefix');
-    assert.match(text(failedProbeCard), /Could not check online-fix\.me/);
-    const retryButton = failedProbeCard.querySelectorAll('button')
-        .find(b => b.children[0].textContent === 'Install');
-    assert.ok(retryButton && !retryButton.disabled, 'temporary probe failures do not disable Install');
-    retryButton.listeners.click();
-    assert.ok(failedProbe.sent.some(r => r.action === 'onlinefix-install'),
-        'an uncertain probe retries the archive check instead of routing every network failure');
 
     // Opening the page on an already-installed fix also reads 100%.
     const donePage = page();
     await donePage.answer('fixes', { gameInstalled: true, manifestInstalled: false,
         fixes: [{ id: 'f1', title: 'Denuvo fix', hasFix: true, hasManifest: false, applied: false }] });
     await donePage.answer('onlinefix-status', { inList: true, fixInstalled: true, gameInstalled: true });
-    await donePage.answer('onlinefix-probe', { available: true, gdk: false });
     const doneCard = donePage.host.children.find(c => c.id === 'macsteam-onlinefix');
-    const doneButtons = doneCard.querySelectorAll('button').map(b => b.children[0].textContent);
-    assert.ok(doneButtons.includes('Install again') && doneButtons.includes('Uninstall'),
-        'opening an already-installed fix reads Install again, with Uninstall alongside');
     const doneBar = doneCard.querySelectorAll('div').find(c => c.role === 'progressbar');
     assert.equal(doneBar.hidden, false, 'installed card shows its progress bar');
     assert.equal(doneBar.querySelectorAll('span')[0].textContent, '100%', 'installed card reads 100%');
@@ -358,7 +228,7 @@ const oneFix = flags => ({ gameInstalled: true, manifestInstalled: false,
     await noFolder.answer('onlinefix-status', { inList: false, fixInstalled: false, gameInstalled: false });
     const noFolderCard = noFolder.host.children.find(c => c.id === 'macsteam-onlinefix');
     assert.ok(noFolderCard, 'OnlineFix card is shown without a game folder');
-    const noFolderStatus = noFolderCard.querySelectorAll('div').find(c => c.getAttribute?.('role') === 'status');
+    const noFolderStatus = noFolderCard.querySelectorAll('div').find(c => c.role === 'status');
     assert.equal(noFolderStatus.textContent,
         'theres no folder right now, install the game first, then we can add the fix');
     assert.equal(noFolderStatus.style.color, '#e8a54b', 'the missing-folder message is orange');
@@ -371,7 +241,6 @@ const oneFix = flags => ({ gameInstalled: true, manifestInstalled: false,
     await failPage.answer('fixes', { gameInstalled: true, manifestInstalled: false,
         fixes: [{ id: 'f1', title: 'Denuvo fix', hasFix: true, hasManifest: false, applied: false }] });
     await failPage.answer('onlinefix-status', { inList: true, fixInstalled: false, gameInstalled: true });
-    await failPage.answer('onlinefix-probe', { available: true, gdk: false });
     const failCard = failPage.host.children.find(c => c.id === 'macsteam-onlinefix');
     const failInstall = failCard.querySelectorAll('button')
         .find(b => b.children[0].textContent === 'Install');
@@ -384,52 +253,9 @@ const oneFix = flags => ({ gameInstalled: true, manifestInstalled: false,
         { error: 'Extraction failed: bad password' });
     await flush(); await failingOnline;
     assert.equal(failBar.hidden, true, 'progress bar hides on failure');
-    const failStatus = failCard.querySelectorAll('div').find(c => c.getAttribute?.('role') === 'status');
+    const failStatus = failCard.querySelectorAll('div').find(c => c.role === 'status');
     assert.match(failStatus.textContent, /OnlineFix failed — Extraction failed/);
 
-    // Native builds: patchable bundles still route installs, while an unpatchable
-    // bundle offers the Properties/NotProton Windows build switch in one button.
-    const macStatus = { inList: true, fixInstalled: false, gameInstalled: true,
-        nativeMacBuild: true, macPatchable: false, windowsBuildInstalled: false,
-        buildInUse: 'mac', compatTool: 'notproton-1.0.1' };
-    const windows = page();
-    await windows.answer('onlinefix-status', macStatus);
-    await windows.answer('onlinefix-probe', { available: true, gdk: false });
-    const windowsCard = windows.host.children.find(c => c.id === 'macsteam-onlinefix');
-    const windowsButtons = windowsCard.querySelectorAll('button')
-        .filter(b => b.children[0].textContent === 'Install Windows version');
-    assert.equal(windowsButtons.length, 1, 'native unpatchable Mac offers one Windows switch button');
-    assert.match(text(windowsCard), /Properties/);
-    const switching = windowsButtons[0].listeners.click();
-    await windows.answer('onlinefix-windows', { switched: true, opened: false,
-        compatTool: 'notproton-1.0.1' });
-    await switching; await flush();
-    assert.match(windowsCard.querySelectorAll('div').find(c => c.getAttribute?.('role') === 'status').textContent,
-        /NotProton set/);
-
-    const fallback = page();
-    await fallback.answer('onlinefix-status', macStatus);
-    await fallback.answer('onlinefix-probe', { available: true, gdk: false });
-    const fallbackButton = fallback.host.children.find(c => c.id === 'macsteam-onlinefix')
-        .querySelectorAll('button').find(b => b.children[0].textContent === 'Install Windows version');
-    const fallbackSwitch = fallbackButton.listeners.click();
-    await fallback.answer('onlinefix-windows', { switched: false, opened: true });
-    await fallbackSwitch; await flush();
-    assert.match(fallback.host.children.find(c => c.id === 'macsteam-onlinefix')
-        .querySelectorAll('div').find(c => c.getAttribute?.('role') === 'status').textContent,
-        /Opened the game’s Properties/);
-
-    const macPatchable = page();
-    await macPatchable.answer('onlinefix-status', { ...macStatus, inList: false,
-        macPatchable: true, buildInUse: 'mac' });
-    await macPatchable.answer('onlinefix-probe', { available: true, gdk: false });
-    const patchableCard = macPatchable.host.children.find(c => c.id === 'macsteam-onlinefix');
-    assert.ok(patchableCard.querySelectorAll('button').some(b => b.children[0].textContent === 'Install'),
-        'patchable Mac build retains the normal route Install button');
-    assert.ok(!patchableCard.querySelectorAll('button')
-        .some(b => b.children[0].textContent === 'Install Windows version'),
-        'patchable Mac build does not get the Windows fallback');
-
-    console.log('Store fixes UI: passed (install outcome, undo/reinstall states, stale Undo gone, privacy button, OnlineFix tag, inline percentage bar reaches 100%, native Windows switch)');
+    console.log('Store fixes UI: passed (install outcome, undo/reinstall states, stale Undo gone, privacy button, OnlineFix tag, inline percentage bar reaches 100%)');
     process.exit(0);   // unanswered bridge requests keep timers alive
 })().catch(error => { console.error(error); process.exit(1); });

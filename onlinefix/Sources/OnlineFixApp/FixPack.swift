@@ -390,25 +390,11 @@ enum FixPack {
 
         if recipe.picoPark2,
            let bundle = FixInstaller.nativeMacBundle(in: gameFolder) {
-            if let nativePatched = SomeAppPhotonPatches.picoPark2Enabled(app: bundle) {
-                if nativePatched {
-                    do {
-                        try SomeAppPhotonPatches.setPicoPark2(false, app: bundle)
-                        changed += 1
-                    } catch {
-                        failed.append("the Mac build's patch")
-                    }
-                }
-            } else if MacBundlePatch.state(of: bundle).isPatched {
-                // A pack created before the original SomeAppOnlineFix patch may still
-                // carry the legacy Swift Mac patch, whose backup suffix is its own.
-                // Never run it on an unrecognised original C patch or on a fresh bundle.
-                do {
-                    let written = try MacBundlePatch.setEnabled(false, app: bundle)
-                    if !written.isEmpty { changed += 1 }
-                } catch {
-                    failed.append("the Mac build's patch")
-                }
+            do {
+                try MacBundlePatch.setEnabled(false, app: bundle)
+                changed += 1
+            } catch {
+                failed.append("the Mac build's patch")
             }
         }
 

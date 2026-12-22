@@ -81,6 +81,29 @@ public enum OnlineFixEmbed {
     }
 
 
+    /// Records the outcome of the converter installer (or its Windows fallback)
+    /// in games.json and syncs the routing toggle. Called on the main actor after
+    /// the installer finishes.
+    @MainActor
+    internal static func recordOutcome(appID: Int, name: String,
+                                       outcome: FixService.Outcome,
+                                       routeAsSpacewar: Bool,
+                                       message: String? = nil) {
+        model.addGameIfNeeded(id: appID, name: name)
+        guard let game = model.games.first(where: { $0.id == appID }) else { return }
+        model.recordFix(outcome, for: game)
+        model.storeSetKeepRealAppID(!routeAsSpacewar, appID: appID, name: name)
+        if let message { model.fixMessage = message } else { model.fixMessage = outcome.message }
+    }
+
+    @MainActor
+    internal static func finishConversion(appID: Int, name: String,
+                                          routeAsSpacewar: Bool,
+                                          result: DLLToDylib.Result) {
+        recordOutcome(appID: appID, name: name, outcome: result.outcome,
+                      routeAsSpacewar: routeAsSpacewar, message: result.message)
+    }
+
     // The Steam store page's "Use OnlineFix" card.
     @MainActor
     public static func storeStatus(appID: Int) async -> OnlineFixStoreStatus {
@@ -117,12 +140,10 @@ public enum OnlineFixEmbed {
     }
 
     /// What online-fix.me has for a game, for the store card before anything is
-    /// installed: a fix at all, whether it is the GDK build, and whether a
-    /// temporary request failure prevents proving there is no fix.
-    public static func probeFix(name: String, fresh: Bool = false) async
-        -> (available: Bool, gdk: Bool, folder: String?, checkFailed: Bool) {
-        let probe = await FixSource.probe(name: name, fresh: fresh)
-        return (probe.available, probe.gdk, probe.folder, probe.checkFailed)
+    /// installed: a fix at all, and whether it is the GDK build.
+    public static func probeFix(name: String) async -> (available: Bool, gdk: Bool, folder: String?) {
+        let probe = await FixSource.probe(name: name)
+        return (probe.available, probe.gdk, probe.folder)
     }
 
     /// The newest NotProton compatibility tool Steam has installed, so the store
@@ -138,19 +159,11 @@ public enum OnlineFixEmbed {
         await model.storeRouteAsSpacewar(on, appID: appID, name: name)
     }
 
-    /// A Store page's explicit route fallback after it found no fix. Same as
-    /// storeInstall's route-only behavior, without requiring a finder window.
-    @MainActor
-    public static func storeInstallNoFixRouting(appID: Int, name: String)
-        async -> OnlineFixStoreOutcome {
-        await model.installNoFixRoutingFromStore(appID: appID, name: name)
-    }
-
     /// Starts the game as its own AppID instead of Spacewar (480), which is what a
     /// game without an OnlineFix needs when its own code uses Steam's relay. A game
     /// with an OnlineFix matches players as Spacewar, so it does not need this.
-    /// A game not in My Games yet is added first, so the store page can offer the
-    /// choice for any game. Returns false only for an invalid AppID.
+    /// A game that is not in My Games yet is added first, so the store page can
+    /// offer the choice for any game. Returns false only for an invalid AppID.
     @MainActor
     @discardableResult
     public static func storeKeepRealAppID(appID: Int, name: String = "", keep: Bool) -> Bool {

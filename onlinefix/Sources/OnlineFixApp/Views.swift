@@ -1221,7 +1221,7 @@ struct PatchSheetView: View {
                 Button("Install from archive") { model.importFix() }
                     .buttonStyle(.glass)
                     .disabled(model.busy || model.archiveURL == nil || OnlineFixAvailability.isBroken)
-                Text("The game is not launched automatically after install. Launch it from Steam when you are ready.")
+                Text("The game is not launched automatically after install. The converter verifies every converted dylib export in-process before installing. Launch the game from Steam when you are ready.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

@@ -97,7 +97,7 @@ final class AppsPropertiesModel: ObservableObject {
     @Published private(set) var onlineStateTone: AppsPropertiesTone = .secondary
     @Published private(set) var onlineMessage = ""
     @Published private(set) var onlineMessageTone: AppsPropertiesTone = .secondary
-    @Published private(set) var onlineInstallTitle = "Install"
+    @Published private(set) var onlineInstallTitle = "Install OnlineFix"
     @Published private(set) var canInstallOnlineFix = false
     @Published private(set) var canUninstallOnlineFix = false
     @Published private(set) var onlineBusy = false
@@ -166,7 +166,7 @@ final class AppsPropertiesModel: ObservableObject {
         if !status.gameInstalled {
             onlineState = "theres no folder right now, install the game first, then we can add the fix"
             onlineStateTone = .warning
-            onlineInstallTitle = status.fixInstalled ? "Install again" : "Install"
+            onlineInstallTitle = status.fixInstalled ? "Reinstall OnlineFix" : "Install OnlineFix"
             canInstallOnlineFix = false
             canUninstallOnlineFix = status.fixInstalled
             return
@@ -189,7 +189,7 @@ final class AppsPropertiesModel: ObservableObject {
         if status.photonIssue != nil {
             onlineStateTone = .warning
         }
-        onlineInstallTitle = status.fixInstalled ? "Install again" : "Install"
+        onlineInstallTitle = status.fixInstalled ? "Reinstall OnlineFix" : "Install OnlineFix"
         canInstallOnlineFix = true
         canUninstallOnlineFix = status.fixInstalled
     }

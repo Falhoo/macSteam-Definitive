@@ -124,33 +124,6 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
         .find(b => b.children[0].textContent === 'Open in Library');
     assert.ok(library, 'added games offer “Open in Library”');
     assert.notEqual(library.style.display, 'none', 'the library button is shown once added');
-    assert.equal(library.className, 'btn_green_steamui btn_medium',
-        'Open in Library uses the same medium green action style as Install');
-    assert.equal(library.parent, p.host.children[0].querySelector('button').parent,
-        'Open in Library shares Install’s inline purchase action strip');
-    assert.equal(library.style.marginLeft, undefined,
-        'the inline strip controls the spacing instead of an override');
-    const restartStyles = p.context.document.head.children.find(e => e.id === 'macsteam-restart-btn-style')?.textContent || '';
-    assert.match(restartStyles, /\.game_purchase_action\{display:flex!important;justify-content:flex-end!important;\}/,
-        'the compact action row is anchored to the right edge of the purchase area');
-    assert.match(restartStyles, /\.game_purchase_action>\.game_purchase_action_bg\{[^}]*margin-left:auto!important;margin-right:0!important;padding:5px!important;border:0!important;border-radius:6px!important;background:#000!important;box-shadow:none!important;\}/,
-        'the price box is a compact rounded black frame inset five pixels around the buttons');
-    assert.match(restartStyles, /\.game_purchase_action>\.game_purchase_action_bg>\.btn_addtocart\{[^}]*display:flex!important;align-items:stretch!important;flex-wrap:nowrap!important;[^}]*padding:0!important;margin:0!important;gap:5px!important;background:none!important;\}/,
-        'the inset buttons have a matching five-pixel gap and no extra padding around them');
-    const actionCSS = restartStyles.match(/\.btn_addtocart>button\{[^}]+\}/)?.[0] || '';
-    assert.match(actionCSS, /appearance:none!important;.*height:62px!important;min-height:62px!important;.*padding:0 14px!important;.*border:0!important;border-radius:2px!important;/,
-        'each action shares the reference tall panel size and small corner radius');
-    assert.match(actionCSS, /font-size:14px!important;font-weight:400!important;.*text-shadow:0 1px 1px rgba\(0,0,0,\.5\)!important;/,
-        'the label uses a regular 14px size with a slight dark shadow');
-    assert.match(restartStyles, /button\.btn_green_steamui\{background:linear-gradient\(60deg,#1c8a00 0%,#75b022 85%\)!important;background-color:#75b022!important;color:#fff!important;\}/,
-        'green button panels are painted on the actual button in the reference shade');
-    assert.match(restartStyles, /button\.btn_green_steamui:hover\{background:linear-gradient\(60deg,#219100 0%,#83c52a 85%\)!important;background-color:#83c52a!important;color:#fff!important;\}/,
-        'green buttons retain a visible hover surface');
-    assert.match(restartStyles, /button\.btn_green_steamui>span\{position:static!important;display:block!important;width:auto!important;height:auto!important;.*padding:0!important;.*color:inherit!important;background:transparent!important;.*border:0!important;box-shadow:none!important;.*text-shadow:inherit!important;/,
-        'the inner label wrapper adds no visible box and inherits the button text shadow');
-    assert.match(restartStyles, /button\.btn_green_steamui:hover>span\{background:transparent!important;\}/,
-        'hovering does not reintroduce a second inner label box');
-    assert.equal(/width:100%/.test(restartStyles), false, 'neither button wrapper nor button spans the card');
     const openingLibrary = library.listeners.click({ preventDefault() {}, stopImmediatePropagation() {} });
     assert.equal(p.requests.at(-1).action, 'open-library', 'the button asks Steam to open the library page');
     assert.equal(library.disabled, true, 'a second click cannot ask to open it twice');

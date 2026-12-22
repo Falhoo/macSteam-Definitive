@@ -8,7 +8,6 @@ Tests/
 !Tests/MacsteamAppTests/
 Tests/MacsteamAppTests/*
 !Tests/MacsteamAppTests/SteamStoreClientTests.swift
-!Tests/MacsteamAppTests/StoreOnlineFixTests.swift
 *.xcworkspace/
 xcuserdata/
 **/xcuserdata/

@@ -11,11 +11,11 @@ alr the rest is kinda boring heres some quick steps
 
 to add games - go on the steam store page of ur desired game, and click add to library lmao
 
-for onlinefix - if a game has a fix just go to its store page and click add lmao, should also work with photon games :)
+for onlinefix - if a game has a fix just go to its store page and click add lmao
 
-for cloud redirect just go in app and set it up, kinda simple, google drive might not work or could be really really slow btw. i use onedrive
+for cloud redirect just go in app and set it up, kinda simple, google drive might not work btw, i use onedrive
 
-steam family bypass should just work no issues, i havent tested tho
+steam family bypass should just work no issues
 
 MacGameFix - will allow you to patch some games that have some issues (like buckshot roullete having cracking audio and black screen glitches)
 

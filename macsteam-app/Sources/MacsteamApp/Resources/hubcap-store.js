@@ -33,12 +33,8 @@
     // Native macOS build: OnlineFix has no file that can load in a Mac process, only
     // Steam-side routing applies.
     let onlineNative = false;
-    // Whether the native Mac bundle can take the fix's own-file Photon patch.
-    // An unpatchable native build gets the Windows-version switch instead.
-    let onlineMacPatchable = false;
     // A Mac build whose only fix is the AppID 480 routing, and that routing is on.
     let onlineRouteInstalled = false;
-    let onlineGameRouted = false;
     // What online-fix.me has for this page's game, asked once before any install.
     let onlineProbe = null;
     let onlineProbeFor = 0;
@@ -752,56 +748,34 @@
     }
     function refreshOnlineButton() {
         if (!onlineButton) return;
-        // A patchable native build and a confirmed no-fix game take the routing
-        // install; an unpatchable native build's primary action switches Steam to the
-        // Windows version.
-        const routeGame = (onlineNative && onlineMacPatchable)
-            || (onlineProbeFor === appID && !!onlineProbe && !onlineProbe.available
-                && !onlineProbe.error && !onlineProbe.gdk);
-        if (onlineNative && onlineMacPatchable) {
+        // A native build has a working action either way: switch to the Windows build,
+        // or copy the files over once the player says so.
+        if (onlineNative) {
             onlineButton.disabled = !onlineGameInstalled;
             return;
         }
         onlineButton.disabled = !onlineGameInstalled
-            || (routeGame ? false : (!onlineConfirmed && (!!onlineGdk || !!onlineFree)));
-    }
-    function onlineNoFix() {
-        return onlineProbeFor === appID && !!onlineProbe
-            && !onlineProbe.available && !onlineProbe.error && !onlineProbe.gdk;
+            || (!onlineConfirmed && (!!onlineGdk || !!onlineFree));
     }
     // Keeps the card's description and action in sync with the current state.
     function applyOnlineCard() {
         if (!onlineRoot) return;
-        const noFix = onlineNoFix();
-        const hasInstalledFix = ((onlineFixInstalled && !noFix) || onlineGameRouted)
-            && !(onlineNative && !onlineMacPatchable);
         if (onlineDesc) {
             onlineDesc.textContent = onlineNative
-                ? (!onlineMacPatchable
-                    ? 'This is the native macOS build. Install Windows version opens the '
-                      + 'game’s Properties and switches NotProton compatibility so Steam can '
-                      + 'download the Windows build, where OnlineFix works.'
-                    : (onlineRouteInstalled
-                        ? 'Installed. Only the AppID 480 routing is set: uninstall the fix to go '
-                          + 'back to normal.'
-                        : 'Installs the AppID 480 routing for this Mac build. No game files are '
-                          + 'changed, and uninstalling goes back to normal.'))
-                : (noFix
-                    ? (onlineGameRouted
-                        ? 'Installed. This game has no OnlineFix, so only the AppID 480 '
-                          + '(Spacewar) routing is set: no game files are changed. '
-                          + 'Uninstall or use Install again to set it up again.'
-                        : 'This game has no OnlineFix, so Install only sets up the AppID 480 '
-                          + '(Spacewar) routing. No game files are changed.')
-                    : (onlineFixInstalled
-                        ? (onlineKeepID
-                            ? 'Installed. Launch the game from Steam, it runs as its own AppID.'
-                            : 'Installed. Launch the game from Steam, it runs as AppID 480.')
-                        : (onlineKeepID
-                            ? 'Installs the game\'s fix and keeps its own Steam AppID, so Steam '
-                              + 'can grant its relay network.'
-                            : 'Installs the game\'s fix and runs its Steam session as AppID 480 '
-                              + '(Spacewar).')));
+                ? (onlineFixInstalled
+                    ? 'Installed. Converted OnlineFix dylibs load into the Mac app and it runs '
+                      + 'as AppID 480; uninstall restores the original files.'
+                    : 'Downloads the OnlineFix DLLs from online-fix.me and automatically converts '
+                      + 'them into native dylibs inside this Mac app.')
+                : (onlineFixInstalled
+                    ? (onlineKeepID
+                        ? 'Installed. Launch the game from Steam, it runs as its own AppID.'
+                        : 'Installed. Launch the game from Steam, it runs as AppID 480.')
+                    : (onlineKeepID
+                        ? 'Installs the game\'s fix and keeps its own Steam AppID, so Steam can '
+                          + 'grant its relay network.'
+                        : 'Installs the game\'s fix and runs its Steam session as AppID 480 '
+                          + '(Spacewar).'));
         }
         if (onlineNote) {
             // Test results are no longer kept or shown on the card. Clear an old
@@ -809,7 +783,7 @@
             onlineNote.hidden = true;
             onlineNote.textContent = '';
         }
-        if (hasInstalledFix || (noFix && onlineGameRouted && onlineGameInstalled)) {
+        if (onlineFixInstalled) {
             // A finished install reads 100%. This also replaces a stale partial
             // percentage left by the old progress bridge on a previously saved page.
             onlineInstallTerminal = true;
@@ -819,19 +793,8 @@
             // completion updates it again.
         }
         if (onlineButton) {
-            const label = onlineNative && !onlineMacPatchable
-                ? 'Install Windows version'
-                : (hasInstalledFix ? 'Install again' : 'Install');
-            const title = onlineButton.querySelector('span');
-            if (title.textContent !== label) title.textContent = label;
-            onlineButton.title = onlineNative && !onlineMacPatchable
-                ? 'Open the game’s Properties and switch NotProton to download the Windows build'
-                : (hasInstalledFix
-                    ? (noFix ? 'Set up the Spacewar (480) routing again'
-                             : 'Download and install the OnlineFix again')
-                    : (noFix
-                        ? 'Set up the Spacewar (480) routing without changing game files'
-                        : 'Download and install the OnlineFix from online-fix.me'));
+            const label = onlineFixInstalled ? 'Reinstall' : 'Install';
+            onlineButton.querySelector('span').textContent = label;
             refreshOnlineButton();
         }
     }
@@ -842,9 +805,6 @@
         const signature = JSON.stringify({
             inList: !!result.inList,
             fixInstalled: !!result.fixInstalled,
-            routed: onlineNoFix() && !!result.inList && !result.keepRealAppID
-                && !result.fixInstalled && !result.macPatchable
-                && !result.windowsBuildInstalled,
             gameInstalled: !!result.gameInstalled,
             usesSDR: !!result.usesSteamNetworking,
             keepID: !!result.keepRealAppID,
@@ -852,17 +812,15 @@
             gdk: !!result.gdkRestricted || !!(onlineProbe && onlineProbe.gdk),
             overlayStub: !!result.overlayStub,
             free: !!freeGame,
-            probe: onlineProbe ? [!!onlineProbe.available, !!onlineProbe.gdk,
-                                  !!onlineProbe.error, onlineProbeFor === appID] : null,
+            probe: onlineProbe ? [!!onlineProbe.available, !!onlineProbe.gdk] : null,
             nativeMac: !!result.nativeMacBuild,
             windows: !!result.windowsBuildInstalled,
             build: result.buildInUse || '',
             macAlso: !!result.macBuildInstalled,
-            macPatchable: !!result.macPatchable,
         });
         if (onlineRoot?.isConnected && signature === onlineSignature) {
             applyOnlineCard();
-            if (onlineNative && !onlineWindows) scheduleWindowsPoll();
+            if (onlineNative) scheduleWindowsPoll();
             return;
         }
         removeOnlineFix();
@@ -898,17 +856,10 @@
         const build = String(result.buildInUse || '');
         onlineWindows = build === 'windows' && macCapable;
         onlineNative = build === 'mac' || (build === '' && !!result.nativeMacBuild && !onlineWindows);
-        onlineMacPatchable = !!result.macPatchable;
         onlineNativeTool = result.compatTool || '';
-        // A Mac build has nothing to install but the identity, so a routed Mac app is
-        // installed as far as the card is concerned: Uninstall turns it back off.
-        onlineRouteInstalled = onlineNative && onlineMacPatchable && !!result.inList && !onlineKeepID;
-        if (onlineRouteInstalled) onlineFixInstalled = true;
-        // Some games have no OnlineFix at all. With no archive and no installed
-        // files, a Spacewar route is the whole install; an installed fix keeps its files.
-        const routeGame = onlineNoFix();
-        onlineGameRouted = routeGame && !!result.inList && !onlineKeepID
-            && !result.fixInstalled;
+        // Native installs now go through the DLL → dylib converter and record a real
+        // FixRecord, so the card is installed only when that conversion is present.
+        onlineRouteInstalled = false;
         if (onlineWindows && onlineNativeTimer) {
             clearTimeout(onlineNativeTimer);
             onlineNativeTimer = null;
@@ -924,25 +875,18 @@
         info.append(name, desc);
         const actions = document.createElement('div');
         actions.style.cssText = 'white-space:nowrap';
-        if (result.fixInstalled || onlineFixInstalled || onlineRouteInstalled || onlineGameRouted) {
-            // Installed fixes offer Uninstall alongside the install action. There is
-            // no automatic or manual test launch on the store card.
+        if (result.fixInstalled || onlineRouteInstalled) {
+            // Installed fixes offer Uninstall and Reinstall only. There is no
+            // automatic or manual test launch on the store card.
             const remove = actionButton('Uninstall', () => uninstallOnlineFix());
-            remove.disabled = !result.inList && !result.fixInstalled && !onlineRouteInstalled
-                && !onlineGameRouted;
             actions.appendChild(remove);
         }
         // A routed Mac build has nothing to reinstall: Uninstall is the only action.
         if (onlineNative && onlineRouteInstalled) {
             onlineButton = null;
         } else {
-            const label = onlineNative && !onlineMacPatchable
-                ? 'Install Windows version'
-                : ((onlineFixInstalled || onlineGameRouted) ? 'Install again' : 'Install');
-            onlineButton = actionButton(label,
-                () => onlineNative && !onlineMacPatchable
-                    ? (void switchToWindowsBuild())
-                    : installOnlineFix(undefined, onlineConfirmed));
+            onlineButton = actionButton(result.fixInstalled ? 'Reinstall' : 'Install',
+                () => installOnlineFix(undefined, onlineConfirmed));
             onlineButton.disabled = !result.gameInstalled;
             actions.appendChild(onlineButton);
             refreshOnlineButton();
@@ -983,17 +927,13 @@
                 const note = document.createElement('div');
                 note.style.cssText = 'font-size:12px;color:#acb2b8;margin-top:8px;'
                     + 'max-width:560px;line-height:1.45';
-                // The Mac build's own files are where this fix goes for a patchable
-                // bundle. An unpatchable native build must tell the player to install
-                // the Windows version, which Properties + NotProton enables.
-                note.textContent = onlineMacPatchable
-                    ? 'This is the Mac build. Install writes the fix into the game\'s own '
-                      + 'files: its Photon app id is swapped for OnlineFix\'s, so no '
-                      + 'Windows file is needed.'
-                    : 'This is the native macOS build, and OnlineFix needs Windows game files. '
-                      + 'Install Windows version opens the game’s Properties and switches '
-                      + 'NotProton compatibility so Steam downloads the Windows build; then '
-                      + 'OnlineFix installs there.';
+                note.textContent = result.fixInstalled
+                    ? 'Installed. The converted OnlineFix dylibs load into this Mac app on '
+                      + 'launch and it runs as AppID 480 (Spacewar); Uninstall restores the '
+                      + 'original executable and Steam API.'
+                    : 'This is the Mac build. Install downloads the OnlineFix package from '
+                      + 'online-fix.me and automatically converts the Windows DLLs into native '
+                      + 'macOS dylibs, installs them into this app, and sets up the AppID 480 routing.';
                 onlineRoot.appendChild(note);
             }
             if (onlineFree) {
@@ -1008,20 +948,16 @@
         // R.E.P.O.'s Photon app is stored in the game's asset file. When OnlineFix's
         // default app is overloaded, a pair the player supplies can be written there,
         // the same patch the original OnlineFix Manager offers.
-        // Ask online-fix.me what exists for this page's game even if an old fix is
-        // installed: a removed upload makes Install fall back to Spacewar routing.
-        if (onlineProbeFor !== appID && !onlineProbeBusy && result.gameInstalled) {
+        // Nothing installed yet: ask online-fix.me what exists for this game, so a GDK
+        // package is warned about before anything is downloaded.
+        if (!result.fixInstalled && onlineProbeFor !== appID && !onlineProbeBusy) {
             onlineProbeBusy = true;
             const requestedApp = appID;
             void request('onlinefix-probe', null, gameName()).then(reply => {
-                if (requestedApp !== appID) return;
                 onlineProbeBusy = false;
-                // Transport errors are not proof the site has no upload. Keep the
-                // independent Spacewar button, and let Install try again.
+                if (requestedApp !== appID || reply.error) return;
                 onlineProbeFor = requestedApp;
-                onlineProbe = reply.error
-                    ? { available: false, gdk: false, unconfirmed: true, error: true }
-                    : { available: !!reply.available, gdk: !!reply.gdk };
+                onlineProbe = { available: !!reply.available, gdk: !!reply.gdk };
                 void loadOnlineFix();
             });
         }
@@ -1030,17 +966,11 @@
             && !onlineNative && result.gameInstalled) {
             const found = document.createElement('div');
             found.style.cssText = 'font-size:11px;margin-top:8px;max-width:560px;line-height:1.4;'
-                + (onlineProbe.available ? 'color:#a4d007'
-                    : onlineProbe.error ? 'color:#e8a54b' : 'color:#8f98a0');
+                + (onlineProbe.available ? 'color:#a4d007' : 'color:#8f98a0');
             found.textContent = onlineProbe.available
                 ? 'OnlineFix has a fix for this game; its files are laid out automatically '
                   + 'when you install it.'
-                : onlineProbe.error
-                    ? 'Could not check online-fix.me for an OnlineFix. Install will check '
-                      + 'again. You can also set up Spacewar (480) routing below.'
-                    : 'No OnlineFix folder was found for this game on online-fix.me. '
-                      + 'Install only sets up AppID 480 (Spacewar) routing and changes no '
-                      + 'game files.';
+                : 'No OnlineFix folder was found for this game on online-fix.me.';
             onlineRoot.appendChild(found);
         }
         // The identity Steam starts this game with, for the games that can take fix
@@ -1149,7 +1079,7 @@
         onlineRoot.appendChild(onlineNote);
         (fixesRoot?.isConnected ? fixesRoot : root).after(onlineRoot);
         applyOnlineCard();
-        if (onlineNative && !onlineWindows) scheduleWindowsPoll();
+        if (onlineNative) scheduleWindowsPoll();
     }
     async function loadOnlineFix() {
         if (onlineBusy || onlineLoading) return;
@@ -1167,8 +1097,6 @@
         onlineStatus.hidden = false;
         onlineStatus.style.color = '#acb2b8';
         onlineStatus.textContent = 'Removing the OnlineFix…';
-        hideOnlineProgress();
-        onlineInstallTerminal = true;
         const reply = await request('onlinefix-uninstall');
         onlineBusy = false;
         if (!onlineRoot) return;
@@ -1264,7 +1192,6 @@
             onlineStatus.textContent = 'Setting up the AppID 480 (Spacewar) routing…';
         }
         const requestedApp = appID;
-        const wasMac = onlineNative;
         const reply = await request('onlinefix-route', null, gameName(), null, true);
         onlineBusy = false;
         if (requestedApp !== appID || !onlineRoot) return;
@@ -1280,38 +1207,16 @@
         if (onlineStatus) {
             onlineStatus.style.color = '#a4d007';
             onlineStatus.hidden = false;
-            onlineStatus.textContent = wasMac
-                ? 'OnlineFix installed for this Mac build: it only routes the game through '
-                  + 'AppID 480 (Spacewar), and no game files were changed. Uninstall the '
-                  + 'fix to go back to normal.'
-                : 'OnlineFix installed: the game has no OnlineFix files, so only the AppID '
-                  + '480 (Spacewar) routing is set. No game files were changed. Restart '
-                  + 'Steam and launch the game; Uninstall turns the routing back off.';
+            onlineStatus.textContent = 'OnlineFix installed for this Mac build: it only routes '
+                + 'the game through AppID 480 (Spacewar), and no game files were changed. '
+                + 'Uninstall the fix to go back to normal.';
         }
     }
     // `confirmed` is set when the player already said to install a fix the app
     // warned them about, so it does not ask twice.
     async function installOnlineFix(folderName, confirmed) {
         if (onlineBusy) return;
-        // A patchable Mac build takes the routing path, which has no archive to
-        // download. An unpatchable one installs the Windows build via NotProton.
-        if (onlineNative && onlineMacPatchable) {
-            await installOnlineRoute();
-            return;
-        }
-        if (onlineNative && !onlineMacPatchable) {
-            await switchToWindowsBuild();
-            return;
-        }
         if (!onlineButton) return;
-        // If the page-open check found no OnlineFix, Install is a Spacewar-only
-        // install, just as on a native Mac build. A user-selected similar upload
-        // folder still gets its archive, and missing game/transport errors still
-        // go through the installer so their errors stay specific.
-        if (!folderName && onlineNoFix()) {
-            await installOnlineRoute();
-            return;
-        }
         onlineBusy = true;
         const requestedApp = appID;
         const wasDisabled = onlineButton.disabled;
@@ -1332,18 +1237,6 @@
         // the handoff arrives before or after the next status fetch.
         onlineInstallTerminal = true;
         if (requestedApp !== appID || !onlineRoot) return;
-        // The page-open check may have failed or been stale. If the installer
-        // confirms there is no fix to download, install Spacewar-only routing and
-        // never require the windowed app just to turn the routing on.
-        if (reply.noOnlineFix && !reply.confirmation && !reply.error) {
-            clearOnlineInstallGuard();
-            hideOnlineProgress();
-            onlineProbeFor = appID;
-            onlineProbe = { available: false, gdk: false };
-            onlineButton.disabled = wasDisabled;
-            await installOnlineRoute();
-            return;
-        }
         // The fix may not work: say why, and install only if the player still wants it.
         if (reply.confirmation) {
             clearOnlineInstallGuard();
@@ -1387,12 +1280,9 @@
         await loadOnlineFix();
         onlineInstallTerminal = true;
         setOnlineProgress(1);
-        // loadOnlineFix can rebuild a changed card, replacing its status node.
-        if (onlineStatus) {
-            onlineStatus.style.color = '#a4d007';
-            onlineStatus.hidden = false;
-            onlineStatus.textContent = reply.message || 'OnlineFix installed.';
-        }
+        onlineStatus.style.color = '#a4d007';
+        onlineStatus.hidden = false;
+        onlineStatus.textContent = reply.message || 'OnlineFix installed.';
         if (onlineNote) onlineNote.hidden = true;
     }
     // A game added while Steam runs only gets its achievement list the next time
@@ -1698,54 +1588,16 @@
         }
         render();
     }
+    // Kept for the old restart-button class; harmless for the grey library button,
+    // and the style element remains part of the injected store page.
     function ensureRestartButtonStyle() {
         if (document.getElementById('macsteam-restart-btn-style')) return;
         const style = document.createElement('style');
         style.id = 'macsteam-restart-btn-style';
-        // Steam's purchase bar has a rounded black frame, a small uniform
-        // inset, a dark divider, and tall narrow colored panels with light text
-        // and a subtle shadow. Paint each button itself so no stray span box
-        // appears over that surface.
         style.textContent =
-            '#macsteam-hubcap-purchase .game_purchase_action{' +
-                'display:flex!important;justify-content:flex-end!important;}' +
-            '#macsteam-hubcap-purchase .game_purchase_action>.game_purchase_action_bg{' +
-                'flex:0 0 auto!important;width:fit-content!important;max-width:none!important;' +
-                'margin-left:auto!important;margin-right:0!important;padding:5px!important;' +
-                'border:0!important;border-radius:6px!important;' +
-                'background:#000!important;box-shadow:none!important;}' +
-            '#macsteam-hubcap-purchase .game_purchase_action>.game_purchase_action_bg>.btn_addtocart{' +
-                'display:flex!important;align-items:stretch!important;flex-wrap:nowrap!important;' +
-                'width:fit-content!important;min-width:0!important;max-width:none!important;' +
-                'padding:0!important;margin:0!important;gap:5px!important;background:none!important;}' +
-            '#macsteam-hubcap-purchase .game_purchase_action>.game_purchase_action_bg>.btn_addtocart>button{' +
-                'appearance:none!important;-webkit-appearance:none!important;position:relative!important;' +
-                'overflow:hidden!important;box-sizing:border-box!important;' +
-                'display:inline-flex!important;align-items:center!important;justify-content:center!important;' +
-                'flex:0 0 auto!important;width:auto!important;max-width:none!important;' +
-                'min-width:146px!important;height:62px!important;min-height:62px!important;' +
-                'cursor:pointer!important;line-height:1!important;padding:0 14px!important;' +
-                'margin:0!important;border:0!important;border-radius:2px!important;' +
-                'box-shadow:none!important;font-size:14px!important;font-weight:400!important;' +
-                'letter-spacing:0!important;text-indent:0!important;white-space:nowrap!important;' +
-                'text-shadow:0 1px 1px rgba(0,0,0,.5)!important;}' +
-            '#macsteam-hubcap-purchase .game_purchase_action>.game_purchase_action_bg>.btn_addtocart>button.btn_green_steamui{' +
-                'background:linear-gradient(60deg,#1c8a00 0%,#75b022 85%)!important;' +
-                'background-color:#75b022!important;color:#fff!important;}' +
-            '#macsteam-hubcap-purchase .game_purchase_action>.game_purchase_action_bg>.btn_addtocart>button.btn_green_steamui:hover{' +
-                'background:linear-gradient(60deg,#219100 0%,#83c52a 85%)!important;' +
-                'background-color:#83c52a!important;color:#fff!important;}' +
-            '#macsteam-hubcap-purchase button.btn_green_steamui>span{' +
-                'position:static!important;display:block!important;width:auto!important;' +
-                'height:auto!important;min-width:0!important;min-height:0!important;' +
-                'padding:0!important;margin:0!important;line-height:1!important;' +
-                'color:inherit!important;background:transparent!important;border:0!important;' +
-                'box-shadow:none!important;font:inherit!important;text-shadow:inherit!important;' +
-                'white-space:nowrap!important;}' +
-            '#macsteam-hubcap-purchase button.btn_green_steamui:hover>span{' +
-                'background:transparent!important;}' +
-            '#macsteam-hubcap-purchase .game_purchase_action>.game_purchase_action_bg>.btn_addtocart>button:disabled{' +
-                'opacity:.6;cursor:default;}';
+            '.macsteam-restart-btn{background:rgba(103,112,123,.55)!important;' +
+            'color:#dcdedf!important;text-shadow:none!important}' +
+            '.macsteam-restart-btn:hover{background:#5c7080!important;color:#fff!important}';
         document.head.appendChild(style);
     }
     function mount() {
@@ -1777,8 +1629,6 @@
             onlineOverlay = false;
             onlineNative = false;
             onlineNativeTool = '';
-            onlineRouteInstalled = false;
-            onlineGameRouted = false;
             onlineProbe = null;
             onlineProbeFor = 0;
             onlineProbeBusy = false;
@@ -1848,13 +1698,11 @@
         message.setAttribute('aria-live', 'polite');
         message.style.cssText = 'font-size:12px;color:#acb2b8;margin-top:8px;max-width:75%;white-space:pre-line';
         buttonContainer.appendChild(button);
-        // Opening the library page does not quit or relaunch Steam. It is a
-        // second green action beside Install, sharing one inset purchase frame
-        // anchored to the right edge of the card.
+        // Opening the library page does not quit or relaunch Steam, so the
+        // card uses the same grey action button for it as Remove.
         ensureRestartButtonStyle();
         restartButton = actionButton('Open in Library', () => { void openLibrary(restartButton.querySelector('span')); });
-        restartButton.className = 'btn_green_steamui btn_medium';
-        restartButton.style.border = '0';
+        restartButton.style.marginLeft = '8px';
         restartButton.style.display = 'none';
         restartButton.title = "Open this game's library page in Steam";
         buttonContainer.appendChild(restartButton);

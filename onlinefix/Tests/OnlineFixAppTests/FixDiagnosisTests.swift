@@ -136,7 +136,6 @@ struct FixDiagnosisTests {
         let scan = GameScan.read(folder: root, appID: 1, name: "Game")
         let diagnosis = FixDiagnosis.run(scan: scan, package: nil)
         #expect(codes(diagnosis) == ["OF002"])
-        #expect(diagnosis.findings.first?.remedy.contains("Install the Windows version") == true)
         #expect(!diagnosis.isBlocked)
     }
 

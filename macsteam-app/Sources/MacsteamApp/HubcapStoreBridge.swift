@@ -399,14 +399,9 @@ private final class HubcapStorePage {
             case "onlinefix-probe":
                 // Before an install: does online-fix.me have a fix, and is it the GDK
                 // package that cannot run here?
-                let probe = await OnlineFixEmbed.probeFix(name: request.name ?? "",
-                                                         fresh: request.confirmed ?? false)
-                if probe.checkFailed {
-                    response = ["error": "online-fix.me could not be checked for this game. Try again."]
-                } else {
-                    response = ["available": probe.available, "gdk": probe.gdk,
-                                "folder": probe.folder ?? ""]
-                }
+                let probe = await OnlineFixEmbed.probeFix(name: request.name ?? "")
+                response = ["available": probe.available, "gdk": probe.gdk,
+                            "folder": probe.folder ?? ""]
             case "onlinefix-route":
                 // "still route my game through spacewar": no files, just the identity
                 // Steam starts it with. Works for a game that has no OnlineFix at all.
@@ -464,8 +459,8 @@ private final class HubcapStorePage {
                     : "That is not a Steam AppID macSteam can route."
                 response = reply
             case "onlinefix-install":
-                // The store bridge is headless; the windowed app owns the install
-                // operation, so hand the work to it and relay its progress.
+                // The store bridge is headless; the windowed app owns the progress
+                // and converter windows, so hand the work to it and relay its steps.
                 let outcome = await OnlineFixInstallHandoff.runFromStoreBridge(
                     appID: request.appID,
                     name: request.name ?? "",
@@ -480,11 +475,6 @@ private final class HubcapStorePage {
                         }
                     })
                 await finishOnlineFixProgress(context: context)
-                if outcome.noOnlineFix == true, outcome.error == nil {
-                    // No archive to install: routing was changed by the helper
-                    // directly, so refresh here just as for onlinefix-route.
-                    syncOnlineFixRouting()
-                }
                 // The windowed app that performed the install already writes its
                 // games.json entry and merges routing into config.yaml; syncing the
                 // helper's older in-memory list here would drop the new game.
