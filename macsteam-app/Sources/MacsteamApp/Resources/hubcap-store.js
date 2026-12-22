@@ -1702,19 +1702,24 @@
         if (document.getElementById('macsteam-restart-btn-style')) return;
         const style = document.createElement('style');
         style.id = 'macsteam-restart-btn-style';
-        // The purchase strip holds both green actions side by side with matching
-        // height and padding, and uses up any extra width in the native action bar.
+        // The price box only needs room for its buttons, anchored to the right
+        // edge of the card. Keep the button bar compact instead of stretching it.
         style.textContent =
-            '#macsteam-hubcap-purchase .game_purchase_action_bg{' +
-                'box-sizing:border-box;width:100%;}' +
-            '#macsteam-hubcap-purchase .btn_addtocart{display:flex;align-items:stretch;gap:8px;width:100%;}' +
-            '#macsteam-hubcap-purchase .btn_addtocart>.btn_medium{' +
-                'box-sizing:border-box;height:32px;min-height:32px;padding:0 12px;margin:0!important;' +
-                'display:inline-flex;align-items:center;justify-content:center;line-height:1;' +
-                'border:0!important;white-space:nowrap;}' +
+            '#macsteam-hubcap-purchase .game_purchase_action{' +
+                'display:flex;justify-content:flex-end;}' +
+            '#macsteam-hubcap-purchase .game_purchase_action>.game_purchase_action_bg{' +
+                'margin-left:auto;margin-right:0;width:fit-content;}' +
+            '#macsteam-hubcap-purchase .btn_addtocart{' +
+                'display:flex;align-items:stretch;flex-wrap:nowrap;gap:8px;width:fit-content;}' +
+            '#macsteam-hubcap-purchase .btn_addtocart>.btn_medium,' +
+            '#macsteam-hubcap-purchase .btn_addtocart>button.btn_medium{' +
+                'box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;' +
+                'flex:0 0 auto;width:auto;max-width:none;height:32px;min-height:32px;' +
+                'min-width:max-content;line-height:1;padding:0 12px;margin:0!important;' +
+                'border:0!important;text-indent:0;white-space:nowrap;}' +
             '#macsteam-hubcap-purchase .btn_addtocart>button>span{' +
-                'display:inline-flex;align-items:center;justify-content:center;' +
-                'width:100%;height:100%;white-space:nowrap;}' +
+                'display:inline-flex;align-items:center;justify-content:center;line-height:1;' +
+                'width:auto;height:auto;text-indent:0;white-space:nowrap;}' +
             '#macsteam-hubcap-purchase .btn_addtocart>button:disabled{opacity:.6;cursor:default;}';
         document.head.appendChild(style);
     }
@@ -1819,7 +1824,8 @@
         message.style.cssText = 'font-size:12px;color:#acb2b8;margin-top:8px;max-width:75%;white-space:pre-line';
         buttonContainer.appendChild(button);
         // Opening the library page does not quit or relaunch Steam. It is a
-        // second green action in the purchase strip, fitted like Install.
+        // second green action in the purchase strip, fitted like Install,
+        // with the strip anchored to the right edge of the card.
         ensureRestartButtonStyle();
         restartButton = actionButton('Open in Library', () => { void openLibrary(restartButton.querySelector('span')); });
         restartButton.className = 'btn_green_steamui btn_medium';
