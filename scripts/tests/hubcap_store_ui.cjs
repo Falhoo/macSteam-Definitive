@@ -124,6 +124,18 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
         .find(b => b.children[0].textContent === 'Open in Library');
     assert.ok(library, 'added games offer “Open in Library”');
     assert.notEqual(library.style.display, 'none', 'the library button is shown once added');
+    const install = p.host.children[0].querySelector('button');
+    assert.ok(install, 'Install action is present beside Open in Library');
+    assert.equal(library.className, install.className,
+        'Open in Library uses the exact same Steam button class as Install');
+    assert.equal(library.style.cssText, `${install.style.cssText};margin-left:6px;min-width:172px;white-space:nowrap`,
+        'Open in Library keeps Install’s style with only the spacing and width overrides');
+    assert.equal(library.parent, install.parent, 'both actions share Steam’s purchase action container');
+    const restartStyles = p.context.document.head.children.find(e => e.id === 'macsteam-restart-btn-style')?.textContent || '';
+    assert.match(restartStyles, /button\.btn_green_steamui\{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;max-width:none;white-space:nowrap;\}/,
+        'both green actions fit their text in one centered row without widening or clipping the available box');
+    assert.match(restartStyles, /button\.btn_green_steamui>span\{display:inline-flex;align-items:center;justify-content:center;width:auto;height:auto;padding:0;background:none;color:inherit;text-shadow:inherit;white-space:nowrap;\}/,
+        'the label layer stays transparent so the same button surface shows through');
     const openingLibrary = library.listeners.click({ preventDefault() {}, stopImmediatePropagation() {} });
     assert.equal(p.requests.at(-1).action, 'open-library', 'the button asks Steam to open the library page');
     assert.equal(library.disabled, true, 'a second click cannot ask to open it twice');

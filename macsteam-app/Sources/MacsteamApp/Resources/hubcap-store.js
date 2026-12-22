@@ -1588,8 +1588,8 @@
         }
         render();
     }
-    // Kept for the old restart-button class; harmless for the grey library button,
-    // and the style element remains part of the injected store page.
+    // The library button shares the Steam green class with Install. Only
+    // the longer button gets extra horizontal room for its label.
     function ensureRestartButtonStyle() {
         if (document.getElementById('macsteam-restart-btn-style')) return;
         const style = document.createElement('style');
@@ -1597,7 +1597,14 @@
         style.textContent =
             '.macsteam-restart-btn{background:rgba(103,112,123,.55)!important;' +
             'color:#dcdedf!important;text-shadow:none!important}' +
-            '.macsteam-restart-btn:hover{background:#5c7080!important;color:#fff!important}';
+            '.macsteam-restart-btn:hover{background:#5c7080!important;color:#fff!important}' +
+            '#macsteam-hubcap-purchase .btn_addtocart>button.btn_green_steamui{' +
+                'box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;' +
+                'max-width:none;white-space:nowrap;}' +
+            '#macsteam-hubcap-purchase .btn_addtocart>button.btn_green_steamui>span{' +
+                'display:inline-flex;align-items:center;justify-content:center;' +
+                'width:auto;height:auto;padding:0;background:none;' +
+                'color:inherit;text-shadow:inherit;white-space:nowrap;}';
         document.head.appendChild(style);
     }
     function mount() {
@@ -1698,11 +1705,13 @@
         message.setAttribute('aria-live', 'polite');
         message.style.cssText = 'font-size:12px;color:#acb2b8;margin-top:8px;max-width:75%;white-space:pre-line';
         buttonContainer.appendChild(button);
-        // Opening the library page does not quit or relaunch Steam, so the
-        // card uses the same grey action button for it as Remove.
+        // Opening the library page does not quit or relaunch Steam. Use the
+        // same green action style as Install, with extra room for the label.
         ensureRestartButtonStyle();
         restartButton = actionButton('Open in Library', () => { void openLibrary(restartButton.querySelector('span')); });
-        restartButton.style.marginLeft = '8px';
+        restartButton.className = button.className;
+        restartButton.style.cssText = button.style.cssText
+            + ';margin-left:6px;min-width:172px;white-space:nowrap';
         restartButton.style.display = 'none';
         restartButton.title = "Open this game's library page in Steam";
         buttonContainer.appendChild(restartButton);
