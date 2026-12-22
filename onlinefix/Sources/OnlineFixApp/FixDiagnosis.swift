@@ -61,6 +61,8 @@ struct FixDiagnosis: Sendable {
                 if let profile = MacBundlePatch.profile(for: bundle), !profile.codePatches.isEmpty {
                     remedy += " with " + profile.codePatches.map(\.name).joined(separator: ", ")
                 }
+            } else {
+                remedy = "Install the Windows version and switch this game to NotProton in Steam Properties → Compatibility, then install OnlineFix there"
             }
             diagnosis.add(FixFinding(
                 code: "OF002", level: patch.canPatch ? .notice : .warning,

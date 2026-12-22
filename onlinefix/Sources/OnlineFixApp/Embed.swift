@@ -81,29 +81,6 @@ public enum OnlineFixEmbed {
     }
 
 
-    /// Records the outcome of the converter installer (or its Windows fallback)
-    /// in games.json and syncs the routing toggle. Called on the main actor after
-    /// the installer finishes.
-    @MainActor
-    internal static func recordOutcome(appID: Int, name: String,
-                                       outcome: FixService.Outcome,
-                                       routeAsSpacewar: Bool,
-                                       message: String? = nil) {
-        model.addGameIfNeeded(id: appID, name: name)
-        guard let game = model.games.first(where: { $0.id == appID }) else { return }
-        model.recordFix(outcome, for: game)
-        model.storeSetKeepRealAppID(!routeAsSpacewar, appID: appID, name: name)
-        if let message { model.fixMessage = message } else { model.fixMessage = outcome.message }
-    }
-
-    @MainActor
-    internal static func finishConversion(appID: Int, name: String,
-                                          routeAsSpacewar: Bool,
-                                          result: DLLToDylib.Result) {
-        recordOutcome(appID: appID, name: name, outcome: result.outcome,
-                      routeAsSpacewar: routeAsSpacewar, message: result.message)
-    }
-
     // The Steam store page's "Use OnlineFix" card.
     @MainActor
     public static func storeStatus(appID: Int) async -> OnlineFixStoreStatus {

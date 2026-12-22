@@ -111,8 +111,9 @@ struct LaunchTestTests {
 
     @Test
     func outcomeMessageDoesNotCarryRetiredTestFields() {
-        let outcome = FixService.Outcome(installed: true, testNote: "Converted dylibs passed the export probe.")
+        let outcome = FixService.Outcome(installed: true, testNote: "Install finished.")
         #expect(outcome.message.contains("OnlineFix installed"))
-        #expect(outcome.message.contains("export probe"))
+        #expect(outcome.message.contains("Install finished."))
+        #expect(!outcome.message.contains("OnlineFix launch test"))
     }
 }

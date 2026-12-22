@@ -1,6 +1,5 @@
 // Headless install-progress tracking. There is no separate progress window: the
-// store card and the app's status area show a percentage bar, and the converter
-// window keeps its own bar for the conversion step.
+// store card and the app's status area show a percentage bar.
 import Foundation
 
 public enum OnlineFixProgress {
@@ -20,19 +19,9 @@ public enum OnlineFixProgress {
             if let p = percent(in: text) { return 0.32 + 0.30 * Double(p) / 100 }
             return 0.32
         }
-        if lower.contains("preparing the dll") || lower.contains("preparing the onlinefix") {
-            return 0.66
-        }
-        if lower.contains("analyzing") || lower.contains("analyzed package")
-            || lower.contains("opening the converter") {
-            return 0.95
-        }
+        if lower.contains("preparing the onlinefix") { return 0.66 }
         if lower.contains("extracted ") { return 0.76 }
-        if lower.contains("package ready") || lower.contains("converter window opened")
-            || lower.contains("onlinefix installed") {
-            return 1.0
-        }
-        // Converter fallback (Windows/Wine) steps.
+        if lower.contains("onlinefix installed") { return 1.0 }
         if lower.contains("reading the fix") { return 0.04 }
         if lower.contains("reading ") { return 0.08 }
         if lower.contains("building the fix") { return 0.16 }
@@ -52,7 +41,6 @@ public enum OnlineFixProgress {
         if lower.contains("installing ") || lower.contains("patching") || lower.contains("putting ")
             || lower.contains("removing ") { return 0.75 }
         if lower.contains("signing ") { return 0.94 }
-        if lower.contains("converting ") { return 0.10 }
         return nil
     }
 

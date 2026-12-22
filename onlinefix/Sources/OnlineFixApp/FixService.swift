@@ -20,7 +20,7 @@ enum FixService {
         var keepRealAppID = false
         var error: String?
         var installed = false
-        /// Informational completion note for the converted dylib install path.
+        /// Informational completion note for a finished install.
         var testNote: String?
 
         var message: String {
@@ -185,8 +185,18 @@ enum FixService {
         // the fix record holds, so the fix counts as installed (and the game stays
         // routed as itself) and a repair can put them back.
         var macWritten: [String] = []
-        if plan.picoPark2, let bundle = latestScan.macBundle {
-            macWritten = try MacBundlePatch.setEnabled(true, app: bundle, auth: plan.photonAuth)
+        var originalMacApplied = false
+        if plan.macBuild, let bundle = latestScan.macBundle {
+            let original = SomeAppPhotonPatches.apply(
+                appID: appID, name: name, gameFolder: folder, bundle: bundle)
+            if let note = original.note { plan.notes.append(note) }
+            if original.applied {
+                originalMacApplied = true
+                outcome.photonTargets = original.photonIDs
+            } else if plan.picoPark2, MacBundlePatch.canPatch(bundle) {
+                macWritten = try MacBundlePatch.setEnabled(
+                    true, app: bundle, auth: plan.photonAuth)
+            }
         }
         var photonWritten: [String] = []
         let finalRoute = PhotonRoute.decide(
@@ -211,11 +221,18 @@ enum FixService {
         let onTheirNetwork = finalRoute.kind == .customUnlicensed
             || (finalRoute.installsOnlineFix && !finalRoute.sharedIDs.isEmpty)
         if plan.photonSwap, finalRoute.installsOnlineFix || onTheirNetwork {
-            let wanted = onTheirNetwork ? PhotonIDs.shared : [photonRealtime, photonVoice]
-            let report = PhotonPatch.autoPatch(in: folder, realtime: wanted[0],
-                                               voice: wanted.count > 1 ? wanted[1] : "")
-            photonWritten = report.written
-            outcome.photonTargets = report.targets
+            if originalMacApplied {
+                // The original SomeAppOnlineFix C patch already wrote PICO PARK 2's
+                // Quantum endpoint and auth branch. Do not layer the generic scanner
+                // over its signed metadata and binary.
+                plan.photonSwap = false
+            } else {
+                let wanted = onTheirNetwork ? PhotonIDs.shared : [photonRealtime, photonVoice]
+                let report = PhotonPatch.autoPatch(in: folder, realtime: wanted[0],
+                                                   voice: wanted.count > 1 ? wanted[1] : "")
+                photonWritten = report.written
+                outcome.photonTargets = report.targets
+            }
         } else if plan.photonSwap {
             plan.photonSwap = false
         }
@@ -256,8 +273,8 @@ enum FixService {
         recipe.notes.append(contentsOf: diagnosis.warnings.map { "\($0.code): \($0.title)." })
 
         // The Mac build's own files are not entries: its patch keeps the untouched
-        // copies beside them, and undo and repair go through MacBundlePatch, so the
-        // pack does not need a second copy of a 100 MB binary.
+        // copies beside them, and undo and repair go through the native patch code,
+        // so the pack does not need a second copy of a 100 MB binary.
         for wrote in applied.wrote {
             let url = folder.appendingPathComponent(wrote.relative)
             guard let values = try? url.resourceValues(forKeys: [.fileSizeKey]),
@@ -345,6 +362,13 @@ enum FixService {
                                         outcome: inout Outcome) -> Bool {
         guard recipe.picoPark2,
               let bundle = FixInstaller.nativeMacBundle(in: folder) else { return false }
+        let original = SomeAppPhotonPatches.apply(
+            appID: recipe.appID, name: recipe.name, gameFolder: folder, bundle: bundle)
+        if original.applied {
+            outcome.findings.removeAll { $0.code == "OF032" }
+            if let note = original.note { outcome.notes.append(note) }
+            return false
+        }
         let auth = recipe.photonAuth.flatMap(PhotonAuth.Mode.init(rawValue:))
         guard let written = try? MacBundlePatch.setEnabled(true, app: bundle, auth: auth),
               !written.isEmpty else { return false }
@@ -894,8 +918,7 @@ enum FixService {
     /// with the spelling and order from the CrossOver OnlineFix guide, including
     /// `dnet` and `steam_api64` even when the game does not import every name.
     private static func launchAssignments(recipe: FixRecipe, folder: URL) -> [String] {
-        // A native Mac build was converted to dylibs and launched natively; Wine
-        // override assignments would make macOS reject the launch options.
+        // A native Mac build takes only its Photon/bundle patch, not Wine overrides.
         guard recipe.macBuild != true else { return [] }
         return WineOverride.launchAssignments
     }

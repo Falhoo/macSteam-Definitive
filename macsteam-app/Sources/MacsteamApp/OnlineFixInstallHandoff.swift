@@ -1,8 +1,8 @@
 // The Steam store card runs in a windowless helper process (`--hubcap-store-bridge`),
-// so it cannot create the install progress window or the DLL → dylib converter window.
-// It hands the install to the windowed macSteam app through small files, just like
-// FixesHandoff does for the Fixes pane, and relays each progress line back to the
-// store card while the windowed app owns the visible windows.
+// so it cannot run the visible OnlineFix operation itself. It hands the install to
+// the windowed macSteam app through small files, just like FixesHandoff does for
+// the Fixes pane, and relays each progress line back to the store card while the
+// windowed app owns the operation.
 import AppKit
 import Foundation
 import Darwin
@@ -48,8 +48,8 @@ enum OnlineFixInstallHandoff {
 
     /// Runs an OnlineFix install in the windowed app and waits for its outcome.
     /// Called from the headless store bridge when the store page's Install button
-    /// is used. The actual operation (and its visible progress/converter windows)
-    /// runs in the windowed macSteam process on the same machine.
+    /// is used. The actual operation (and inline progress updates) runs in the
+    /// windowed macSteam process on the same machine.
     @MainActor
     static func runFromStoreBridge(appID: Int, name: String,
                                    folderName: String? = nil, confirmed: Bool,

@@ -459,8 +459,8 @@ private final class HubcapStorePage {
                     : "That is not a Steam AppID macSteam can route."
                 response = reply
             case "onlinefix-install":
-                // The store bridge is headless; the windowed app owns the progress
-                // and converter windows, so hand the work to it and relay its steps.
+                // The store bridge is headless; the windowed app owns the install
+                // operation, so hand the work to it and relay its progress.
                 let outcome = await OnlineFixInstallHandoff.runFromStoreBridge(
                     appID: request.appID,
                     name: request.name ?? "",
