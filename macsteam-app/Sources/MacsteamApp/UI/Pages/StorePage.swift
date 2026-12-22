@@ -22,9 +22,11 @@ final class StoreModel: ObservableObject {
     }
 
     struct OnlineProbe: Equatable {
+        let state: String
         let available: Bool
         let gdk: Bool
         let folder: String?
+        let message: String?
     }
 
     // MARK: Dependencies
@@ -614,9 +616,10 @@ final class StoreModel: ObservableObject {
     private func probeOnlineFix(appID: Int, name: String, force: Bool) async -> OnlineProbe {
         if !force, let cached = onlineProbes[appID] { return cached }
         let result = await OnlineFixEmbed.probeFix(name: name)
-        let probe = OnlineProbe(available: result.available, gdk: result.gdk,
-                                folder: result.folder)
-        onlineProbes[appID] = probe
+        let probe = OnlineProbe(state: result.state, available: result.available,
+                                gdk: result.gdk, folder: result.folder,
+                                message: result.message)
+        if result.state != "error" { onlineProbes[appID] = probe }
         return probe
     }
 
@@ -657,11 +660,18 @@ final class StoreModel: ObservableObject {
             text += " " + issue
         }
         if let probe = onlineProbe {
-            if !probe.available {
-                text += " No OnlineFix upload was found on online-fix.me for this game."
+            if probe.state == "error" {
+                text += " Couldn't check online-fix.me" + (probe.message.map { ": " + $0 } ?? ".")
+            } else if probe.state == "gdk_only" {
+                text += " OnlineFix lists only a GDK package for this game, which may not work."
+            } else if !probe.available {
+                text += probe.message.map { " " + $0 }
+                    ?? " No OnlineFix archive was found on online-fix.me for this game."
             } else if probe.gdk || status.gdkRestricted {
                 text += " OnlineFix lists a fix, but this game uses the Microsoft Store (GDK) "
                     + "runtime, so the fix may not work."
+            } else {
+                text += " OnlineFix is available on online-fix.me for this game."
             }
         }
         return text
@@ -672,6 +682,7 @@ final class StoreModel: ObservableObject {
         if !status.gameInstalled { return .warn }
         if status.fixInstalled && status.photonIssue == nil { return .ok }
         if status.photonIssue != nil { return .warn }
+        if onlineProbe?.state == "error" { return .warn }
         if onlineProbe?.available == false { return .warn }
         if onlineProbe?.gdk == true || status.gdkRestricted { return .warn }
         return .neutral

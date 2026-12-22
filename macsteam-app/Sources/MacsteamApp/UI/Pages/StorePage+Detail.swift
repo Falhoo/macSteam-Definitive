@@ -518,7 +518,13 @@ struct StoreDetailView: View {
                         }
                     }
                     if let probe = model.onlineProbe {
-                        if probe.available {
+                        if probe.state == "error" {
+                            StorePill(text: "Check failed", symbol: "exclamationmark.triangle",
+                                      tint: .orange)
+                        } else if probe.state == "gdk_only" {
+                            StorePill(text: "GDK package only", symbol: "exclamationmark.triangle",
+                                      tint: .orange)
+                        } else if probe.available {
                             StorePill(text: probe.gdk ? "Fix found (GDK)" : "Fix found",
                                       symbol: "arrow.down.circle.fill",
                                       tint: probe.gdk ? .orange : .blue)

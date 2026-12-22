@@ -18,6 +18,7 @@
     // Whether macSteam has this app in its config, which is what the Remove button acts on.
     let configured = false;
     let onlineRoot, onlineButton, onlineStatus, onlineDesc, onlineNote, onlineChoices, onlineConfirmRow;
+    let onlineVerdictNode, onlineVerdictRetry;
     // Inline percentage bar shown in the card while an install runs.
     let onlineProgress, onlineProgressFill, onlineProgressLabel;
     // Shown for the whole install: the download and unpack are tied to this page.
@@ -35,10 +36,18 @@
     let onlineNative = false;
     // A Mac build whose only fix is the AppID 480 routing, and that routing is on.
     let onlineRouteInstalled = false;
-    // What online-fix.me has for this page's game, asked once before any install.
-    let onlineProbe = null;
-    let onlineProbeFor = 0;
+    // What online-fix.me has for this page's game, checked on page load for
+    // both installed and uninstalled titles. Only a completed check replaces
+    // the current state; a failed request can be retried on the same page.
+    // This page can serve one app at a time; a full page load starts a fresh
+    // scan so changes on online-fix.me are seen on the next visit.
+    let onlineScan = { state: 'checking', available: false, gdk: false,
+                       message: '', folder: '' };
+    let onlineProbeName = '';
     let onlineProbeBusy = false;
+    let onlineProbeForceQueued = false;
+    let onlineGameName = '';
+    const onlineProbeCache = new Map();
     // MacGameFix: Mathias Kowoll's fix for this game, and the recomp build for the
     // titles that carry one. Both are installed by the macSteam app's copy of it,
     // so the buttons here are the same ones its own Game Fixes page has.
@@ -162,6 +171,7 @@
                     ? 'macSteam did not answer. Quit and reopen macSteam Config, then try again.'
                     : 'macSteam did not respond. Open macSteam Config and try again.' });
             }, action === 'onlinefix-install' ? 600000
+                : action === 'onlinefix-probe' ? 45000
                 : action === 'open-library' ? 120000 : 180000);
             pending.set(id, { resolve, timer });
             bridge(JSON.stringify({ id, appID, action, fixID, name: name || '', folder: folder || '',
@@ -601,6 +611,8 @@
         onlineRouteRow = null;
         onlineReroute?.remove();
         onlineReroute = null;
+        onlineVerdictRetry?.remove();
+        onlineVerdictRetry = null;
         onlineSignature = '';
     }
     // When online-fix.me has no folder under the exact name, the reply carries the
@@ -809,10 +821,13 @@
             usesSDR: !!result.usesSteamNetworking,
             keepID: !!result.keepRealAppID,
             photon: result.photonIssue || '',
-            gdk: !!result.gdkRestricted || !!(onlineProbe && onlineProbe.gdk),
+            gdk: !!result.gdkRestricted || !!onlineGdk,
             overlayStub: !!result.overlayStub,
             free: !!freeGame,
-            probe: onlineProbe ? [!!onlineProbe.available, !!onlineProbe.gdk] : null,
+            name: onlineProbeName,
+            probe: [onlineScan.state, onlineScan.available, onlineScan.gdk,
+                    onlineScan.message, onlineScan.folder],
+            game: onlineGameName,
             nativeMac: !!result.nativeMacBuild,
             windows: !!result.windowsBuildInstalled,
             build: result.buildInUse || '',
@@ -845,7 +860,9 @@
         onlineGameInstalled = !!result.gameInstalled;
         onlineUsesSDR = !!result.usesSteamNetworking;
         onlineKeepID = !!result.keepRealAppID;
-        onlineGdk = !!result.gdkRestricted || !!(onlineProbe && onlineProbe.gdk);
+        onlineGdk = !!result.gdkRestricted || !!onlineGdk
+            || !!(onlineScan && (onlineScan.gdk || onlineScan.state === 'gdk_only'))
+            || !!onlineProbeCache.get(onlineProbeName)?.gdk;
         onlineFree = !!freeGame;
         onlineOverlay = !!result.overlayStub;
         // "Windows version installed" only means something for a game Steam also sells
@@ -948,31 +965,19 @@
         // R.E.P.O.'s Photon app is stored in the game's asset file. When OnlineFix's
         // default app is overloaded, a pair the player supplies can be written there,
         // the same patch the original OnlineFix Manager offers.
-        // Nothing installed yet: ask online-fix.me what exists for this game, so a GDK
-        // package is warned about before anything is downloaded.
-        if (!result.fixInstalled && onlineProbeFor !== appID && !onlineProbeBusy) {
-            onlineProbeBusy = true;
-            const requestedApp = appID;
-            void request('onlinefix-probe', null, gameName()).then(reply => {
-                onlineProbeBusy = false;
-                if (requestedApp !== appID || reply.error) return;
-                onlineProbeFor = requestedApp;
-                onlineProbe = { available: !!reply.available, gdk: !!reply.gdk };
-                void loadOnlineFix();
-            });
-        }
-        // Say what the probe found, once it has answered.
-        if (onlineProbeFor === appID && onlineProbe && !result.fixInstalled && !onlineProbe.gdk
-            && !onlineNative && result.gameInstalled) {
-            const found = document.createElement('div');
-            found.style.cssText = 'font-size:11px;margin-top:8px;max-width:560px;line-height:1.4;'
-                + (onlineProbe.available ? 'color:#a4d007' : 'color:#8f98a0');
-            found.textContent = onlineProbe.available
-                ? 'OnlineFix has a fix for this game; its files are laid out automatically '
-                  + 'when you install it.'
-                : 'No OnlineFix folder was found for this game on online-fix.me.';
-            onlineRoot.appendChild(found);
-        }
+        // Check online-fix.me when this Store page's card is mounted,
+        // regardless of whether the game is installed or what kind of build it
+        // has. Show the current state immediately, then the scan's result.
+        const verdict = document.createElement('div');
+        verdict.id = 'macsteam-onlinefix-scan';
+        verdict.setAttribute('role', 'status');
+        verdict.setAttribute('aria-live', 'polite');
+        verdict.style.cssText = 'font-size:12px;margin-top:8px;max-width:560px;'
+            + 'line-height:1.45';
+        verdict.hidden = true;
+        onlineVerdictNode = verdict;
+        onlineRoot.appendChild(verdict);
+        ensureOnlineProbe(gameName());
         // The identity Steam starts this game with, for the games that can take fix
         // files. A Mac build is not one of them: its Install button is the routing,
         // so the card gets no separate route button for it.
@@ -1043,8 +1048,12 @@
             onlineRoot.appendChild(photon);
         }
         onlineStatus = document.createElement('div');
+        onlineStatus.className = 'macsteam-onlinefix-status';
         onlineStatus.setAttribute('role', 'status');
-        onlineStatus.setAttribute('aria-live', 'polite');
+        // The verdict line above announces changes to the scan; letting this
+        // second live region go first would announce "Checking" instead of an
+        // install result that lands right after it.
+        onlineStatus.setAttribute('aria-live', 'off');
         onlineStatus.style.cssText = 'font-size:12px;color:#acb2b8;margin-top:6px';
         if (!result.gameInstalled) {
             onlineStatus.style.color = '#e8a54b';
@@ -1081,6 +1090,133 @@
         applyOnlineCard();
         if (onlineNative) scheduleWindowsPoll();
     }
+    function normalizeProbeState(reply) {
+        if (!reply || reply.state === 'error' || reply.error) {
+            return { state: 'error', available: false, gdk: false,
+                     message: reply?.message || reply?.error || 'Try again.' };
+        }
+        if (reply.state === 'available' || reply.state === 'unavailable'
+            || reply.state === 'gdk_only' || reply.state === 'checking') {
+            return reply;
+        }
+        return null;
+    }
+    function ensureOnlineProbe(name = gameName(), force = false) {
+        const normalizedName = String(name || '').trim().toLowerCase();
+        onlineGameName = name;
+        if (!onlineRoot) return;
+        if (!normalizedName) {
+            if (onlineVerdictNode) {
+                const fallbackName = appID ? 'App ' + appID : '';
+                if (!fallbackName) return;
+                name = fallbackName;
+            } else return;
+        }
+        const lookupName = String(name || '').trim();
+        const lookupKey = lookupName.toLowerCase();
+        if (onlineVerdictNode) onlineVerdictNode.hidden = false;
+        if (!force && onlineProbeName === lookupKey) {
+            if (onlineScan.state === 'checking' && !onlineProbeBusy) {
+                ensureOnlineProbe(lookupName, true);
+                return;
+            }
+            paintOnlineVerdict();
+            return;
+        }
+        const cached = force ? null : onlineProbeCache.get(lookupKey);
+        if (cached) {
+            onlineScan = { ...cached };
+            onlineProbeName = lookupKey;
+            if (onlineScan.state === 'available' || onlineScan.state === 'gdk_only') {
+                onlineGdk = onlineGdk || onlineScan.gdk;
+                void loadOnlineFix();
+            }
+            paintOnlineVerdict();
+            return;
+        }
+        onlineScan = { state: 'checking', available: false, gdk: false, message: '' };
+        onlineProbeName = lookupKey;
+        paintOnlineVerdict();
+        if (onlineProbeBusy) {
+            onlineProbeForceQueued = true;
+            return;
+        }
+        onlineProbeBusy = true;
+        onlineProbeForceQueued = false;
+        void request('onlinefix-probe', null, lookupName).then(reply => {
+            onlineProbeBusy = false;
+            const result = normalizeProbeState(reply);
+            const scanned = result
+                ? { state: result.state, available: !!result.available,
+                    gdk: !!result.gdk, message: result.message || '',
+                    folder: result.folder || '' }
+                : { state: 'error', available: false, gdk: false,
+                    message: 'online-fix.me returned an unexpected response. Try again.' };
+            // A reply without any real state is a failed check, never a No.
+            if (scanned.state === 'checking') {
+                scanned.state = 'error';
+                scanned.message = 'online-fix.me did not return a result. Try again.';
+            }
+            if (scanned.state === 'available' || scanned.state === 'unavailable'
+                || scanned.state === 'gdk_only') {
+                onlineProbeCache.set(lookupKey, { ...scanned });
+            }
+            // Page navigation may have cached another game while this lookup
+            // was in flight. Only present the answer if that game is not one.
+            if (onlineProbeName !== lookupKey) {
+                const queued = onlineProbeForceQueued;
+                onlineProbeForceQueued = false;
+                if (!queued && onlineProbeCache.has(onlineProbeName)) return;
+                ensureOnlineProbe(onlineGameName, queued);
+                return;
+            }
+            onlineProbeForceQueued = false;
+            onlineScan = scanned;
+            if (onlineScan.state === 'available' || onlineScan.state === 'gdk_only') {
+                onlineGdk = onlineGdk || onlineScan.gdk;
+                paintOnlineVerdict();
+                void loadOnlineFix();
+            } else {
+                paintOnlineVerdict();
+            }
+        });
+    }
+    function paintOnlineVerdict() {
+        if (!onlineVerdictNode) return;
+        const probe = onlineScan;
+        let text = '';
+        let color = '#acb2b8';
+        if (!probe || probe.state === 'checking') {
+            text = 'Checking online-fix.me for this game…';
+        } else if (probe.state === 'error') {
+            text = "Couldn't check online-fix.me for this game"
+                + (probe.message ? ': ' + probe.message : '.');
+            color = '#e8a54b';
+        } else if (probe.state === 'gdk_only') {
+            text = 'OnlineFix on online-fix.me only has a GDK package for this game; '
+                + 'it may not work.';
+            color = '#e8a54b';
+        } else if (probe.state === 'available') {
+            text = 'OnlineFix is available on online-fix.me for this game.';
+            color = '#a4d007';
+        } else {
+            text = probe.message || 'No OnlineFix archive was found on online-fix.me for this game.';
+        }
+        onlineVerdictNode.style.color = color;
+        onlineVerdictNode.textContent = text;
+        onlineVerdictNode.hidden = false;
+        if (probe?.state === 'error' && !onlineVerdictRetry) {
+            onlineVerdictRetry = actionButton('Try again', () => {
+                onlineProbeCache.delete(onlineProbeName);
+                ensureOnlineProbe(gameName(), true);
+            });
+            onlineVerdictRetry.style.marginLeft = '8px';
+            onlineVerdictNode.appendChild(onlineVerdictRetry);
+        } else if (probe?.state !== 'error' && onlineVerdictRetry) {
+            onlineVerdictRetry.remove();
+            onlineVerdictRetry = null;
+        }
+    }
     async function loadOnlineFix() {
         if (onlineBusy || onlineLoading) return;
         onlineLoading = true;
@@ -1088,7 +1224,9 @@
         const result = await request('onlinefix-status');
         onlineLoading = false;
         if (requestedApp !== appID) return;
-        if (result.error || result.inList === undefined) return;
+        if (result.error || result.inList === undefined) {
+            return;
+        }
         renderOnlineFix(result);
     }
     async function uninstallOnlineFix() {
@@ -1635,9 +1773,14 @@
             onlineOverlay = false;
             onlineNative = false;
             onlineNativeTool = '';
-            onlineProbe = null;
-            onlineProbeFor = 0;
-            onlineProbeBusy = false;
+            onlineProbeCache.clear();
+            onlineVerdictRetry?.remove();
+            onlineScan = { state: 'checking', available: false, gdk: false,
+                           message: '', folder: '' };
+            onlineProbeName = '';
+            onlineProbeForceQueued = false;
+            onlineGameName = '';
+            onlineVerdictNode = null;
             onlineNativeWarning = null;
             onlineRouteRow = null;
             onlineConfirmRow = null;
@@ -1671,8 +1814,16 @@
         if (root) {
             const settled = after ? root.previousElementSibling === host
                                    : root.parentElement === host && host.firstElementChild === root;
-            if (settled) return;
-            if (after) host.after(root); else host.prepend(root);
+            if (!settled) {
+                if (after) host.after(root); else host.prepend(root);
+            }
+            // Steam can navigate between apps without replacing the host. The
+            // existing card is already mounted, but it still belongs to the new
+            // app, and it needs its own initial status and online-fix.me scan.
+            if (!busy) void refresh();
+            void loadFixes();
+            void loadOnlineFix();
+            void loadMacGameFix();
             return;
         }
         root = document.createElement('div');
@@ -1745,7 +1896,13 @@
         void loadOnlineFix();
         void loadMacGameFix();
     }
-    new MutationObserver(mount).observe(document, { childList: true, subtree: true });
+    new MutationObserver(() => {
+        mount();
+        if (!appID || !root?.isConnected) return;
+        // The store may replace the title after the card first mounted. Check
+        // the title that is now on the page, not a stale placeholder heading.
+        if (gameName() !== onlineGameName) ensureOnlineProbe(gameName());
+    }).observe(document, { childList: true, characterData: true, subtree: true });
     window.addEventListener('popstate', mount);
     // Returning from Steam's install dialog (or an uninstall) must update the card.
     window.addEventListener('focus', () => {
@@ -1754,6 +1911,7 @@
         // The game may have been updated, uninstalled or wiped while the user was away.
         if (!fixBusy) void loadFixes();
         if (!onlineBusy) void loadOnlineFix();
+        if (gameName() !== onlineGameName) ensureOnlineProbe(gameName());
     });
     window.navigation?.addEventListener('currententrychange', mount);
     mount();

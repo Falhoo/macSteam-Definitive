@@ -140,10 +140,28 @@ public enum OnlineFixEmbed {
     }
 
     /// What online-fix.me has for a game, for the store card before anything is
-    /// installed: a fix at all, and whether it is the GDK build.
-    public static func probeFix(name: String) async -> (available: Bool, gdk: Bool, folder: String?) {
+    /// installed: an exact fix, a GDK-only package, no fix, or an explicit
+    /// failed check. `available` stays true only when the package is reported.
+    public struct StoreProbe: Codable, Sendable {
+        public let state: String
+        public let available: Bool
+        public let gdk: Bool
+        public let folder: String?
+        public let message: String?
+    }
+
+    public static func probeFix(name: String) async -> StoreProbe {
         let probe = await FixSource.probe(name: name)
-        return (probe.available, probe.gdk, probe.folder)
+        let state: String
+        switch probe.state {
+        case .checking: state = "checking"
+        case .available: state = "available"
+        case .unavailable: state = "unavailable"
+        case .gdkOnly: state = "gdk_only"
+        case .error: state = "error"
+        }
+        return StoreProbe(state: state, available: probe.state == .available,
+                          gdk: probe.gdk, folder: probe.folder, message: probe.message)
     }
 
     /// The newest NotProton compatibility tool Steam has installed, so the store

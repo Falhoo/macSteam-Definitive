@@ -62,7 +62,14 @@ function page() {
     const buttons = () => card() ? card().querySelectorAll('button') : [];
     const labels = () => buttons().map(b => b.children[0].textContent).sort();
     // The status line sits inside the card's rows box, so search the whole card.
-    const status = () => card().querySelectorAll('div').find(c => c.role === 'status');
+    // The primary status line sits inside the card's rows box. OnlineFix has its
+    // own status element in a different card, so search the whole OnlineFix card
+    // there if the requested id belongs to it.
+    const status = id => (id === 'macsteam-onlinefix'
+        ? host.children.find(c => c.id === id)
+        : card()).querySelectorAll('div').find(c => c.role === 'status');
+    const onlineStatus = () => host.children.find(c => c.id === 'macsteam-onlinefix')
+        .querySelectorAll('div').find(c => c.className === 'macsteam-onlinefix-status');
     const focus = () => events.focus.forEach(fn => fn());
     return { sent, answer, buttons, labels, status, focus, host, window };
 }
@@ -198,9 +205,14 @@ const oneFix = flags => ({ gameInstalled: true, manifestInstalled: false,
     progressPage.window.__macsteamOnlineFix.progress('Editing the game files…', 0.68);
     assert.equal(refreshedBar.hidden, false, 'bar remains visible after late progress');
     assert.equal(refreshedBar.querySelectorAll('span')[0].textContent, '100%', 'late progress cannot lower the completed bar');
-    const onlineStatus = refreshedCard.querySelectorAll('div').find(c => c.role === 'status');
-    assert.match(onlineStatus.textContent, /OnlineFix installed for Buckshot Roulette/);
-    assert.ok(!onlineStatus.textContent.includes('OF060'), 'no stale saved test verdict is shown');
+    // The first role=status is the online-fix.me verdict; install messaging
+    // lives in the separate .macsteam-onlinefix-status line.
+    const installStatus = refreshedCard.querySelectorAll('div')
+        .find(c => c.className === 'macsteam-onlinefix-status');
+    const cardText = text(refreshedCard);
+    assert.match(cardText, /OnlineFix installed for Buckshot Roulette/);
+    assert.ok(installStatus && !installStatus.textContent.includes('OF060'),
+        'no stale saved test verdict is shown');
     const onlineButtons = refreshedCard.querySelectorAll('button').map(b => b.children[0].textContent);
     assert.ok(onlineButtons.includes('Reinstall') && onlineButtons.includes('Uninstall'),
         'installed card offers Reinstall and Uninstall');
@@ -228,7 +240,8 @@ const oneFix = flags => ({ gameInstalled: true, manifestInstalled: false,
     await noFolder.answer('onlinefix-status', { inList: false, fixInstalled: false, gameInstalled: false });
     const noFolderCard = noFolder.host.children.find(c => c.id === 'macsteam-onlinefix');
     assert.ok(noFolderCard, 'OnlineFix card is shown without a game folder');
-    const noFolderStatus = noFolderCard.querySelectorAll('div').find(c => c.role === 'status');
+    const noFolderStatus = noFolderCard.querySelectorAll('div')
+        .find(c => c.className === 'macsteam-onlinefix-status');
     assert.equal(noFolderStatus.textContent,
         'theres no folder right now, install the game first, then we can add the fix');
     assert.equal(noFolderStatus.style.color, '#e8a54b', 'the missing-folder message is orange');
@@ -253,7 +266,8 @@ const oneFix = flags => ({ gameInstalled: true, manifestInstalled: false,
         { error: 'Extraction failed: bad password' });
     await flush(); await failingOnline;
     assert.equal(failBar.hidden, true, 'progress bar hides on failure');
-    const failStatus = failCard.querySelectorAll('div').find(c => c.role === 'status');
+    const failStatus = failCard.querySelectorAll('div')
+        .find(c => c.className === 'macsteam-onlinefix-status');
     assert.match(failStatus.textContent, /OnlineFix failed — Extraction failed/);
 
     console.log('Store fixes UI: passed (install outcome, undo/reinstall states, stale Undo gone, privacy button, OnlineFix tag, inline percentage bar reaches 100%)');

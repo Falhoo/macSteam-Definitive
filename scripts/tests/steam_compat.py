@@ -38,6 +38,8 @@ CHECKS = [
     ('Store game-fixes card UI', ['node', str(here / 'store_fixes_ui.cjs')],
      ['macsteam-app/Sources/MacsteamApp/Resources/hubcap-store.js'],
      ('macsteam-app/Sources/MacsteamApp/Resources/hubcap-store.js', 'macsteam-fixes')),
+    ('Store OnlineFix scan UI', ['node', str(here / 'store_onlinefix_scan_ui.cjs')],
+     ['macsteam-app/Sources/MacsteamApp/Resources/hubcap-store.js'], None),
 ]
 
 build = steam_bundle.build()

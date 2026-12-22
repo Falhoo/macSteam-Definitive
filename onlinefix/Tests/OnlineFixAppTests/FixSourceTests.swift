@@ -4,6 +4,130 @@ import Foundation
 import Testing
 @testable import OnlineFixApp
 
+private func listingHTML(_ names: String...) -> String {
+    "<html><body><a href=\"../\">../</a>"
+        + names.map { name in "<a href=\"\(name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name)\">\(name)</a>" }
+            .joined()
+        + "</body></html>"
+}
+
+@Suite(.serialized)
+struct FixSourceProbeTests {
+    @Test
+    func exactFixIsFoundWithoutSearchingAnotherTitle() async {
+        let old = FixSource.listingTransport
+        defer { FixSource.listingTransport = old }
+        let calls = Box<[String]>([])
+        FixSource.listingTransport = { request in
+            // URL.path keeps the directory separator; decode the encoded name separately.
+            let path = (request.url!.path.removingPercentEncoding ?? request.url!.path)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+            calls.update { $0.append(path) }
+            if path == "uploads/portal 2/fix repair" {
+                let page = listingHTML("Portal2_Fix_Repair.zip")
+                return (Data(page.utf8), HTTPURLResponse(url: request.url!, statusCode: 200,
+                                                       httpVersion: "HTTP/1.1", headerFields: nil)!)
+            }
+            if path == "uploads/portal 2" {
+                let page = listingHTML("Fix Repair/", "Portal.2.Build.rar")
+                return (Data(page.utf8), HTTPURLResponse(url: request.url!, statusCode: 200,
+                                                       httpVersion: "HTTP/1.1", headerFields: nil)!)
+            }
+            return (Data(), HTTPURLResponse(url: request.url!, statusCode: 404,
+                                           httpVersion: "HTTP/1.1", headerFields: nil)!)
+        }
+        let result = await FixSource.probe(name: "Portal 2")
+        #expect(result.state == .available)
+        #expect(result.folder?.lowercased() == "portal 2")
+        #expect(calls.snapshot.allSatisfy { $0.hasPrefix("uploads/portal 2") })
+        #expect(calls.snapshot.count == 2)
+    }
+
+    @Test
+    func missingListingIsDefinitiveButHTTPFailureIsRetryable() async {
+        let old = FixSource.listingTransport
+        defer { FixSource.listingTransport = old }
+        let mode = Box("missing")
+        FixSource.listingTransport = { request in
+            let code = mode.snapshot == "missing" ? 404 : 503
+            return (Data(), HTTPURLResponse(url: request.url!, statusCode: code,
+                                           httpVersion: "HTTP/1.1", headerFields: nil)!)
+        }
+        let noFix = await FixSource.probe(name: "No OnlineFix Here")
+        #expect(noFix.state == .unavailable)
+        #expect(noFix.message != nil)
+        mode.set("failed")
+        let failed = await FixSource.probe(name: "Temporary Lookup Failure")
+        #expect(failed.state == .error)
+        #expect(failed.message?.contains("503") == true)
+        mode.set("missing")
+        let retry = await FixSource.probe(name: "Temporary Lookup Failure")
+        #expect(retry.state == .unavailable)
+    }
+
+    @Test
+    func fullGameArchiveWithoutFixIsNotAnAvailableFix() async {
+        let old = FixSource.listingTransport
+        defer { FixSource.listingTransport = old }
+        FixSource.listingTransport = { request in
+            let page = listingHTML("Game.Build.rar", "readme.txt")
+            return (Data(page.utf8), HTTPURLResponse(url: request.url!, statusCode: 200,
+                                                   httpVersion: "HTTP/1.1", headerFields: nil)!)
+        }
+        let result = await FixSource.probe(name: "Full Game Only")
+        #expect(result.state == .unavailable)
+        #expect(!result.available)
+        #expect(result.message?.contains("no OnlineFix archive") == true)
+    }
+
+    @Test
+    func gdkOnlyPackageIsMarkedAsGdkNotAvailableForNormalInstall() async {
+        let old = FixSource.listingTransport
+        defer { FixSource.listingTransport = old }
+        FixSource.listingTransport = { request in
+            let page = request.url!.path.lowercased().contains("fix")
+                ? listingHTML("Game_Fix_GDK.zip")
+                : listingHTML("Fix Repair/")
+            return (Data(page.utf8), HTTPURLResponse(url: request.url!, statusCode: 200,
+                                                   httpVersion: "HTTP/1.1", headerFields: nil)!)
+        }
+        let result = await FixSource.probe(name: "GDK Game")
+        #expect(result.state == .gdkOnly)
+        #expect(result.available)
+        #expect(result.gdk)
+    }
+
+    @Test
+    func fixFolderErrorFailsTheProbeInsteadOfClaimingNoFix() async {
+        let old = FixSource.listingTransport
+        defer { FixSource.listingTransport = old }
+        FixSource.listingTransport = { request in
+            let code = request.url!.path.lowercased().contains("fix") ? 503 : 200
+            let page = code == 200 ? listingHTML("Fix Repair/") : ""
+            return (Data(page.utf8), HTTPURLResponse(url: request.url!, statusCode: code,
+                                                   httpVersion: "HTTP/1.1", headerFields: nil)!)
+        }
+        let result = await FixSource.probe(name: "Folder Check Fails")
+        #expect(result.state == .error)
+        #expect(result.message?.contains("503") == true)
+    }
+}
+
+private final class Box<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: T
+    init(_ value: T) { self.value = value }
+    func update(_ body: (inout T) -> Void) {
+        lock.lock(); defer { lock.unlock() }; body(&value)
+    }
+    func set(_ newValue: T) {
+        lock.lock(); defer { lock.unlock() }; value = newValue
+    }
+    var snapshot: T {
+        lock.lock(); defer { lock.unlock() }; return value
+    }
+}
+
 @Suite
 struct FixSourceTests {
 

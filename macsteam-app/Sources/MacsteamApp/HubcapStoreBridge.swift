@@ -397,11 +397,12 @@ private final class HubcapStorePage {
                             : "Steam only takes this setting from its own UI."),
                 ]
             case "onlinefix-probe":
-                // Before an install: does online-fix.me have a fix, and is it the GDK
-                // package that cannot run here?
+                // An explicit check on page load and before an install. Include the
+                // distinction between no fix and a request that did not complete.
                 let probe = await OnlineFixEmbed.probeFix(name: request.name ?? "")
-                response = ["available": probe.available, "gdk": probe.gdk,
-                            "folder": probe.folder ?? ""]
+                response = ["state": probe.state, "available": probe.available,
+                            "gdk": probe.gdk, "folder": probe.folder ?? "",
+                            "message": probe.message ?? ""]
             case "onlinefix-route":
                 // "still route my game through spacewar": no files, just the identity
                 // Steam starts it with. Works for a game that has no OnlineFix at all.

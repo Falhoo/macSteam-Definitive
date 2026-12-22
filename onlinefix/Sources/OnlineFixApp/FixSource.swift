@@ -34,6 +34,15 @@ enum FixSource {
         return URLSession(configuration: configuration)
     }()
 
+    // The uploads server's auth cookie lives in the same session. Tests supply
+    // the raw listing response below without touching that shared session or
+    // making real network requests.
+    static var listingTransport: (@Sendable (URLRequest) async throws -> (Data, URLResponse))? {
+        get { listingTransportBox.transport }
+        set { listingTransportBox.transport = newValue }
+    }
+    private static let listingTransportBox = ListingTransportBox()
+
     private static func attachCookies(to request: inout URLRequest, for url: URL) {
         let cookies = HTTPCookieStorage.shared.cookies(for: url) ?? []
         guard !cookies.isEmpty else { return }
@@ -51,16 +60,49 @@ enum FixSource {
         _ = try? await session.data(for: request)
     }
 
-    static func html(_ url: URL) async throws -> String {
+    /// HTTP outcome for a listing request. Only 404 is proof that a folder is
+    /// not published; an auth, rate-limit, server, or network error is a failed
+    /// check, never a negative answer.
+    enum ListingError: Error, Equatable, Sendable {
+        case notFound
+        case failed(String)
+    }
+
+    static func listing(_ url: URL, timeout: TimeInterval = 30) async throws -> String {
         var request = URLRequest(url: url)
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-        request.timeoutInterval = 30
+        request.timeoutInterval = timeout
         attachCookies(to: &request, for: url)
-        let (data, response) = try await session.data(for: request)
-        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            throw ManagerError("online-fix.me returned HTTP \(http.statusCode) for \(url.lastPathComponent)")
+        let data: Data
+        let response: URLResponse
+        do {
+            if let transport = Self.listingTransport {
+                (data, response) = try await transport(request)
+            } else {
+                (data, response) = try await session.data(for: request)
+            }
+        } catch let error as URLError where error.code == .timedOut {
+            throw ListingError.failed("online-fix.me timed out. Try again.")
+        } catch {
+            throw ListingError.failed("Could not connect to online-fix.me. Check your connection and try again.")
+        }
+        if let http = response as? HTTPURLResponse {
+            if http.statusCode == 404 { throw ListingError.notFound }
+            guard (200..<300).contains(http.statusCode) else {
+                throw ListingError.failed("online-fix.me returned HTTP \(http.statusCode). Try again.")
+            }
         }
         return String(decoding: data, as: UTF8.self)
+    }
+
+    static func html(_ url: URL) async throws -> String {
+        do {
+            return try await listing(url)
+        } catch ListingError.notFound {
+            throw ManagerError("online-fix.me returned HTTP 404 for \(url.lastPathComponent)")
+        } catch ListingError.failed(let message) {
+            throw ManagerError(message)
+        }
     }
 
     static func entries(in html: String, base: URL) -> [Entry] {
@@ -377,43 +419,90 @@ enum FixSource {
 
     /// What a store page can know about a game before anything is installed: whether
     /// online-fix.me has a fix for it, and whether that fix is the Microsoft Store
-    /// (GDK) build, which cannot run under Wine. One or two requests, cached by name.
+    /// (GDK) build. Network errors are not cached, so a retry can actually recheck.
     struct Probe: Sendable {
-        let available: Bool
+        enum State: Sendable { case checking, available, unavailable, gdkOnly, error }
+
+        let state: State
         let gdk: Bool
         let folder: String?
+        let message: String?
+
+        var available: Bool { state == .available || state == .gdkOnly }
+        var checked: Bool { state == .available || state == .unavailable || state == .gdkOnly }
+        static let pending = Probe(state: .checking, gdk: false, folder: nil, message: nil)
     }
 
-    private static var probes: [String: Probe] = [:]
+    private static let probeCache = ProbeCache()
 
+    private static func cachedProbe(for name: String) async -> Probe? {
+        await probeCache.value(for: normalize(name))
+    }
+
+    private static func cacheProbe(_ result: Probe, for name: String) async {
+        await probeCache.store(result, for: normalize(name))
+    }
+
+    /// Check the title and its standard spelling variants. A folder that has
+    /// files but no fix archive is not evidence of a usable fix; it is reported
+    /// as unavailable instead of implying an installable package.
     static func probe(name: String) async -> Probe {
-        let key = normalize(name)
-        if let known = probes[key] { return known }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return Probe(available: false, gdk: false, folder: nil) }
+        guard !trimmed.isEmpty else {
+            return Probe(state: .unavailable, gdk: false, folder: nil,
+                         message: "No game title is available on the Steam page.")
+        }
+        if let known = await cachedProbe(for: trimmed) { return known }
 
         for variant in nameVariants(trimmed) {
             let url = folderURL(named: variant)
-            guard let body = try? await html(url),
-                  let listing = Optional(entries(in: body, base: url)), !listing.isEmpty else { continue }
-            var archives: [Entry] = []
-            if let fixFolder = listing.first(where: {
+            let body: String
+            do {
+                body = try await listing(url)
+            } catch ListingError.notFound {
+                continue
+            } catch ListingError.failed(let message) {
+                return Probe(state: .error, gdk: false, folder: nil, message: message)
+            } catch {
+                return Probe(state: .error, gdk: false, folder: nil,
+                             message: "Could not check online-fix.me. Try again.")
+            }
+            let items = entries(in: body, base: url)
+            guard !items.isEmpty else { continue }
+            let fixFolder = items.first {
                 $0.isDirectory && normalize($0.name).contains("fix")
-            }), let innerHTML = try? await html(fixFolder.url) {
-                archives = entries(in: innerHTML, base: fixFolder.url)
             }
-            archives += listing.filter {
-                !$0.isDirectory && normalize($0.name).contains("fix")
+            var archives: [Entry] = []
+            if let fixFolder {
+                do {
+                    let innerHTML = try await listing(fixFolder.url)
+                    archives = entries(in: innerHTML, base: fixFolder.url)
+                        .filter { !$0.isDirectory && isArchive($0.name) }
+                } catch ListingError.failed(let message) {
+                    return Probe(state: .error, gdk: false, folder: variant, message: message)
+                } catch {
+                    return Probe(state: .error, gdk: false, folder: variant,
+                                 message: "Could not check the fix folder on online-fix.me. Try again.")
+                }
             }
-            let result = Probe(available: !archives.isEmpty,
-                               gdk: archives.contains { $0.name.lowercased().contains("gdk") },
-                               folder: variant)
-            probes[key] = result
+            archives += items.filter {
+                !$0.isDirectory && isArchive($0.name) && normalize($0.name).contains("fix")
+            }
+            let result: Probe
+            if archives.isEmpty {
+                result = Probe(state: .unavailable, gdk: false, folder: variant,
+                               message: "online-fix.me has an upload folder for this game, but no OnlineFix archive was found.")
+            } else {
+                let gdk = archives.contains { $0.name.lowercased().contains("gdk") }
+                result = Probe(state: gdk ? .gdkOnly : .available, gdk: gdk, folder: variant, message: nil)
+            }
+            await cacheProbe(result, for: trimmed)
             return result
         }
-        let empty = Probe(available: false, gdk: false, folder: nil)
-        probes[key] = empty
-        return empty
+        let result = Probe(state: .unavailable, gdk: false, folder: nil,
+                           message: "No OnlineFix archive was found on online-fix.me for this game.")
+        await cacheProbe(result, for: trimmed)
+        return result
     }
 
     // MARK: - Archives
@@ -598,5 +687,31 @@ enum FixSource {
                 continuation.resume(throwing: error)
             }
         }
+    }
+}
+
+/// A lock around the one test-only listing transport, so it can be set and
+/// read safely from concurrent lookup tests.
+final class ListingTransportBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: (@Sendable (URLRequest) async throws -> (Data, URLResponse))?
+
+    var transport: (@Sendable (URLRequest) async throws -> (Data, URLResponse))? {
+        get { lock.lock(); defer { lock.unlock() }; return stored }
+        set { lock.lock(); defer { lock.unlock() }; stored = newValue }
+    }
+}
+
+/// Name-keyed results for store-page lookups. Only definitive answers are
+/// cached; failures are left out so pressing Try again can recover on a
+/// reconnect. The lock also keeps simultaneous store pages from racing.
+actor ProbeCache {
+    private var values: [String: FixSource.Probe] = [:]
+
+    func value(for key: String) -> FixSource.Probe? { values[key] }
+
+    func store(_ result: FixSource.Probe, for key: String) {
+        guard result.checked else { return }
+        values[key] = result
     }
 }
