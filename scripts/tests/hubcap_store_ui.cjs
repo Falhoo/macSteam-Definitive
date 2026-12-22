@@ -124,15 +124,21 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
         .find(b => b.children[0].textContent === 'Open in Library');
     assert.ok(library, 'added games offer “Open in Library”');
     assert.notEqual(library.style.display, 'none', 'the library button is shown once added');
-    assert.equal(library.className, 'btn_grey_steamui btn_medium',
-        'Open in Library uses the medium grey action style beside Install');
+    assert.equal(library.className, 'btn_green_steamui btn_medium',
+        'Open in Library uses the same medium green action style as Install');
     assert.equal(library.parent, p.host.children[0].querySelector('button').parent,
         'Open in Library shares Install’s inline purchase action strip');
     assert.equal(library.style.marginLeft, undefined,
         'the inline strip controls the spacing instead of an override');
     const restartStyles = p.context.document.head.children.find(e => e.id === 'macsteam-restart-btn-style')?.textContent || '';
-    assert.match(restartStyles, /\.btn_addtocart\{display:flex;align-items:center;gap:8px;\}/,
-        'purchase buttons are aligned side by side with consistent spacing');
+    assert.match(restartStyles, /\.game_purchase_action_bg\{box-sizing:border-box;width:100%;\}/,
+        'the purchase action box fills the available card width');
+    assert.match(restartStyles, /\.btn_addtocart\{display:flex;align-items:stretch;gap:8px;width:100%;\}/,
+        'both actions fill one aligned and evenly gapped purchase strip');
+    assert.match(restartStyles, /\.btn_addtocart>\.btn_medium\{.*height:32px;min-height:32px;padding:0 12px;/,
+        'both actions have the same fixed height and inner padding');
+    assert.match(restartStyles, />button>span\{display:inline-flex;align-items:center;justify-content:center;/,
+        'each button label is centered in its full button box');
     const openingLibrary = library.listeners.click({ preventDefault() {}, stopImmediatePropagation() {} });
     assert.equal(p.requests.at(-1).action, 'open-library', 'the button asks Steam to open the library page');
     assert.equal(library.disabled, true, 'a second click cannot ask to open it twice');

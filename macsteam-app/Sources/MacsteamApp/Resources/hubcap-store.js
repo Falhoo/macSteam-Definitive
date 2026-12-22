@@ -1702,16 +1702,20 @@
         if (document.getElementById('macsteam-restart-btn-style')) return;
         const style = document.createElement('style');
         style.id = 'macsteam-restart-btn-style';
-        // The action bar is one inline group, like Steam's own purchase buttons.
-        // Both buttons share its size and vertical alignment; the secondary action
-        // keeps the muted grey treatment.
+        // The purchase strip holds both green actions side by side with matching
+        // height and padding, and uses up any extra width in the native action bar.
         style.textContent =
-            '#macsteam-hubcap-purchase .btn_addtocart{display:flex;align-items:center;gap:8px;}' +
-            '#macsteam-hubcap-purchase .btn_addtocart>.btn_grey_steamui{margin-left:0!important;}' +
-            '#macsteam-hubcap-purchase .btn_addtocart>.btn_grey_steamui>span{' +
+            '#macsteam-hubcap-purchase .game_purchase_action_bg{' +
+                'box-sizing:border-box;width:100%;}' +
+            '#macsteam-hubcap-purchase .btn_addtocart{display:flex;align-items:stretch;gap:8px;width:100%;}' +
+            '#macsteam-hubcap-purchase .btn_addtocart>.btn_medium{' +
+                'box-sizing:border-box;height:32px;min-height:32px;padding:0 12px;margin:0!important;' +
+                'display:inline-flex;align-items:center;justify-content:center;line-height:1;' +
+                'border:0!important;white-space:nowrap;}' +
+            '#macsteam-hubcap-purchase .btn_addtocart>button>span{' +
                 'display:inline-flex;align-items:center;justify-content:center;' +
                 'width:100%;height:100%;white-space:nowrap;}' +
-            '#macsteam-hubcap-purchase .btn_addtocart>.btn_grey_steamui:disabled{opacity:.6;cursor:default;}';
+            '#macsteam-hubcap-purchase .btn_addtocart>button:disabled{opacity:.6;cursor:default;}';
         document.head.appendChild(style);
     }
     function mount() {
@@ -1806,7 +1810,7 @@
         button = document.createElement('button');
         button.type = 'button';
         button.className = 'btn_green_steamui btn_medium';
-        button.style.cssText = 'border:0;cursor:pointer;font:inherit;align-self:stretch';
+        button.style.cssText = 'border:0;cursor:pointer;font:inherit';
         button.appendChild(document.createElement('span'));
         button.addEventListener('click', clicked);
         message = document.createElement('div');
@@ -1814,13 +1818,12 @@
         message.setAttribute('aria-live', 'polite');
         message.style.cssText = 'font-size:12px;color:#acb2b8;margin-top:8px;max-width:75%;white-space:pre-line';
         buttonContainer.appendChild(button);
-        // Opening the library page does not quit or relaunch Steam. Keep it
-        // in the purchase action row, sized like the green action beside it
-        // but in the secondary grey style.
+        // Opening the library page does not quit or relaunch Steam. It is a
+        // second green action in the purchase strip, fitted like Install.
         ensureRestartButtonStyle();
         restartButton = actionButton('Open in Library', () => { void openLibrary(restartButton.querySelector('span')); });
-        restartButton.className = 'btn_grey_steamui btn_medium';
-        restartButton.style.alignSelf = 'stretch';
+        restartButton.className = 'btn_green_steamui btn_medium';
+        restartButton.style.border = '0';
         restartButton.style.display = 'none';
         restartButton.title = "Open this game's library page in Steam";
         buttonContainer.appendChild(restartButton);
