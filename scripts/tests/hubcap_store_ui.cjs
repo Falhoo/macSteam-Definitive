@@ -139,9 +139,10 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
         'both buttons share one compact and evenly gapped row');
     assert.match(restartStyles, /box-sizing:border-box;.*flex:0 0 auto;width:auto;max-width:none;height:32px;min-height:32px;.*padding:0 12px;/,
         'both buttons keep the same fixed height and horizontal padding');
-    assert.match(restartStyles, /\.btn_addtocart>button>span\{display:inline-flex;align-items:center;justify-content:center;/,
-        'each button label sits centered in its button box');
-    assert.equal(restartStyles.includes('width:100%'), false, 'the action bar must not span or stretch with the card');
+    assert.match(restartStyles, /\.btn_addtocart>button>span\{display:flex;align-items:center;justify-content:center;.*width:100%;height:100%;.*box-sizing:border-box;/,
+        'each green button label fills and centers inside its full button box');
+    assert.equal(restartStyles.includes('width:100%') && /\.game_purchase_action_bg\{[^}]*width:100%/.test(restartStyles), false,
+        'button labels stretching must not stretch the card’s action box');
     const openingLibrary = library.listeners.click({ preventDefault() {}, stopImmediatePropagation() {} });
     assert.equal(p.requests.at(-1).action, 'open-library', 'the button asks Steam to open the library page');
     assert.equal(library.disabled, true, 'a second click cannot ask to open it twice');

@@ -1702,8 +1702,8 @@
         if (document.getElementById('macsteam-restart-btn-style')) return;
         const style = document.createElement('style');
         style.id = 'macsteam-restart-btn-style';
-        // The price box only needs room for its buttons, anchored to the right
-        // edge of the card. Keep the button bar compact instead of stretching it.
+        // The price box hugs its buttons at the right edge. Each green label
+        // fills its full button box without widening the compact action bar.
         style.textContent =
             '#macsteam-hubcap-purchase .game_purchase_action{' +
                 'display:flex;justify-content:flex-end;}' +
@@ -1718,8 +1718,9 @@
                 'min-width:max-content;line-height:1;padding:0 12px;margin:0!important;' +
                 'border:0!important;text-indent:0;white-space:nowrap;}' +
             '#macsteam-hubcap-purchase .btn_addtocart>button>span{' +
-                'display:inline-flex;align-items:center;justify-content:center;line-height:1;' +
-                'width:auto;height:auto;text-indent:0;white-space:nowrap;}' +
+                'display:flex;align-items:center;justify-content:center;line-height:1;' +
+                'width:100%;height:100%;min-width:0;padding:0;margin:0;box-sizing:border-box;' +
+                'text-indent:0;white-space:nowrap;}' +
             '#macsteam-hubcap-purchase .btn_addtocart>button:disabled{opacity:.6;cursor:default;}';
         document.head.appendChild(style);
     }
