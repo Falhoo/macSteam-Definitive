@@ -137,13 +137,19 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
         'the outer price box hugs the buttons and draws no black backdrop of its own');
     assert.match(restartStyles, /\.game_purchase_action>\.game_purchase_action_bg>\.btn_addtocart\{[^}]*display:inline-flex!important;align-items:stretch!important;flex-wrap:nowrap!important;[^}]*padding:0!important;margin:0!important;gap:0!important;background:none!important;\}/,
         'the inner button wrapper sits flush without padding or a gap between actions');
+    assert.match(restartStyles, /\.btn_green_steamui\{position:relative!important;overflow:hidden!important;background:linear-gradient\(to bottom,#a4d007,#75a300\)!important;background-color:#81b400!important;color:#fff!important;\}/,
+        'green button backgrounds are painted on the actual button, not only its inner span');
+    assert.match(restartStyles, /\.btn_green_steamui:hover\{background:linear-gradient\(to bottom,#b2df1d,#83b409\)!important;/,
+        'green buttons keep a visible hover surface');
     const actionCSS = restartStyles.match(/\.btn_addtocart>button\{[^}]+\}/)?.[0] || '';
-    assert.match(actionCSS, /appearance:none!important;.*height:36px!important;min-height:36px!important;.*padding:0 16px!important;.*border:0!important;border-radius:0!important;.*text-shadow:none!important;/,
-        'each action has the same flat 36px green surface and padding');
+    assert.match(actionCSS, /position:relative!important;box-sizing:border-box!important;display:inline-flex!important;.*flex:1 1 0!important;.*height:38px!important;min-height:38px!important;.*padding:0 14px!important;.*border:0!important;border-radius:0!important;/,
+        'each action shares one fixed 38px surface with equal width and padding');
     assert.match(restartStyles, /\.btn_addtocart>button\+button\{border-left:1px solid rgba\(0,0,0,\.55\)!important;\}/,
         'a one-pixel divider separates the two touching green actions');
-    assert.match(restartStyles, /\.btn_addtocart>button>span\{[^}]*width:auto!important;height:auto!important;[^}]*padding:0!important;.*background:none!important;/,
-        'the inner label wrapper cannot paint or clip an extra box around the label');
+    assert.match(restartStyles, /button\.btn_green_steamui>span\{position:static!important;display:block!important;width:auto!important;height:auto!important;.*padding:0!important;.*color:inherit!important;background:transparent!important;.*border:0!important;/,
+        'the inner label wrapper adds no visible box over the green button surface');
+    assert.match(restartStyles, /button\.btn_green_steamui:hover>span\{background:transparent!important;\}/,
+        'hovering does not reintroduce a second inner label box');
     assert.equal(/width:100%/.test(restartStyles), false, 'neither button wrapper nor button spans the card');
     const openingLibrary = library.listeners.click({ preventDefault() {}, stopImmediatePropagation() {} });
     assert.equal(p.requests.at(-1).action, 'open-library', 'the button asks Steam to open the library page');
