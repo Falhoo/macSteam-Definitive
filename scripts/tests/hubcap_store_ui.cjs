@@ -131,18 +131,20 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
     assert.equal(library.style.marginLeft, undefined,
         'the inline strip controls the spacing instead of an override');
     const restartStyles = p.context.document.head.children.find(e => e.id === 'macsteam-restart-btn-style')?.textContent || '';
-    assert.match(restartStyles, /\.game_purchase_action\{display:flex;justify-content:flex-end;\}/,
+    assert.match(restartStyles, /\.game_purchase_action\{display:flex!important;justify-content:flex-end!important;\}/,
         'the compact action row is anchored to the right edge of the purchase area');
-    assert.match(restartStyles, /\.game_purchase_action>\.game_purchase_action_bg\{margin-left:auto;margin-right:0;width:fit-content;\}/,
-        'the price box hugs its buttons instead of spanning the card');
-    assert.match(restartStyles, /\.btn_addtocart\{display:flex;align-items:stretch;flex-wrap:nowrap;gap:8px;width:fit-content;\}/,
-        'both buttons share one compact and evenly gapped row');
-    assert.match(restartStyles, /box-sizing:border-box;.*flex:0 0 auto;width:auto;max-width:none;height:32px;min-height:32px;.*padding:0 12px;/,
-        'both buttons keep the same fixed height and horizontal padding');
-    assert.match(restartStyles, /\.btn_addtocart>button>span\{display:flex;align-items:center;justify-content:center;.*width:100%;height:100%;.*box-sizing:border-box;/,
-        'each green button label fills and centers inside its full button box');
-    assert.equal(restartStyles.includes('width:100%') && /\.game_purchase_action_bg\{[^}]*width:100%/.test(restartStyles), false,
-        'button labels stretching must not stretch the card’s action box');
+    assert.match(restartStyles, /\.game_purchase_action>\.game_purchase_action_bg\{[^}]*margin-left:auto!important;margin-right:0!important;padding:0!important;border:0!important;background:none!important;box-shadow:none!important;\}/,
+        'the outer price box hugs the buttons and draws no black backdrop of its own');
+    assert.match(restartStyles, /\.game_purchase_action>\.game_purchase_action_bg>\.btn_addtocart\{[^}]*display:inline-flex!important;align-items:stretch!important;flex-wrap:nowrap!important;[^}]*padding:0!important;margin:0!important;gap:0!important;background:none!important;\}/,
+        'the inner button wrapper sits flush without padding or a gap between actions');
+    const actionCSS = restartStyles.match(/\.btn_addtocart>button\{[^}]+\}/)?.[0] || '';
+    assert.match(actionCSS, /appearance:none!important;.*height:36px!important;min-height:36px!important;.*padding:0 16px!important;.*border:0!important;border-radius:0!important;.*text-shadow:none!important;/,
+        'each action has the same flat 36px green surface and padding');
+    assert.match(restartStyles, /\.btn_addtocart>button\+button\{border-left:1px solid rgba\(0,0,0,\.55\)!important;\}/,
+        'a one-pixel divider separates the two touching green actions');
+    assert.match(restartStyles, /\.btn_addtocart>button>span\{[^}]*width:auto!important;height:auto!important;[^}]*padding:0!important;.*background:none!important;/,
+        'the inner label wrapper cannot paint or clip an extra box around the label');
+    assert.equal(/width:100%/.test(restartStyles), false, 'neither button wrapper nor button spans the card');
     const openingLibrary = library.listeners.click({ preventDefault() {}, stopImmediatePropagation() {} });
     assert.equal(p.requests.at(-1).action, 'open-library', 'the button asks Steam to open the library page');
     assert.equal(library.disabled, true, 'a second click cannot ask to open it twice');
