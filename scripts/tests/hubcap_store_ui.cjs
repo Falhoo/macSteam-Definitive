@@ -126,16 +126,26 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
     assert.notEqual(library.style.display, 'none', 'the library button is shown once added');
     const install = p.host.children[0].querySelector('button');
     assert.ok(install, 'Install action is present beside Open in Library');
-    assert.equal(library.className, install.className,
-        'Open in Library uses the exact same Steam button class as Install');
-    assert.equal(library.style.cssText, `${install.style.cssText};margin-left:6px;min-width:172px;white-space:nowrap`,
-        'Open in Library keeps Install’s style with only the spacing and width overrides');
+    assert.equal(library.className, `${install.className} macsteam-library-action`,
+        'Open in Library uses Steam’s exact green button class plus a layout-only hook');
+    assert.equal(library.style.cssText, `${install.style.cssText};margin-left:2px;overflow:visible;max-width:none;`,
+        'Open in Library keeps Install’s exact inline button style with only alignment and overflow overrides');
+    assert.equal(library.children[0].tag, 'span', 'the button wraps its label in the span Steam styles');
+    assert.equal(library.children[0].textContent, 'Open in Library');
+    assert.equal(library.children[0].style.background, undefined,
+        'no inline layer overrides the green gradient Steam draws on the library label span');
     assert.equal(library.parent, install.parent, 'both actions share Steam’s purchase action container');
+    assert.equal(library.listeners.mousedown({ stopPropagation() {} }), undefined,
+        'the library action keeps its click from reaching the purchase container');
     const restartStyles = p.context.document.head.children.find(e => e.id === 'macsteam-restart-btn-style')?.textContent || '';
-    assert.match(restartStyles, /button\.btn_green_steamui\{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;max-width:none;white-space:nowrap;\}/,
-        'both green actions fit their text in one centered row without widening or clipping the available box');
-    assert.match(restartStyles, /button\.btn_green_steamui>span\{display:inline-flex;align-items:center;justify-content:center;width:auto;height:auto;padding:0;background:none;color:inherit;text-shadow:inherit;white-space:nowrap;\}/,
-        'the label layer stays transparent so the same button surface shows through');
+    assert.match(restartStyles, /\.macsteam-library-action\{display:inline-block!important;padding:1px!important;vertical-align:top!important;\}/,
+        'the library button uses the same top-aligned outer box as Steam’s green action');
+    assert.match(restartStyles, /\.macsteam-library-action>span\{box-sizing:border-box!important;padding:0 22px!important;\}/,
+        'extra horizontal padding makes room for the longer label while keeping its height');
+    assert.equal(/\.btn_green_steamui[^}]*\{[^}]*background/.test(restartStyles), false,
+        'the override never erases or repaints the shared green Steam surface');
+    assert.equal(/display\s*:\s*none[^}]*\.macsteam-library-action|\.macsteam-library-action[^{]*\{[^}]*display\s*:\s*none/.test(restartStyles), false,
+        'the override does not hide the label span or action');
     const openingLibrary = library.listeners.click({ preventDefault() {}, stopImmediatePropagation() {} });
     assert.equal(p.requests.at(-1).action, 'open-library', 'the button asks Steam to open the library page');
     assert.equal(library.disabled, true, 'a second click cannot ask to open it twice');
