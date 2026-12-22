@@ -1702,46 +1702,48 @@
         if (document.getElementById('macsteam-restart-btn-style')) return;
         const style = document.createElement('style');
         style.id = 'macsteam-restart-btn-style';
-        // Steam's green button classes style the inner span, not always the
-        // outer button. Paint its visible surface on the button itself, leaving
-        // its label transparent, then abut the two buttons in their own row.
-        const greenSurface = '.btn_green_steamui{position:relative!important;overflow:hidden!important;' +
-            'background:linear-gradient(to bottom,#a4d007,#75a300)!important;' +
-            'background-color:#81b400!important;color:#fff!important;}' +
-            '.btn_green_steamui:hover{background:linear-gradient(to bottom,#b2df1d,#83b409)!important;' +
-            'background-color:#96c61a!important;}';
+        // Steam's purchase bar has a rounded black frame, a small uniform
+        // inset, a dark divider, and tall narrow colored panels with light text
+        // and a subtle shadow. Paint each button itself so no stray span box
+        // appears over that surface.
         style.textContent =
-            greenSurface +
             '#macsteam-hubcap-purchase .game_purchase_action{' +
                 'display:flex!important;justify-content:flex-end!important;}' +
             '#macsteam-hubcap-purchase .game_purchase_action>.game_purchase_action_bg{' +
                 'flex:0 0 auto!important;width:fit-content!important;max-width:none!important;' +
-                'margin-left:auto!important;margin-right:0!important;padding:0!important;' +
-                'border:0!important;background:none!important;box-shadow:none!important;}' +
+                'margin-left:auto!important;margin-right:0!important;padding:5px!important;' +
+                'border:0!important;border-radius:6px!important;' +
+                'background:#000!important;box-shadow:none!important;}' +
             '#macsteam-hubcap-purchase .game_purchase_action>.game_purchase_action_bg>.btn_addtocart{' +
-                'display:inline-flex!important;align-items:stretch!important;flex-wrap:nowrap!important;' +
+                'display:flex!important;align-items:stretch!important;flex-wrap:nowrap!important;' +
                 'width:fit-content!important;min-width:0!important;max-width:none!important;' +
-                'padding:0!important;margin:0!important;gap:0!important;background:none!important;}' +
+                'padding:0!important;margin:0!important;gap:5px!important;background:none!important;}' +
             '#macsteam-hubcap-purchase .game_purchase_action>.game_purchase_action_bg>.btn_addtocart>button{' +
                 'appearance:none!important;-webkit-appearance:none!important;position:relative!important;' +
-                'box-sizing:border-box!important;display:inline-flex!important;align-items:center!important;' +
-                'justify-content:center!important;flex:1 1 0!important;width:auto!important;' +
-                'max-width:none!important;min-width:122px!important;height:38px!important;' +
-                'min-height:38px!important;line-height:1!important;padding:0 14px!important;' +
-                'margin:0!important;border:0!important;border-radius:0!important;' +
-                'box-shadow:none!important;text-shadow:none!important;text-indent:0!important;' +
-                'white-space:nowrap!important;}' +
+                'overflow:hidden!important;box-sizing:border-box!important;' +
+                'display:inline-flex!important;align-items:center!important;justify-content:center!important;' +
+                'flex:0 0 auto!important;width:auto!important;max-width:none!important;' +
+                'min-width:146px!important;height:62px!important;min-height:62px!important;' +
+                'cursor:pointer!important;line-height:1!important;padding:0 14px!important;' +
+                'margin:0!important;border:0!important;border-radius:2px!important;' +
+                'box-shadow:none!important;font-size:14px!important;font-weight:400!important;' +
+                'letter-spacing:0!important;text-indent:0!important;white-space:nowrap!important;' +
+                'text-shadow:0 1px 1px rgba(0,0,0,.5)!important;}' +
+            '#macsteam-hubcap-purchase .game_purchase_action>.game_purchase_action_bg>.btn_addtocart>button.btn_green_steamui{' +
+                'background:linear-gradient(60deg,#1c8a00 0%,#75b022 85%)!important;' +
+                'background-color:#75b022!important;color:#fff!important;}' +
+            '#macsteam-hubcap-purchase .game_purchase_action>.game_purchase_action_bg>.btn_addtocart>button.btn_green_steamui:hover{' +
+                'background:linear-gradient(60deg,#219100 0%,#83c52a 85%)!important;' +
+                'background-color:#83c52a!important;color:#fff!important;}' +
             '#macsteam-hubcap-purchase button.btn_green_steamui>span{' +
                 'position:static!important;display:block!important;width:auto!important;' +
                 'height:auto!important;min-width:0!important;min-height:0!important;' +
                 'padding:0!important;margin:0!important;line-height:1!important;' +
-                'color:inherit!important;background:transparent!important;' +
-                'border:0!important;box-shadow:none!important;text-shadow:none!important;' +
+                'color:inherit!important;background:transparent!important;border:0!important;' +
+                'box-shadow:none!important;font:inherit!important;text-shadow:inherit!important;' +
                 'white-space:nowrap!important;}' +
             '#macsteam-hubcap-purchase button.btn_green_steamui:hover>span{' +
                 'background:transparent!important;}' +
-            '#macsteam-hubcap-purchase .game_purchase_action>.game_purchase_action_bg>.btn_addtocart>button+button{' +
-                'border-left:1px solid rgba(0,0,0,.55)!important;}' +
             '#macsteam-hubcap-purchase .game_purchase_action>.game_purchase_action_bg>.btn_addtocart>button:disabled{' +
                 'opacity:.6;cursor:default;}';
         document.head.appendChild(style);
@@ -1847,7 +1849,7 @@
         message.style.cssText = 'font-size:12px;color:#acb2b8;margin-top:8px;max-width:75%;white-space:pre-line';
         buttonContainer.appendChild(button);
         // Opening the library page does not quit or relaunch Steam. It is a
-        // second flat green action beside Install, sharing one purchase strip
+        // second green action beside Install, sharing one inset purchase frame
         // anchored to the right edge of the card.
         ensureRestartButtonStyle();
         restartButton = actionButton('Open in Library', () => { void openLibrary(restartButton.querySelector('span')); });

@@ -133,21 +133,21 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
     const restartStyles = p.context.document.head.children.find(e => e.id === 'macsteam-restart-btn-style')?.textContent || '';
     assert.match(restartStyles, /\.game_purchase_action\{display:flex!important;justify-content:flex-end!important;\}/,
         'the compact action row is anchored to the right edge of the purchase area');
-    assert.match(restartStyles, /\.game_purchase_action>\.game_purchase_action_bg\{[^}]*margin-left:auto!important;margin-right:0!important;padding:0!important;border:0!important;background:none!important;box-shadow:none!important;\}/,
-        'the outer price box hugs the buttons and draws no black backdrop of its own');
-    assert.match(restartStyles, /\.game_purchase_action>\.game_purchase_action_bg>\.btn_addtocart\{[^}]*display:inline-flex!important;align-items:stretch!important;flex-wrap:nowrap!important;[^}]*padding:0!important;margin:0!important;gap:0!important;background:none!important;\}/,
-        'the inner button wrapper sits flush without padding or a gap between actions');
-    assert.match(restartStyles, /\.btn_green_steamui\{position:relative!important;overflow:hidden!important;background:linear-gradient\(to bottom,#a4d007,#75a300\)!important;background-color:#81b400!important;color:#fff!important;\}/,
-        'green button backgrounds are painted on the actual button, not only its inner span');
-    assert.match(restartStyles, /\.btn_green_steamui:hover\{background:linear-gradient\(to bottom,#b2df1d,#83b409\)!important;/,
-        'green buttons keep a visible hover surface');
+    assert.match(restartStyles, /\.game_purchase_action>\.game_purchase_action_bg\{[^}]*margin-left:auto!important;margin-right:0!important;padding:5px!important;border:0!important;border-radius:6px!important;background:#000!important;box-shadow:none!important;\}/,
+        'the price box is a compact rounded black frame inset five pixels around the buttons');
+    assert.match(restartStyles, /\.game_purchase_action>\.game_purchase_action_bg>\.btn_addtocart\{[^}]*display:flex!important;align-items:stretch!important;flex-wrap:nowrap!important;[^}]*padding:0!important;margin:0!important;gap:5px!important;background:none!important;\}/,
+        'the inset buttons have a matching five-pixel gap and no extra padding around them');
     const actionCSS = restartStyles.match(/\.btn_addtocart>button\{[^}]+\}/)?.[0] || '';
-    assert.match(actionCSS, /position:relative!important;box-sizing:border-box!important;display:inline-flex!important;.*flex:1 1 0!important;.*height:38px!important;min-height:38px!important;.*padding:0 14px!important;.*border:0!important;border-radius:0!important;/,
-        'each action shares one fixed 38px surface with equal width and padding');
-    assert.match(restartStyles, /\.btn_addtocart>button\+button\{border-left:1px solid rgba\(0,0,0,\.55\)!important;\}/,
-        'a one-pixel divider separates the two touching green actions');
-    assert.match(restartStyles, /button\.btn_green_steamui>span\{position:static!important;display:block!important;width:auto!important;height:auto!important;.*padding:0!important;.*color:inherit!important;background:transparent!important;.*border:0!important;/,
-        'the inner label wrapper adds no visible box over the green button surface');
+    assert.match(actionCSS, /appearance:none!important;.*height:62px!important;min-height:62px!important;.*padding:0 14px!important;.*border:0!important;border-radius:2px!important;/,
+        'each action shares the reference tall panel size and small corner radius');
+    assert.match(actionCSS, /font-size:14px!important;font-weight:400!important;.*text-shadow:0 1px 1px rgba\(0,0,0,\.5\)!important;/,
+        'the label uses a regular 14px size with a slight dark shadow');
+    assert.match(restartStyles, /button\.btn_green_steamui\{background:linear-gradient\(60deg,#1c8a00 0%,#75b022 85%\)!important;background-color:#75b022!important;color:#fff!important;\}/,
+        'green button panels are painted on the actual button in the reference shade');
+    assert.match(restartStyles, /button\.btn_green_steamui:hover\{background:linear-gradient\(60deg,#219100 0%,#83c52a 85%\)!important;background-color:#83c52a!important;color:#fff!important;\}/,
+        'green buttons retain a visible hover surface');
+    assert.match(restartStyles, /button\.btn_green_steamui>span\{position:static!important;display:block!important;width:auto!important;height:auto!important;.*padding:0!important;.*color:inherit!important;background:transparent!important;.*border:0!important;box-shadow:none!important;.*text-shadow:inherit!important;/,
+        'the inner label wrapper adds no visible box and inherits the button text shadow');
     assert.match(restartStyles, /button\.btn_green_steamui:hover>span\{background:transparent!important;\}/,
         'hovering does not reintroduce a second inner label box');
     assert.equal(/width:100%/.test(restartStyles), false, 'neither button wrapper nor button spans the card');
