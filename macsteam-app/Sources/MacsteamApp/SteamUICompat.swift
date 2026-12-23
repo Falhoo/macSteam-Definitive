@@ -67,6 +67,74 @@ enum SteamUICompat {
         return Set(values).intersection(Set(requested))
     }
 
+    /// The live Steam library as compact JSON. Reads the client's own appStore
+    /// (no Steam password or Web API key needed) and includes both owned and
+    /// Steam Families-shared games, marked with a borrowed flag. Returns nil when
+    /// Steam's UI is not running or the appStore is not ready yet.
+    static func steamLibrarySnapshot() async -> String? {
+        let expression = """
+        (() => {
+            try {
+                const store = globalThis.appStore;
+                if (!store || !store.allApps) return '';
+                const login = globalThis.loginStore;
+                const users = login && Array.isArray(login.m_vecLoginUsers) ? login.m_vecLoginUsers : [];
+                const account = String((login && login.accountName) || '').trim();
+                const current = users.find(u => u && String(u.accountName || '').toLowerCase() === account.toLowerCase())
+                    || (login && login.currentUser) || users[0] || {};
+                const accountName = String(current.accountName || account || '').trim();
+                const personaName = String(current.personaName || current.strPersonaName || accountName || '').trim();
+                let steamID64 = '';
+                try {
+                    const sid = globalThis.uiStore && globalThis.uiStore.currentUserSteamID;
+                    if (sid) {
+                        if (typeof sid.ConvertTo64BitString === 'function') {
+                            steamID64 = String(sid.ConvertTo64BitString() || '');
+                        } else if (sid.m_ulSteamID) {
+                            const raw = sid.m_ulSteamID;
+                            if (typeof raw === 'string' || typeof raw === 'number') {
+                                steamID64 = String(raw);
+                            } else if (typeof raw === 'object') {
+                                const low = Number(raw.low || 0) >>> 0;
+                                const high = Number(raw.high || 0) >>> 0;
+                                steamID64 = ((BigInt(high) << 32n) | BigInt(low)).toString();
+                            }
+                        }
+                    }
+                } catch (_) {}
+                if (!steamID64 && current.steamID) steamID64 = String(current.steamID);
+                const apps = Array.from(store.allApps || []);
+                const games = [];
+                const seen = new Set();
+                for (const app of apps) {
+                    if (!app || app.app_type !== 1) continue;
+                    const id = Number(app.appid);
+                    const name = String(app.display_name || '').trim();
+                    if (!(id > 0) || !name || seen.has(id)) continue;
+                    const ownerRaw = app.owner_account_id;
+                    const hasOwner = ownerRaw !== undefined && ownerRaw !== null
+                        && String(ownerRaw) !== '' && String(ownerRaw) !== '0';
+                    const borrowed = (typeof app.BIsBorrowed === 'function' && !!app.BIsBorrowed()) || hasOwner;
+                    if (app.subscribed_to === false && !borrowed) continue;
+                    const owned = typeof app.BIsOwned === 'function'
+                        ? !!app.BIsOwned()
+                        : (app.visible_in_game_list !== false && app.subscribed_to !== false);
+                    if (!owned && !borrowed) continue;
+                    seen.add(id);
+                    games.push([id, name, borrowed ? 1 : 0]);
+                }
+                games.sort((a, b) => String(a[1]).localeCompare(String(b[1]), undefined, { sensitivity: 'base' }));
+                return JSON.stringify({ accountName, personaName, steamID64, games });
+            } catch (_) {
+                return '';
+            }
+        })()
+        """
+        guard let text = await evaluateString(expression, awaitPromise: false),
+              !text.isEmpty else { return nil }
+        return text
+    }
+
     /// Asks Steam's own UI to open the game's Properties, on the Compatibility page
     /// when it can. That dialog has no `steam://` URL: the library page opens it
     /// through an internal message the UI listens for.

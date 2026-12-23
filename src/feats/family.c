@@ -46,7 +46,6 @@ static int family_packet_holds(const uint8_t *p, size_t len, const char *needle)
 }
 
 int sx_family_drop_packet(const void *netPacket) {
-    // SLSsteam only suppresses protobuf service-method messages.
     if (!netPacket) return 0;
     const sx_family_netpacket_t *pkt = (const sx_family_netpacket_t *)netPacket;
     if (!pkt->body || pkt->size <= FAMILY_NET_HEADER_BYTES ||
@@ -56,7 +55,22 @@ int sx_family_drop_packet(const void *netPacket) {
     uint32_t type;
     memcpy(&type, pkt->body, sizeof(type));
     if ((type & FAMILY_PROTOBUF_MASK) == 0) return 0;
-    if ((type & EMSG_MASK) != EMSG_SERVICE_METHOD) return 0;
+
+    const uint32_t emsg = type & EMSG_MASK;
+
+    // The server starts the 180-second borrowed-licence countdown with
+    // CMsgClientSharedLibraryStopPlaying (EMsg 9406). Dropping that message
+    // keeps the shared copy playable and removes both the "will close in
+    // N minutes" warning and the termination when lender and borrower play
+    // the same game at once. It is only sent for a shared copy in use.
+    if (emsg == EMSG_CLIENT_SHARED_LIBRARY_STOP_PLAYING) {
+        SX_LOG_ONCE_KEY(0xF2, "family: dropped a shared-library stop-playing timer");
+        return 1;
+    }
+
+    // SLSsteam only suppresses protobuf service-method messages for the
+    // group's running-apps notification.
+    if (emsg != EMSG_SERVICE_METHOD) return 0;
 
     const uint8_t *data = pkt->body + FAMILY_NET_HEADER_BYTES;
     size_t len = (size_t)(pkt->size - FAMILY_NET_HEADER_BYTES);

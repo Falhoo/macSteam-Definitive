@@ -1,29 +1,38 @@
-// Games page: the games macSteam unlocks (config.yaml `apps`), presented with the
-// same Store-style glass header, search field, lazy grid and pills. The old
-// OnlineFix/Fixes sub-tabs are intentionally gone: Library is the only Games view.
+// Games page: the Steam library and the games macSteam unlocks (config.yaml
+// `apps`), presented with the same Store-style glass header, search field, lazy
+// grid and pills across All / Your Games / macSteam Games tabs.
 import AppKit
 import GlassUI
 import OnlineFixApp
 import SwiftUI
 
-/// Which game view is showing. Library is the only Games view now; keeping the
-/// type lets existing hand-offs and menu actions land on the Library page.
+/// Which Games view is showing.
 enum GamesTab: String, CaseIterable, Identifiable {
-    case library
+    case all
+    case yourGames
+    case macSteamGames
 
     var id: Self { self }
 
-    var title: String { "Library" }
+    var title: String {
+        switch self {
+        case .all: "All"
+        case .yourGames: "Your Games"
+        case .macSteamGames: "macSteam Games"
+        }
+    }
 }
 
 @MainActor
 final class GamesModel: ObservableObject {
     let store: ConfigStore
-    @Published var tab: GamesTab = .library
+    let library: SteamLibraryModel
+    @Published var tab: GamesTab = .all
     private var asked: GamesTab?
 
-    init(store: ConfigStore) {
+    init(store: ConfigStore, library: SteamLibraryModel? = nil) {
         self.store = store
+        self.library = library ?? SteamLibraryModel()
     }
 
     func show(_ tab: GamesTab) {
@@ -32,36 +41,59 @@ final class GamesModel: ObservableObject {
     }
 
     func appearing() {
-        tab = asked ?? .library
-        asked = nil
+        if let asked {
+            tab = asked
+            self.asked = nil
+        }
     }
 }
 
 struct GamesPage: View {
     @ObservedObject var model: GamesModel
     @ObservedObject var apps: AppsModel
+    @ObservedObject var library: SteamLibraryModel
     @ObservedObject private var storeFix = StoreMacGameFixModel.shared
 
     @State private var selectedAppID: Int?
+    @State private var selectedFromSteam = false
     @State private var viewer: StoreViewerItem?
+    @State private var steamQuery = ""
     @FocusState private var gridFocused: Bool
-
-    private var appID: Int { selectedAppID ?? 0 }
 
     var body: some View {
         Group {
-            if let appID = selectedAppID, apps.games.contains(where: { $0.appID == appID }) {
-                libraryDetail(appID: appID)
+            if let appID = selectedAppID {
+                if selectedFromSteam, let game = library.games.first(where: { $0.appID == appID }) {
+                    steamDetail(game)
+                } else if apps.games.contains(where: { $0.appID == appID }) {
+                    libraryDetail(appID: appID)
+                } else if let game = library.games.first(where: { $0.appID == appID }) {
+                    steamDetail(game)
+                } else {
+                    libraryBrowse
+                }
             } else {
                 libraryBrowse
             }
         }
         .animation(.smooth(duration: 0.25), value: selectedAppID)
         .background { AppsResponderBridge(responder: apps.commandResponder) }
-        .onAppear { apps.reloadFromStore() }
+        .onAppear {
+            apps.reloadFromStore()
+            library.appearing()
+        }
         .onChange(of: apps.games) { _, games in
-            if let selectedAppID, !games.contains(where: { $0.appID == selectedAppID }) {
+            if let selectedAppID, !games.contains(where: { $0.appID == selectedAppID }),
+               !library.games.contains(where: { $0.appID == selectedAppID }) {
                 self.selectedAppID = nil
+                selectedFromSteam = false
+            }
+        }
+        .onChange(of: library.games) { _, games in
+            if let selectedAppID, !games.contains(where: { $0.appID == selectedAppID }),
+               !apps.games.contains(where: { $0.appID == selectedAppID }) {
+                self.selectedAppID = nil
+                selectedFromSteam = false
             }
         }
         .sheet(item: $viewer) { item in
@@ -75,18 +107,12 @@ struct GamesPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 header
-                searchRow
-                if apps.games.isEmpty {
-                    GlassEmptyState(symbol: "square.stack.3d.up", title: "No games yet",
-                                    message: "Add games from the Store or import a game to build your library.")
-                        .frame(minHeight: 260)
-                } else if apps.filteredGames.isEmpty {
-                    GlassEmptyState(symbol: "magnifyingglass", title: "No matching games",
-                                    message: "Try another name or App ID.")
-                        .frame(minHeight: 220)
-                } else {
-                    libraryGrid
+                tabPicker
+                if model.tab != .macSteamGames {
+                    steamAccountCard
                 }
+                searchRow
+                browseContent
             }
             .frame(maxWidth: 1120, alignment: .leading)
             .padding(.horizontal, 32)
@@ -107,16 +133,20 @@ struct GamesPage: View {
         .focusEffectDisabled()
         .focused($gridFocused)
         .onKeyPress(keys: [.delete, .deleteForward], phases: .down) { _ in
+            guard model.tab != .yourGames, !apps.selection.isEmpty else { return .ignored }
             apps.removeSelection()
             return .handled
         }
         .onKeyPress(keys: [.upArrow, .downArrow]) { press in
+            guard model.tab != .yourGames else { return .ignored }
             apps.moveSelection(by: press.key == .upArrow ? -1 : 1,
                                extend: press.modifiers.contains(.shift))
             return .handled
         }
         .onKeyPress(.escape) {
             apps.clearSelection()
+            selectedAppID = nil
+            selectedFromSteam = false
             return .handled
         }
     }
@@ -126,47 +156,219 @@ struct GamesPage: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Games")
                     .font(.system(size: 30, weight: .bold, design: .rounded))
-                Text("Your macSteam library. Manage games, inspect details, and open them in Steam.")
+                Text("Your Steam library and macSteam games in one place.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 12)
             StoreCountPill(
                 symbol: "square.grid.2x2.fill",
-                text: "\(apps.games.count) \(apps.games.count == 1 ? "game" : "games")")
-                .help("Games unlocked by macSteam")
+                text: "\(headerCount) \(headerCount == 1 ? "game" : "games")")
+                .help("Games in the selected tab")
+        }
+    }
+
+    private var headerCount: Int {
+        switch model.tab {
+        case .macSteamGames:
+            apps.games.count
+        case .yourGames:
+            library.games.count
+        case .all:
+            Set(apps.games.map(\.appID)).union(library.games.map(\.appID)).count
+        }
+    }
+
+    private var tabPicker: some View {
+        Picker("Games tab", selection: Binding(
+            get: { model.tab },
+            set: { newTab in
+                model.tab = newTab
+                selectedAppID = nil
+                selectedFromSteam = false
+                apps.clearSelection()
+            })) {
+            ForEach(GamesTab.allCases) { tab in
+                Text(tab.title).tag(tab)
+            }
+        }
+        .labelsHidden()
+        .pickerStyle(.segmented)
+        .frame(maxWidth: 470, alignment: .leading)
+    }
+
+    private var steamAccountCard: some View {
+        GlassCard(cornerRadius: 24) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 10) {
+                    Label("Your Steam library", systemImage: "person.crop.circle.fill")
+                        .font(.headline)
+                    Spacer(minLength: 8)
+                    if let snapshot = library.snapshot {
+                        StoreCountPill(
+                            symbol: "gamecontroller.fill",
+                            text: "\(snapshot.games.count) \(snapshot.games.count == 1 ? "game" : "games")")
+                        StorePill(text: snapshot.source.title,
+                                  symbol: snapshot.source == .steamDB ? "globe" : "desktopcomputer")
+                    }
+                }
+                Text("Enter your Steam username (or profile link). macSteam tries SteamDB first, then falls back to your signed-in Steam client when SteamDB blocks the request.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    InsetField(prompt: "Steam username or profile URL",
+                               text: $library.usernameInput)
+                        .frame(maxWidth: 380)
+                        .onSubmit { library.load() }
+                    Button(library.snapshot == nil ? "Load" : "Refresh",
+                           systemImage: "arrow.down.circle") {
+                        library.load()
+                    }
+                    .buttonStyle(.glassProminent)
+                    .disabled(!library.canLoad)
+                    Spacer(minLength: 8)
+                }
+                if library.isLoading {
+                    StoreStatusLine(text: library.statusMessage ?? "Loading your Steam library…",
+                                    tone: .neutral, isBusy: true)
+                } else if let error = library.errorMessage {
+                    StoreStatusLine(text: error, tone: .bad)
+                } else if let status = library.statusMessage {
+                    StoreStatusLine(text: status, tone: library.statusTone)
+                }
+            }
+            .padding(16)
         }
     }
 
     private var searchRow: some View {
         GlassSearchField(
-            prompt: "Search your library by name or App ID",
-            text: Binding(get: { apps.searchQuery }, set: { apps.updateSearch($0) }),
+            prompt: searchPrompt,
+            text: searchBinding,
             large: true,
             onSubmit: {})
-            .accessibilityLabel("Search your game library")
+            .accessibilityLabel("Search games")
     }
 
-    private var libraryGrid: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 200, maximum: 280), spacing: 16)],
-                  alignment: .leading, spacing: 16) {
-            ForEach(apps.filteredGames) { game in
-                libraryCard(game)
-                    .id(game.appID)
+    private var searchPrompt: String {
+        switch model.tab {
+        case .all: "Search all games by name or App ID"
+        case .yourGames: "Search your Steam library by name or App ID"
+        case .macSteamGames: "Search macSteam games by name or App ID"
+        }
+    }
+
+    private var searchBinding: Binding<String> {
+        switch model.tab {
+        case .macSteamGames:
+            Binding(get: { apps.searchQuery }, set: { apps.updateSearch($0) })
+        case .all, .yourGames:
+            Binding(get: { steamQuery }, set: { steamQuery = $0 })
+        }
+    }
+
+    private var catalogQuery: String {
+        model.tab == .macSteamGames ? apps.searchQuery : steamQuery
+    }
+
+    private var macCatalogGames: [(appID: Int, name: String)] {
+        apps.filteredGames(matching: catalogQuery).map {
+            (appID: $0.appID, name: apps.displayName(for: $0.appID))
+        }
+    }
+
+    private var entries: [GamesCatalog.Entry] {
+        GamesCatalog.entries(
+            tab: model.tab,
+            macGames: macCatalogGames,
+            steamGames: library.games,
+            query: model.tab == .macSteamGames ? "" : catalogQuery)
+    }
+
+    @ViewBuilder
+    private var browseContent: some View {
+        if entries.isEmpty {
+            emptyState
+        } else {
+            gameGrid(entries)
+        }
+    }
+
+    @ViewBuilder
+    private var emptyState: some View {
+        switch model.tab {
+        case .macSteamGames:
+            if apps.games.isEmpty {
+                GlassEmptyState(symbol: "square.stack.3d.up", title: "No macSteam games yet",
+                                message: "Add games from the Store or import a game to build your macSteam library.")
+                    .frame(minHeight: 260)
+            } else {
+                GlassEmptyState(symbol: "magnifyingglass", title: "No matching games",
+                                message: "Try another name or App ID.")
+                    .frame(minHeight: 220)
+            }
+        case .yourGames:
+            if library.isLoading && library.snapshot == nil {
+                StoreLoadingState(text: "Loading your Steam library…")
+            } else if library.games.isEmpty {
+                if library.snapshot == nil {
+                    GlassEmptyState(symbol: "person.crop.circle.badge.plus",
+                                    title: "Load your Steam library",
+                                    message: "Enter your Steam username above and press Load to see your games here.")
+                        .frame(minHeight: 240)
+                } else {
+                    GlassEmptyState(symbol: "gamecontroller", title: "No games found",
+                                    message: "Steam didn’t return any games for \(library.loadedUsername ?? library.usernameInput).")
+                        .frame(minHeight: 240)
+                }
+            } else {
+                GlassEmptyState(symbol: "magnifyingglass", title: "No matching games",
+                                message: "Try another name or App ID.")
+                    .frame(minHeight: 220)
+            }
+        case .all:
+            if library.isLoading && library.snapshot == nil && apps.games.isEmpty {
+                StoreLoadingState(text: "Loading your Steam library…")
+            } else if apps.games.isEmpty && library.games.isEmpty {
+                GlassEmptyState(symbol: "square.stack.3d.up", title: "No games yet",
+                                message: "Add games from the Store or load your Steam library above.")
+                    .frame(minHeight: 260)
+            } else {
+                GlassEmptyState(symbol: "magnifyingglass", title: "No matching games",
+                                message: "Try another name or App ID.")
+                    .frame(minHeight: 220)
             }
         }
     }
 
-    private func libraryCard(_ game: AppsModel.Game) -> some View {
-        let name = apps.displayName(for: game.appID)
-        let art = apps.image(for: game.appID)
-        let dlcCount = game.dlc.count
+    private func gameGrid(_ entries: [GamesCatalog.Entry]) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 200, maximum: 280), spacing: 16)],
+                  alignment: .leading, spacing: 16) {
+            ForEach(entries) { entry in
+                if entry.isMacSteam {
+                    macSteamCard(entry)
+                        .id(entry.appID)
+                } else {
+                    steamCard(entry)
+                        .id(entry.appID)
+                }
+            }
+        }
+    }
+
+    private func macSteamCard(_ entry: GamesCatalog.Entry) -> some View {
+        let gameID = entry.appID
+        let name = entry.name
+        let dlcCount = apps.games.first(where: { $0.appID == gameID })?.dlc.count ?? 0
+        let selected = apps.isSelected(gameID)
         return Button {
-            selectedAppID = game.appID
+            selectedFromSteam = false
+            selectedAppID = gameID
         } label: {
             VStack(alignment: .leading, spacing: 9) {
                 ZStack(alignment: .topTrailing) {
-                    LibraryArtImage(image: art)
+                    StoreArtImage(urlString: apps.artURL(for: gameID), targetWidth: 560)
                     if dlcCount > 0 {
                         StorePill(text: dlcCount == 1 ? "1 DLC" : "\(dlcCount) DLC",
                                   symbol: "square.stack.3d.up.fill")
@@ -181,7 +383,7 @@ struct GamesPage: View {
                         .lineLimit(2)
                         .frame(maxWidth: .infinity, minHeight: 34, alignment: .topLeading)
                     HStack(spacing: 6) {
-                        StorePill(text: "App \(game.appID)", symbol: "number")
+                        StorePill(text: "App \(gameID)", symbol: "number")
                         Spacer(minLength: 0)
                     }
                     .frame(minHeight: 22)
@@ -191,50 +393,110 @@ struct GamesPage: View {
             }
             .padding(10)
             .glassSurface(cornerRadius: 22,
-                          tint: apps.isSelected(game.appID) ? Color.accentColor.opacity(0.22) : nil)
+                          tint: selected ? Color.accentColor.opacity(0.22) : nil)
             .overlay {
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .strokeBorder(Color.accentColor.opacity(apps.isSelected(game.appID) ? 0.55 : 0),
+                    .strokeBorder(Color.accentColor.opacity(selected ? 0.55 : 0),
                                   lineWidth: 1.5)
             }
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(name), App \(game.appID)\(dlcCount > 0 ? ", \(dlcCount) DLC" : "")")
+        .accessibilityLabel("\(name), App \(gameID)\(dlcCount > 0 ? ", \(dlcCount) DLC" : "")")
         .help("Open \(name) details")
         .accessibilityAddTraits(.isButton)
-        .accessibilityAddTraits(apps.isSelected(game.appID) ? .isSelected : [])
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .simultaneousGesture(TapGesture(count: 2).onEnded {
-            apps.click(game.appID, modifiers: NSEvent.modifierFlags)
-            apps.openProperties(appID: game.appID)
+            apps.click(gameID, modifiers: NSEvent.modifierFlags)
+            apps.openProperties(appID: gameID)
         })
         .simultaneousGesture(TapGesture().onEnded {
-            apps.click(game.appID, modifiers: NSEvent.modifierFlags)
+            apps.click(gameID, modifiers: NSEvent.modifierFlags)
             gridFocused = true
         })
         .contextMenu {
-            Button("Properties…") { apps.openProperties(appID: game.appID) }
-            if apps.canOpenOnlineFix(game.appID) {
-                Button("OnlineFix…") { apps.openInOnlineFixManager(appID: game.appID) }
+            Button("Properties…") { apps.openProperties(appID: gameID) }
+            if apps.canOpenOnlineFix(gameID) {
+                Button("OnlineFix…") { apps.openInOnlineFixManager(appID: gameID) }
             }
             Divider()
-            Button(apps.removeTitle(for: [game.appID]), role: .destructive) {
-                apps.remove([game.appID])
+            Button(apps.removeTitle(for: [gameID]), role: .destructive) {
+                apps.remove([gameID])
             }
         }
+    }
+
+    private func steamCard(_ entry: GamesCatalog.Entry) -> some View {
+        let color = entry.isFamilyShared ? Color.orange : Color.accentColor
+        return Button {
+            apps.clearSelection()
+            selectedFromSteam = true
+            selectedAppID = entry.appID
+        } label: {
+            VStack(alignment: .leading, spacing: 9) {
+                ZStack(alignment: .topTrailing) {
+                    StoreArtImage(urlString: SteamLibraryGame.headerURL(for: entry.appID),
+                                  targetWidth: 560)
+                    if entry.isFamilyShared {
+                        StorePill(text: "Family", symbol: "person.2.fill", tint: .orange)
+                            .padding(8)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(entry.name)
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, minHeight: 34, alignment: .topLeading)
+                    HStack(spacing: 6) {
+                        StorePill(text: "App \(entry.appID)", symbol: "number")
+                        Spacer(minLength: 0)
+                    }
+                    .frame(minHeight: 22)
+                }
+                .padding(.horizontal, 2)
+                .padding(.bottom, 2)
+            }
+            .padding(10)
+            .glassSurface(cornerRadius: 22,
+                          tint: selectedAppID == entry.appID ? color.opacity(0.18) : nil)
+            .overlay {
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(color.opacity(selectedAppID == entry.appID ? 0.5 : 0),
+                                  lineWidth: 1.5)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(entry.name), App \(entry.appID)\(entry.isFamilyShared ? ", Family shared" : "")")
+        .help("Open \(entry.name) details")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(selectedAppID == entry.appID ? .isSelected : [])
+        .contextMenu {
+            Button("Open in Steam", systemImage: "arrow.up.forward.app") {
+                openInSteamLibrary(appID: entry.appID, name: entry.name)
+            }
+            Button("View on Steam", systemImage: "arrow.up.right") {
+                if let url = URL(string: "https://store.steampowered.com/app/\(entry.appID)/") {
+                    NSWorkspace.shared.open(url)
+                }
+            }
+        }
+        .simultaneousGesture(TapGesture().onEnded { gridFocused = true })
     }
 
     // MARK: - Library detail
 
     private func libraryDetail(appID: Int) -> some View {
         let name = apps.displayName(for: appID)
-        let art = apps.image(for: appID)
         let game = apps.games.first { $0.appID == appID }
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 detailTopBar
-                detailCard(appID: appID, name: name, art: art, game: game)
+                detailCard(appID: appID, name: name, game: game)
                 if let game, !game.dlc.isEmpty {
                     dlcCard(game)
                 }
@@ -249,7 +511,10 @@ struct GamesPage: View {
             .frame(maxWidth: .infinity)
         }
         .scrollContentBackground(.hidden)
-        .onExitCommand { selectedAppID = nil }
+        .onExitCommand {
+            selectedAppID = nil
+            selectedFromSteam = false
+        }
         .task(id: appID) {
             guard appID > 0 else { return }
             await storeFix.look(appID: appID)
@@ -260,26 +525,28 @@ struct GamesPage: View {
         HStack(spacing: 10) {
             Button {
                 selectedAppID = nil
+                selectedFromSteam = false
             } label: {
-                Label("Back to Library", systemImage: "chevron.left")
+                Label("Back to Games", systemImage: "chevron.left")
             }
             .buttonStyle(.glass)
             .keyboardShortcut(.cancelAction)
             Spacer(minLength: 10)
-            StoreCountPill(symbol: "square.grid.2x2.fill", text: "Library")
+            StoreCountPill(symbol: "square.grid.2x2.fill", text: model.tab.title)
         }
     }
 
-    private func detailCard(appID: Int, name: String, art: NSImage?, game: AppsModel.Game?) -> some View {
-        GlassCard(cornerRadius: 28) {
+    private func detailCard(appID: Int, name: String, game: AppsModel.Game?) -> some View {
+        let header = artURL(appID)
+        return GlassCard(cornerRadius: 28) {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(alignment: .top, spacing: 18) {
                     Button {
-                        if let url = artURL(appID), !url.isEmpty {
-                            viewer = StoreViewerItem(urlString: url, title: name)
+                        if let header, !header.isEmpty {
+                            viewer = StoreViewerItem(urlString: header, title: name)
                         }
                     } label: {
-                        LibraryArtImage(image: art, cornerRadius: 12)
+                        StoreArtImage(urlString: header, targetWidth: 504, cornerRadius: 12)
                             .frame(width: 252)
                     }
                     .buttonStyle(.plain)
@@ -308,7 +575,7 @@ struct GamesPage: View {
                         }
                         StoreFlowLayout(spacing: 6) {
                             StorePill(text: "App \(appID)", symbol: "number")
-                            StorePill(text: "In your library", symbol: "checkmark.circle.fill", tint: .green)
+                            StorePill(text: "In macSteam", symbol: "checkmark.circle.fill", tint: .green)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -318,6 +585,94 @@ struct GamesPage: View {
         }
     }
 
+    private func steamDetail(_ game: SteamLibraryGame) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                detailTopBar
+                GlassCard(cornerRadius: 28) {
+                    VStack(alignment: .leading, spacing: 16) {
+                        HStack(alignment: .top, spacing: 18) {
+                            Button {
+                                viewer = StoreViewerItem(urlString: game.headerURL, title: game.name)
+                            } label: {
+                                StoreArtImage(urlString: game.headerURL, targetWidth: 504, cornerRadius: 12)
+                                    .frame(width: 252)
+                            }
+                            .buttonStyle(.plain)
+                            .help("View header art")
+                            VStack(alignment: .leading, spacing: 10) {
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Text(game.name)
+                                        .font(.system(size: 21, weight: .bold, design: .rounded))
+                                        .lineLimit(2)
+                                        .truncationMode(.tail)
+                                        .textSelection(.enabled)
+                                    Spacer(minLength: 8)
+                                    Button("View on Steam", systemImage: "arrow.up.right") {
+                                        if let url = URL(string: "https://store.steampowered.com/app/\(game.appID)/") {
+                                            NSWorkspace.shared.open(url)
+                                        }
+                                    }
+                                    .buttonStyle(.link)
+                                    .font(.callout.weight(.medium))
+                                }
+                                StoreFlowLayout(spacing: 6) {
+                                    StorePill(text: "App \(game.appID)", symbol: "number")
+                                    StorePill(text: "In your Steam library",
+                                              symbol: "checkmark.circle.fill", tint: .green)
+                                    if game.isFamilyShared {
+                                        StorePill(text: "Shared via Steam Families",
+                                                  symbol: "person.2.fill", tint: .orange)
+                                    }
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .padding(18)
+                }
+                GlassCard(cornerRadius: 24) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 10) {
+                            Label("Steam library", systemImage: "gamecontroller.fill")
+                                .font(.headline)
+                            Spacer(minLength: 8)
+                            if let source = library.sourceLabel {
+                                StoreCountPill(symbol: "globe", text: source)
+                            }
+                        }
+                        HStack(spacing: 10) {
+                            Button("Open in Steam", systemImage: "arrow.up.forward.app") {
+                                openInSteamLibrary(appID: game.appID, name: game.name)
+                            }
+                            .buttonStyle(.glass)
+                            Button("Refresh Steam library", systemImage: "arrow.clockwise") {
+                                library.load()
+                            }
+                            .buttonStyle(.glass)
+                            .disabled(!library.canLoad)
+                            Spacer(minLength: 8)
+                        }
+                        Text("SteamDB is asked first; when it blocks automated requests, macSteam uses the library from your signed-in Steam client.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(16)
+                }
+            }
+            .frame(maxWidth: 1120, alignment: .leading)
+            .padding(.horizontal, 32)
+            .padding(.top, 22)
+            .padding(.bottom, 30)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollContentBackground(.hidden)
+        .onExitCommand {
+            selectedAppID = nil
+            selectedFromSteam = false
+        }
+    }
 
     private func dlcCard(_ game: AppsModel.Game) -> some View {
         GlassCard(cornerRadius: 24) {
@@ -445,38 +800,6 @@ struct GamesPage: View {
     private func artURL(_ appID: Int) -> String? {
         guard appID > 0 else { return nil }
         return "https://shared.steamstatic.com/store_item_assets/steam/apps/\(appID)/header.jpg"
-    }
-}
-
-/// Header art for the Library grid and detail view, using the same in-memory
-/// image cache and background decoding as the Store cards.
-private struct LibraryArtImage: View {
-    let image: NSImage?
-    var cornerRadius: CGFloat = 14
-    var aspectRatio: CGFloat = 460.0 / 215.0
-
-    var body: some View {
-        ZStack {
-            Rectangle().fill(.primary.opacity(0.07))
-            if let image {
-                Image(nsImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .transition(.opacity)
-            } else {
-                Image(systemName: "gamecontroller")
-                    .font(.system(size: 28))
-                    .foregroundStyle(.tertiary)
-            }
-        }
-        .aspectRatio(aspectRatio, contentMode: .fit)
-        .frame(maxWidth: .infinity)
-        .clipped()
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            .strokeBorder(.primary.opacity(0.08)))
-        .animation(.smooth(duration: 0.3), value: image != nil)
-        .accessibilityHidden(true)
     }
 }
 

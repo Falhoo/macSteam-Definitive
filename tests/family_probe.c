@@ -72,6 +72,17 @@ static void test_drop_packet(void) {
     packet.size = packet_len;
     assert(sx_family_drop_packet(&packet) == 0);
 
+    // The server's borrowed-licence countdown (CMsgClientSharedLibraryStopPlaying)
+    // is dropped too, so the 2-minute warning and termination never start.
+    make_packet(EMSG_CLIENT_SHARED_LIBRARY_STOP_PLAYING, "\x08\x01\x10\x02", 1);
+    packet.size = packet_len;
+    assert(sx_family_drop_packet(&packet) == 1);
+
+    // A different EMsg with the same protobuf body is left alone.
+    make_packet(EMSG_CLIENT_SHARED_LIBRARY_STOP_PLAYING - 1, "\x08\x01\x10\x02", 1);
+    packet.size = packet_len;
+    assert(sx_family_drop_packet(&packet) == 0);
+
     make_packet(EMSG_SERVICE_METHOD, wire, 1);
     packet.size = 0;
     assert(sx_family_drop_packet(&packet) == 0);

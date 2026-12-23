@@ -15,7 +15,7 @@ actor SteamStoreClient {
 
     private static let metadataTTL: TimeInterval = 7 * 24 * 60 * 60
     private static let imageTTL: TimeInterval = 60 * 24 * 60 * 60
-    private static let imageCacheCap = 5 << 20
+    private static let imageCacheCap = 128 << 20
     static let metadataBatchSize = 20
 
     private struct MetaRecord: Codable {
@@ -31,7 +31,7 @@ actor SteamStoreClient {
     // main actor, and the cache keeps recently shown Store artwork hot.
     private var memoryImages: [String: Data] = [:]
     private var memoryImageOrder: [String] = []
-    private let memoryImageLimit = 48
+    private let memoryImageLimit = 160
 
     private let session: URLSession
     private let artworkDir: URL
@@ -46,8 +46,9 @@ actor SteamStoreClient {
     private init() {
         let cfg = URLSessionConfiguration.default
         cfg.requestCachePolicy = .useProtocolCachePolicy
-        cfg.urlCache = URLCache(memoryCapacity: 4 << 20, diskCapacity: 32 << 20, directory: nil)
+        cfg.urlCache = URLCache(memoryCapacity: 32 << 20, diskCapacity: 128 << 20, directory: nil)
         cfg.timeoutIntervalForRequest = 15
+        cfg.httpMaximumConnectionsPerHost = 8
         session = URLSession(configuration: cfg)
 
         artworkDir = Paths.configDir.appendingPathComponent("artwork", isDirectory: true)
@@ -270,10 +271,20 @@ actor SteamStoreClient {
 
 @MainActor
 final class StoreArtLoader {
+    private struct ImageJob {
+        let appID: Int
+        let headerURL: String?
+        let targetWidth: CGFloat
+        let onImage: (Int, NSImage) -> Void
+    }
+
     private var resolved: [Int: StoreAppInfo] = [:]
     private var images: [Int: NSImage] = [:]
     private var loadingImages: Set<Int> = []
     private var resolving: Set<Int> = []
+    private var pendingImageJobs: [ImageJob] = []
+    private var activeImageJobs = 0
+    private let maxConcurrentImageJobs = 6
 
     func name(for appID: Int) -> String? {
         let n = resolved[appID]?.name
@@ -282,20 +293,66 @@ final class StoreArtLoader {
 
     func image(for appID: Int) -> NSImage? { images[appID] }
 
-    private func loadImage(appID: Int, headerURL: String?, targetWidth: CGFloat,
-                           onImage: @escaping (Int, NSImage) -> Void) {
+    private func queueImage(appID: Int, headerURL: String?, targetWidth: CGFloat,
+                            onImage: @escaping (Int, NSImage) -> Void) {
         guard headerURL != nil, images[appID] == nil,
               loadingImages.insert(appID).inserted else { return }
+        pendingImageJobs.append(ImageJob(appID: appID, headerURL: headerURL,
+                                         targetWidth: targetWidth, onImage: onImage))
+        drainImageJobs()
+    }
+
+    private func drainImageJobs() {
+        while activeImageJobs < maxConcurrentImageJobs, !pendingImageJobs.isEmpty {
+            let job = pendingImageJobs.removeFirst()
+            activeImageJobs += 1
+            Task { [weak self] in
+                // Decode off the main thread; one failed/cancelled image releases
+                // its queue slot so the rest of the grid still loads.
+                let data = await SteamStoreClient.shared.imageData(for: job.headerURL)
+                let image: NSImage?
+                if let data {
+                    image = job.targetWidth > 0
+                        ? await StoreArtLoader.decodeAsync(data, targetWidth: job.targetWidth)
+                        : NSImage(data: data)
+                } else {
+                    image = nil
+                }
+                guard let self else { return }
+                self.loadingImages.remove(job.appID)
+                self.activeImageJobs = max(0, self.activeImageJobs - 1)
+                if let image {
+                    self.images[job.appID] = image
+                    job.onImage(job.appID, image)
+                }
+                self.drainImageJobs()
+            }
+        }
+    }
+
+    /// Resolves store names only, reporting each batch once so observing models
+    /// do not publish thousands of one-entry dictionary changes on launch.
+    func resolveNames(_ appIDs: [Int], onNames: @escaping ([Int: String]) -> Void) {
+        let ids = appIDs.filter { $0 > 0 }
+        guard !ids.isEmpty else { return }
+        var found: [Int: String] = [:]
+        for id in ids {
+            if let n = name(for: id) { found[id] = n }
+        }
+        if !found.isEmpty { onNames(found) }
+
+        let need = ids.filter { resolved[$0] == nil && resolving.insert($0).inserted }
+        guard !need.isEmpty else { return }
         Task { [weak self] in
-            let data = await SteamStoreClient.shared.imageData(for: headerURL)
+            let infos = await SteamStoreClient.shared.resolve(appIDs: need)
             guard let self else { return }
-            self.loadingImages.remove(appID)
-            guard let data else { return }
-            let img = targetWidth > 0 ? Self.decode(data, targetWidth: targetWidth)
-                                      : NSImage(data: data)
-            guard let img else { return }
-            self.images[appID] = img
-            onImage(appID, img)
+            for id in need { self.resolving.remove(id) }
+            var loaded: [Int: String] = [:]
+            for (id, info) in infos {
+                self.resolved[id] = info
+                if !info.name.isEmpty { loaded[id] = info.name }
+            }
+            if !loaded.isEmpty { onNames(loaded) }
         }
     }
 
@@ -308,8 +365,8 @@ final class StoreArtLoader {
             if let n = name(for: id) { onName(id, n) }
             if let img = image(for: id) { onArt(id, img) }
             if let info = resolved[id] {
-                loadImage(appID: id, headerURL: info.headerURL,
-                          targetWidth: artWidth, onImage: onArt)
+                queueImage(appID: id, headerURL: info.headerURL,
+                           targetWidth: artWidth, onImage: onArt)
             }
         }
         // Skip ids already resolved or in flight: two reloads on the same turn
@@ -325,8 +382,8 @@ final class StoreArtLoader {
                 if !info.name.isEmpty { onName(id, info.name) }
             }
             for (id, info) in infos {
-                self.loadImage(appID: id, headerURL: info.headerURL,
-                               targetWidth: artWidth, onImage: onArt)
+                self.queueImage(appID: id, headerURL: info.headerURL,
+                                targetWidth: artWidth, onImage: onArt)
             }
         }
     }
@@ -340,13 +397,17 @@ final class StoreArtLoader {
         let image = await Task.detached(priority: .userInitiated) {
             decode(data, targetWidth: targetWidth) ?? NSImage(data: data)
         }.value
-        if let image { decodedCache.setObject(image, forKey: cacheKey as NSString) }
+        if let image {
+            let cost = Int(max(1, image.size.width * image.size.height * 4))
+            decodedCache.setObject(image, forKey: cacheKey as NSString, cost: cost)
+        }
         return image
     }
 
     private static let decodedCache: NSCache<NSString, NSImage> = {
         let cache = NSCache<NSString, NSImage>()
-        cache.countLimit = 96
+        cache.countLimit = 256
+        cache.totalCostLimit = 128 << 20
         return cache
     }()
 

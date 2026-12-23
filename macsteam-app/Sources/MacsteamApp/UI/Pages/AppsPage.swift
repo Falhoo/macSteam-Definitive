@@ -43,7 +43,6 @@ final class AppsModel: ObservableObject {
     @Published private(set) var selection: Set<Int> = []
     @Published private(set) var rowHeight: CGFloat
     @Published private(set) var resolvedNames: [Int: String] = [:]
-    @Published private(set) var images: [Int: NSImage] = [:]
 
     /// Receives File > Remove (⌘⌫, `removeApps:` with a nil target) while the page is
     /// on screen; see AppsResponderBridge.
@@ -123,8 +122,10 @@ final class AppsModel: ObservableObject {
         }
     }
 
-    var filteredGames: [Game] {
-        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+    var filteredGames: [Game] { filteredGames(matching: searchQuery) }
+
+    func filteredGames(matching query: String) -> [Game] {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return games }
         return games.filter { game in
             ([game.appID] + game.dlc).contains { appID in
@@ -145,15 +146,19 @@ final class AppsModel: ObservableObject {
     // MARK: Names & art
 
     private func resolveAll() {
-        art.load(appIDs, artWidth: Self.decodeWidth,
-                 onName: { [weak self] id, name in
-                     guard let self, self.resolvedNames[id] != name else { return }
-                     self.resolvedNames[id] = name
-                 },
-                 onArt: { [weak self] id, image in
-                     guard let self, self.images[id] !== image else { return }
-                     self.images[id] = image
-                 })
+        // Only names are fetched here. Header art is loaded lazily per visible
+        // card by StoreArtImage through the shared disk/memory/decode caches,
+        // instead of starting one network task for every configured app.
+        art.resolveNames(appIDs) { [weak self] names in
+            guard let self else { return }
+            var merged = self.resolvedNames
+            for (id, name) in names {
+                merged[id] = name
+            }
+            if merged != self.resolvedNames {
+                self.resolvedNames = merged
+            }
+        }
     }
 
     // Store name, then persisted lua name, then bare id, so unresolved ids still read.
@@ -164,7 +169,9 @@ final class AppsModel: ObservableObject {
         return "App \(appID)"
     }
 
-    func image(for appID: Int) -> NSImage? { images[appID] ?? art.image(for: appID) }
+    func artURL(for appID: Int) -> String {
+        SteamLibraryGame.headerURL(for: appID)
+    }
 
     // DLC count nested under a base game, for the removal confirmation copy.
     func dlcCount(for appID: Int) -> Int { game(appID)?.dlc.count ?? 0 }
