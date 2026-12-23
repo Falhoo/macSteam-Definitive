@@ -216,7 +216,7 @@ public enum MacGameFixEmbed {
         onProgress: @escaping @Sendable (String) -> Void = { _ in }
     ) -> NotProtonPluginInstallResult {
         onProgress("Checking which NotProton plugins are already installed…")
-        guard let initialStates = NotProtonPlugins.states() else {
+        guard let quickStates = NotProtonPlugins.states(checkAhead: false) else {
             return NotProtonPluginInstallResult(available: false, refused: false,
                                                failures: [], warnings: [], installed: 0)
         }
@@ -229,13 +229,31 @@ public enum MacGameFixEmbed {
                 }
             }
         }
+        func alreadyInstalled(_ states: [(id: String, label: String, state: NotProtonPlugins.State)]) -> Bool {
+            NotProtonPlugins.step(states.map(\.state)) == .nothing
+        }
         // Nothing to copy: do not wait for Steam, run the updater scripts, or
         // rewrite the plugin rows when every plugin is already in place.
-        if NotProtonPlugins.step(initialStates.map(\.state)) == .nothing {
+        if alreadyInstalled(quickStates) {
             onProgress("All NotProton plugins are already installed and up to date.")
             return NotProtonPluginInstallResult(available: true, refused: false,
-                                               failures: [], warnings: stateWarnings(initialStates),
+                                               failures: [], warnings: stateWarnings(quickStates),
                                                installed: 0)
+        }
+        // The quick check only looked at the ahead fixes' folders. If the rest
+        // is in place but the ahead check was not conclusive, ask the full
+        // status once before doing any heavy install work.
+        var initialStates = quickStates
+        let beforeAhead = quickStates.filter { $0.id != GameFixesAhead.id }
+        if alreadyInstalled(beforeAhead),
+           let full = NotProtonPlugins.states() {
+            initialStates = full
+            if alreadyInstalled(full) {
+                onProgress("All NotProton plugins are already installed and up to date.")
+                return NotProtonPluginInstallResult(available: true, refused: false,
+                                                   failures: [], warnings: stateWarnings(full),
+                                                   installed: 0)
+            }
         }
         let missing = initialStates.filter { $0.state == .notInstalled }.count
         let behind = initialStates.filter { $0.state == .behind }.count

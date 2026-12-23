@@ -293,8 +293,8 @@ final class InstallModel: ObservableObject {
         Task { @MainActor in
             let result = await NotProtonEmbed.installIntoSteam { label in
                 let line = InstallModel.notProtonStage(label)
-                Task { @MainActor [weak self] in
-                    self?.showProgress(line, token: token)
+                Task { @MainActor in
+                    self.showProgress(line, token: token)
                 }
             }
             isBusy = false

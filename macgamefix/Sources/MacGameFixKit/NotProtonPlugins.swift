@@ -708,11 +708,12 @@ enum NotProtonPlugins {
         return states.allSatisfy { $0 == .inPlace } ? "All installed and up to date." : "The installed ones are up to date."
     }
 
-    static func states() -> [(id: String, label: String, state: State)]? {
+    static func states(checkAhead: Bool = true) -> [(id: String, label: String, state: State)]? {
         guard FileManager.default.fileExists(atPath: Engine.notproton.path) else { return nil }
         let list = Installed.load() ?? Installed.found()
+        let ahead = checkAhead ? GameFixesAhead.state() : GameFixesAhead.quickState()
         return all.map { ($0.id, $0.label, state($0, list)) } + [(EveryGameRows.id, EveryGameRows.label, EveryGameRows.state()),
-                                                                 (GameFixesAhead.id, GameFixesAhead.label, GameFixesAhead.state())]
+                                                                 (GameFixesAhead.id, GameFixesAhead.label, ahead)]
     }
 
     /// Each plugin's own version: the one this catalog carries, the one last put in place where
@@ -1227,6 +1228,36 @@ enum EveryGameRows {
         }
     }
 
+    /// Cheap preflight for the installer: the status command runs every game's
+    /// installer in temporary folders (seconds of work). If every fix the catalog
+    /// carries already has its folder and fix.txt in NotProton's plugins folder,
+    /// treat the ahead set as installed; anything missing falls back to the full
+    /// status check so new or updated ahead fixes are still installed.
+    static func quickState() -> NotProtonPlugins.State {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: script.path) else {
+            return .unworkable("this catalog of fixes has no installer for it")
+        }
+        let folder = script.deletingLastPathComponent()
+        let table = folder.appendingPathComponent("game-fixes-ahead.txt")
+        guard let text = try? String(contentsOf: table, encoding: .utf8) else { return .notInstalled }
+        let fixes = NotProtonRow.folder.appendingPathComponent("mgf-game-fixes")
+        var seen = 0
+        for line in text.split(separator: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty, !trimmed.hasPrefix("#") else { continue }
+            let fields = trimmed.split(separator: "|", omittingEmptySubsequences: false)
+            guard fields.count >= 2, fields[0].allSatisfy(\.isNumber) else { continue }
+            guard fm.fileExists(atPath: folder.appendingPathComponent(String(fields[1])).path) else { continue }
+            seen += 1
+            let fix = fixes.appendingPathComponent(String(fields[0])).appendingPathComponent("fix.txt")
+            guard let size = try? fix.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 0 else {
+                return .notInstalled
+            }
+        }
+        return seen > 0 ? .inPlace : .notInstalled
+    }
+
     /// Rows a game's fix already put in, noted as installed; nothing where there are none.
     static func adopt() {
         guard FileManager.default.fileExists(atPath: script.path) else { return }
@@ -1272,6 +1303,36 @@ enum GameFixesAhead {
             let why = lines.first { $0.hasPrefix("Why: ") }.map { String($0.dropFirst(5)) }
             return .unworkable(why ?? "its installer could not say how it stands")
         }
+    }
+
+    /// Cheap preflight for the installer: the status command runs every game's
+    /// installer in temporary folders (seconds of work). If every fix the catalog
+    /// carries already has its folder and fix.txt in NotProton's plugins folder,
+    /// treat the ahead set as installed; anything missing falls back to the full
+    /// status check so new or updated ahead fixes are still installed.
+    static func quickState() -> NotProtonPlugins.State {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: script.path) else {
+            return .unworkable("this catalog of fixes has no installer for it")
+        }
+        let folder = script.deletingLastPathComponent()
+        let table = folder.appendingPathComponent("game-fixes-ahead.txt")
+        guard let text = try? String(contentsOf: table, encoding: .utf8) else { return .notInstalled }
+        let fixes = NotProtonRow.folder.appendingPathComponent("mgf-game-fixes")
+        var seen = 0
+        for line in text.split(separator: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty, !trimmed.hasPrefix("#") else { continue }
+            let fields = trimmed.split(separator: "|", omittingEmptySubsequences: false)
+            guard fields.count >= 2, fields[0].allSatisfy(\.isNumber) else { continue }
+            guard fm.fileExists(atPath: folder.appendingPathComponent(String(fields[1])).path) else { continue }
+            seen += 1
+            let fix = fixes.appendingPathComponent(String(fields[0])).appendingPathComponent("fix.txt")
+            guard let size = try? fix.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 0 else {
+                return .notInstalled
+            }
+        }
+        return seen > 0 ? .inPlace : .notInstalled
     }
 
     /// "<app id> <row>" for each game whose fix is laid down and each row it uses: the rows
