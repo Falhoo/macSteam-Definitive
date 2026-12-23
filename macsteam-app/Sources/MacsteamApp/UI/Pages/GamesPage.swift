@@ -32,7 +32,9 @@ final class GamesModel: ObservableObject {
 
     init(store: ConfigStore, library: SteamLibraryModel? = nil) {
         self.store = store
-        self.library = library ?? SteamLibraryModel()
+        let library = library ?? SteamLibraryModel()
+        self.library = library
+        library.updateExcludedAppIDs(SteamLibraryModel.macSteamAddedAppIDs(from: store.config))
     }
 
     func show(_ tab: GamesTab) {
@@ -41,6 +43,7 @@ final class GamesModel: ObservableObject {
     }
 
     func appearing() {
+        library.updateExcludedAppIDs(SteamLibraryModel.macSteamAddedAppIDs(from: store.config))
         if let asked {
             tab = asked
             self.asked = nil
@@ -80,9 +83,11 @@ struct GamesPage: View {
         .background { AppsResponderBridge(responder: apps.commandResponder) }
         .onAppear {
             apps.reloadFromStore()
+            library.updateExcludedAppIDs(SteamLibraryModel.macSteamAddedAppIDs(from: model.store.config))
             library.appearing()
         }
         .onChange(of: apps.games) { _, games in
+            library.updateExcludedAppIDs(SteamLibraryModel.macSteamAddedAppIDs(from: model.store.config))
             if let selectedAppID, !games.contains(where: { $0.appID == selectedAppID }),
                !library.games.contains(where: { $0.appID == selectedAppID }) {
                 self.selectedAppID = nil
@@ -108,9 +113,6 @@ struct GamesPage: View {
             VStack(alignment: .leading, spacing: 20) {
                 header
                 tabPicker
-                if model.tab != .macSteamGames {
-                    steamAccountCard
-                }
                 searchRow
                 browseContent
             }
@@ -156,7 +158,7 @@ struct GamesPage: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Games")
                     .font(.system(size: 30, weight: .bold, design: .rounded))
-                Text("Your Steam library and macSteam games in one place.")
+                Text("Your owned Steam games and macSteam games in one place.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -197,51 +199,6 @@ struct GamesPage: View {
         .frame(maxWidth: 470, alignment: .leading)
     }
 
-    private var steamAccountCard: some View {
-        GlassCard(cornerRadius: 24) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 10) {
-                    Label("Your Steam library", systemImage: "person.crop.circle.fill")
-                        .font(.headline)
-                    Spacer(minLength: 8)
-                    if let snapshot = library.snapshot {
-                        StoreCountPill(
-                            symbol: "gamecontroller.fill",
-                            text: "\(snapshot.games.count) \(snapshot.games.count == 1 ? "game" : "games")")
-                        StorePill(text: snapshot.source.title,
-                                  symbol: snapshot.source == .steamDB ? "globe" : "desktopcomputer")
-                    }
-                }
-                Text("Enter your Steam username (or profile link). macSteam tries SteamDB first, then falls back to your signed-in Steam client when SteamDB blocks the request.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 10) {
-                    InsetField(prompt: "Steam username or profile URL",
-                               text: $library.usernameInput)
-                        .frame(maxWidth: 380)
-                        .onSubmit { library.load() }
-                    Button(library.snapshot == nil ? "Load" : "Refresh",
-                           systemImage: "arrow.down.circle") {
-                        library.load()
-                    }
-                    .buttonStyle(.glassProminent)
-                    .disabled(!library.canLoad)
-                    Spacer(minLength: 8)
-                }
-                if library.isLoading {
-                    StoreStatusLine(text: library.statusMessage ?? "Loading your Steam library…",
-                                    tone: .neutral, isBusy: true)
-                } else if let error = library.errorMessage {
-                    StoreStatusLine(text: error, tone: .bad)
-                } else if let status = library.statusMessage {
-                    StoreStatusLine(text: status, tone: library.statusTone)
-                }
-            }
-            .padding(16)
-        }
-    }
-
     private var searchRow: some View {
         GlassSearchField(
             prompt: searchPrompt,
@@ -254,7 +211,7 @@ struct GamesPage: View {
     private var searchPrompt: String {
         switch model.tab {
         case .all: "Search all games by name or App ID"
-        case .yourGames: "Search your Steam library by name or App ID"
+        case .yourGames: "Search your owned Steam games by name or App ID"
         case .macSteamGames: "Search macSteam games by name or App ID"
         }
     }
@@ -314,8 +271,8 @@ struct GamesPage: View {
             } else if library.games.isEmpty {
                 if library.snapshot == nil {
                     GlassEmptyState(symbol: "person.crop.circle.badge.plus",
-                                    title: "Load your Steam library",
-                                    message: "Enter your Steam username above and press Load to see your games here.")
+                                    title: "Set up your Steam library",
+                                    message: "Open Settings → Steam Library, enter your Steam username and press Load to see your owned games here.")
                         .frame(minHeight: 240)
                 } else {
                     GlassEmptyState(symbol: "gamecontroller", title: "No games found",
@@ -332,7 +289,7 @@ struct GamesPage: View {
                 StoreLoadingState(text: "Loading your Steam library…")
             } else if apps.games.isEmpty && library.games.isEmpty {
                 GlassEmptyState(symbol: "square.stack.3d.up", title: "No games yet",
-                                message: "Add games from the Store or load your Steam library above.")
+                                message: "Add games from the Store or set up your Steam library in Settings.")
                     .frame(minHeight: 260)
             } else {
                 GlassEmptyState(symbol: "magnifyingglass", title: "No matching games",

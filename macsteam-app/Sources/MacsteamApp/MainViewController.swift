@@ -89,10 +89,11 @@ final class PageControllers {
         self?.reloadConfig()
     })
     lazy var appsModel: AppsModel = AppsModel(store: store)
-    lazy var gamesModel: GamesModel = GamesModel(store: store)
+    lazy var steamLibraryModel: SteamLibraryModel = SteamLibraryModel()
+    lazy var gamesModel: GamesModel = GamesModel(store: store, library: steamLibraryModel)
     lazy var installModel = InstallModel()
     lazy var repairModel = RepairModel()
-    lazy var settingsModel: SettingsModel = SettingsModel(store: store)
+    lazy var settingsModel: SettingsModel = SettingsModel(store: store, steamLibrary: steamLibraryModel)
     lazy var cloudSavesModel = CloudSavesModel()
 
     init(store: ConfigStore) {
@@ -115,7 +116,7 @@ final class PageControllers {
         case .addGames: .native(AnyView(StorePage(model: storeModel, imports: importModel)))
         case .install: .native(AnyView(InstallPage(model: installModel)))
         case .repairSteam: .native(AnyView(RepairPage(model: repairModel)))
-        case .settings: .native(AnyView(SettingsPage(model: settingsModel)))
+        case .settings: .native(AnyView(SettingsPage(model: settingsModel, steamLibrary: steamLibraryModel)))
         case .cloudSaves: .native(AnyView(CloudSavesPage(model: cloudSavesModel)))
         case .status: .native(NotProtonEmbed.view(for: .status))
         case .prefixes: .native(NotProtonEmbed.view(for: .prefixes))

@@ -8,6 +8,7 @@ import SwiftUI
 @MainActor
 final class SettingsModel: ObservableObject {
     let store: ConfigStore
+    let steamLibrary: SteamLibraryModel
 
     @Published private(set) var provider = LuaProvider.current
     @Published private(set) var currency = StoreCurrency.current
@@ -28,8 +29,10 @@ final class SettingsModel: ObservableObject {
 
     private var subscriptions: Set<AnyCancellable> = []
 
-    init(store: ConfigStore) {
+    init(store: ConfigStore, steamLibrary: SteamLibraryModel = SteamLibraryModel()) {
         self.store = store
+        self.steamLibrary = steamLibrary
+        steamLibrary.updateExcludedAppIDs(SteamLibraryModel.macSteamAddedAppIDs(from: store.config))
         NotificationCenter.default.publisher(for: LuaProvider.didChange)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.provider = LuaProvider.current }
@@ -57,6 +60,7 @@ final class SettingsModel: ObservableObject {
         hideCloudErrors = store.config.hideCloudErrors
         autoCheckForUpdates = UpdaterManager.shared.automaticallyChecksForUpdates
         autoDownloadUpdates = UpdaterManager.shared.automaticallyDownloadsUpdates
+        steamLibrary.updateExcludedAppIDs(SteamLibraryModel.macSteamAddedAppIDs(from: store.config))
         refreshLuaToolsAuth()
     }
 
@@ -242,6 +246,7 @@ final class SettingsModel: ObservableObject {
 
 struct SettingsPage: View {
     @ObservedObject var model: SettingsModel
+    @ObservedObject var steamLibrary: SteamLibraryModel
 
     var body: some View {
         PageScroll(maxWidth: 680) {
@@ -345,6 +350,50 @@ struct SettingsPage: View {
                 }
             }
 
+            GlassSection(title: "Steam Library") {
+                GlassRow(
+                    title: "Steam username",
+                    subtitle: "Shown in Games → Your Games as owned games only. macSteam tries SteamDB first and falls back to the Steam client signed in as this account when SteamDB blocks the request.",
+                    status: steamLibrary.snapshot != nil ? .ok : nil
+                ) {
+                    VStack(alignment: .trailing, spacing: 8) {
+                        HStack(spacing: 8) {
+                            InsetField(prompt: "Steam username or profile URL",
+                                       text: $steamLibrary.usernameInput)
+                                .frame(width: 200)
+                                .onSubmit { steamLibrary.load() }
+                            Button(steamLibrary.snapshot == nil ? "Load" : "Refresh",
+                                   systemImage: "arrow.down.circle") {
+                                steamLibrary.load()
+                            }
+                            .buttonStyle(.glassProminent)
+                            .disabled(!steamLibrary.canLoad)
+                        }
+                        if steamLibrary.isLoading {
+                            HStack(spacing: 6) {
+                                ProgressView().controlSize(.small)
+                                Text(steamLibrary.statusMessage ?? "Loading your Steam library…")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        } else if let error = steamLibrary.errorMessage {
+                            Text(error)
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                                .multilineTextAlignment(.trailing)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else if let status = steamLibrary.statusMessage {
+                            Text(status)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.trailing)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .frame(maxWidth: 330, alignment: .trailing)
+                }
+            }
+
             GlassSection(title: "General") {
                 GlassRow(title: "Hide What's New shelf") {
                     Toggle("Hide What's New shelf", isOn: Binding(get: { model.hideWhatsNew },
@@ -391,6 +440,7 @@ struct SettingsPage: View {
         .toggleStyle(.switch)
         .onAppear {
             model.reload()
+            steamLibrary.appearing()
             model.refreshHubcapStatus()
             model.refreshStoreRates()
         }

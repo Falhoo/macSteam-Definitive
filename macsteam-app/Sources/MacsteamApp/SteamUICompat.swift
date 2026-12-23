@@ -68,9 +68,9 @@ enum SteamUICompat {
     }
 
     /// The live Steam library as compact JSON. Reads the client's own appStore
-    /// (no Steam password or Web API key needed) and includes both owned and
-    /// Steam Families-shared games, marked with a borrowed flag. Returns nil when
-    /// Steam's UI is not running or the appStore is not ready yet.
+    /// (no Steam password or Web API key needed) and includes only games owned by
+    /// the account, not Steam Families-shared copies. Returns nil when Steam's UI
+    /// is not running or the appStore is not ready yet.
     static func steamLibrarySnapshot() async -> String? {
         let expression = """
         (() => {
@@ -115,13 +115,13 @@ enum SteamUICompat {
                     const hasOwner = ownerRaw !== undefined && ownerRaw !== null
                         && String(ownerRaw) !== '' && String(ownerRaw) !== '0';
                     const borrowed = (typeof app.BIsBorrowed === 'function' && !!app.BIsBorrowed()) || hasOwner;
-                    if (app.subscribed_to === false && !borrowed) continue;
+                    if (app.subscribed_to === false) continue;
                     const owned = typeof app.BIsOwned === 'function'
                         ? !!app.BIsOwned()
                         : (app.visible_in_game_list !== false && app.subscribed_to !== false);
-                    if (!owned && !borrowed) continue;
+                    if (!owned || borrowed) continue;
                     seen.add(id);
-                    games.push([id, name, borrowed ? 1 : 0]);
+                    games.push([id, name, 0]);
                 }
                 games.sort((a, b) => String(a[1]).localeCompare(String(b[1]), undefined, { sensitivity: 'base' }));
                 return JSON.stringify({ accountName, personaName, steamID64, games });
