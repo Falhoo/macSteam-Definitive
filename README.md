@@ -57,21 +57,26 @@ macSteam Definitive is a fork of [macSteam](https://github.com/crghofficial/macs
 
 <p align="center">
   <img src="docs/images/screenshots/store.png" alt="Store page: search Steam with LuaTools or browse the Hubcap library" width="49%">
+  <img src="docs/images/screenshots/store-detail.png" alt="Store detail page: game metadata, screenshots, library actions and OnlineFix status" width="49%">
+</p>
+<p align="center"><sub><strong>Store</strong> · <strong>Store detail</strong></sub></p>
+
+<p align="center">
   <img src="docs/images/screenshots/game-fixes.png" alt="MacGameFix Game Fixes page with filters and per-game fix state" width="49%">
-</p>
-<p align="center"><sub><strong>Store</strong> · <strong>Game Fixes</strong></sub></p>
-
-<p align="center">
   <img src="docs/images/screenshots/status.png" alt="NotProton Status page: Steam, NotProton and CrossOver status" width="49%">
-  <img src="docs/images/screenshots/cloud-redirect.png" alt="Cloud Redirect overview: local saves, cloud saves and providers" width="49%">
 </p>
-<p align="center"><sub><strong>Status</strong> · <strong>Cloud Redirect</strong></sub></p>
+<p align="center"><sub><strong>Game Fixes</strong> · <strong>Status</strong></sub></p>
 
 <p align="center">
+  <img src="docs/images/screenshots/cloud-redirect.png" alt="Cloud Redirect overview: local saves, cloud saves and providers" width="49%">
   <img src="docs/images/screenshots/steam-store-onlinefix.png" alt="Steam store page card with Add to library and Use OnlineFix" width="49%">
+</p>
+<p align="center"><sub><strong>Cloud Redirect</strong> · <strong>Steam store card</strong></sub></p>
+
+<p align="center">
   <img src="docs/images/screenshots/steam-store-onlinefix-missing.png" alt="Steam store page OnlineFix card when no online-fix.me folder is available" width="49%">
 </p>
-<p align="center"><sub><strong>Steam store cards</strong> — Add to library and Use OnlineFix right on Steam's store page</sub></p>
+<p align="center"><sub><strong>Steam store card</strong> — OnlineFix card when no online-fix.me folder is available</sub></p>
 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 ## What you need
