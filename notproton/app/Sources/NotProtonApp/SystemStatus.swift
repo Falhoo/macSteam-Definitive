@@ -580,7 +580,9 @@ final class SystemStatus {
         }
     }
 
-    func installIntoSteam() async {
+    func installIntoSteam(
+        onProgress: @escaping @Sendable (String) -> Void = { _ in }
+    ) async {
         defer {
             let defaults = UserDefaults.standard
             if failure == nil, defaults.bool(forKey: Self.steamInputNoticePendingKey),
@@ -591,11 +593,16 @@ final class SystemStatus {
                 showsSteamInputNotice = true
             }
         }
+        onProgress(InstallPhase.checkingPayload.label)
         await perform(from: InstallPhase.checkingPayload.label) { progress in
+            let notify: @Sendable (String) -> Void = { label in
+                progress(label)
+                onProgress(label)
+            }
             let lock = try DeploymentContent.acquireInstallationLock()
             defer { lock.release() }
             let result = try await Task.detached(priority: .userInitiated) {
-                try SteamInstaller.run(holdingInstallationLock: true, report: { progress($0.label) })
+                try SteamInstaller.run(holdingInstallationLock: true, report: { notify($0.label) })
             }.value
 
             if result.permissionsReset {
@@ -612,11 +619,11 @@ final class SystemStatus {
             }.value
 
             if let install, state.license?.licensed == true, state.runner == .none {
-                progress(String(localized: "Setting up compatibility tool"))
+                notify(String(localized: "Setting up compatibility tool"))
                 // A tool that came up is the expected case and goes unsaid. Failure
                 // throws, and an unactivated CrossOver is reported below.
                 _ = try await Task.detached(priority: .userInitiated) {
-                    try RunnerSetup.run(from: install) { progress($0.label) }
+                    try RunnerSetup.run(from: install) { notify($0.label) }
                 }.value
             } else if install != nil, state.license?.licensed == false, state.runner == .none {
                 // Not a failure, NotProton was installed but without a compatibility tool
@@ -629,10 +636,11 @@ final class SystemStatus {
                 valve.files.contains { Digest.sha256IfPresent(SupportPaths.bridge.appending(path: $0.bridgePath)) != $0.sha256 }
             }.value
             if needsValve {
-                progress(String(localized: "Downloading missing components"))
-                _ = try await ValveFetcher.run { progress($0.label) }
+                notify(String(localized: "Downloading missing components"))
+                _ = try await ValveFetcher.run { notify($0.label) }
             }
 
+            notify(String(localized: "Finishing NotProton setup"))
             try await Task.detached(priority: .userInitiated) {
                 try SteamInstaller.finish(result)
             }.value

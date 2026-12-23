@@ -77,7 +77,9 @@ public enum NotProtonEmbed {
     // Steam next to any macSteam dylib, and sets up the CrossOver compatibility tool when
     // CrossOver is installed and activated. Progress also shows on NotProton's Status page.
     @MainActor
-    public static func installIntoSteam() async -> InstallResult {
+    public static func installIntoSteam(
+        onProgress: @escaping @Sendable (String) -> Void = { _ in }
+    ) async -> InstallResult {
         start()
         if status.isBusy {
             return InstallResult(
@@ -87,7 +89,7 @@ public enum NotProtonEmbed {
         }
         // The install reads which CrossOver copies exist from the latest status snapshot.
         await status.refresh()
-        await status.installIntoSteam()
+        await status.installIntoSteam(onProgress: onProgress)
         if let failure = status.failure {
             return InstallResult(succeeded: false, message: failure)
         }

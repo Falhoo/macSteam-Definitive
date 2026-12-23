@@ -792,7 +792,8 @@ enum NotProtonPlugins {
     /// ones kept. Refused, with nothing changed, while Steam or NotProton is open and there is one
     /// to put in, and where NotProton is older than the first version the plugins are for
     /// (NotProtonVersion.tooOld). What was done, and whether it was refused.
-    static func install(only id: String? = nil) -> (said: [String], refused: Bool) {
+    static func install(only id: String? = nil,
+                        progress: ((String) -> Void)? = nil) -> (said: [String], refused: Bool) {
         guard FileManager.default.fileExists(atPath: Engine.notproton.path) else { return ([], false) }
         if let id, id != EveryGameRows.id, id != GameFixesAhead.id, !all.contains(where: { $0.id == id }) {
             return (["\(id) is no plugin of MacGameFix's."], true)
@@ -811,10 +812,18 @@ enum NotProtonPlugins {
         // Noted as installed and out for now: the pass below puts each one in.
         for p in fresh { list.waiting[p.id] = true }
         list.save()
-        var said = keep(everyGame: false)
-        if rows == .notInstalled || rows == .behind { said += EveryGameRows.run([]) }
-        if ahead == .notInstalled || ahead == .behind { said += GameFixesAhead.run([]) }
+        progress?("Installing NotProton plugin files and libraries…")
+        var said = keep(everyGame: false, progress: progress)
+        if rows == .notInstalled || rows == .behind {
+            progress?("Installing the Engine fixes plugin…")
+            said += EveryGameRows.run([])
+        }
+        if ahead == .notInstalled || ahead == .behind {
+            progress?("Installing the Game fixes plugin…")
+            said += GameFixesAhead.run([])
+        }
         // The rows the catalog and Game Feel want, switched on for their games now that both are closed.
+        progress?("Updating per-game plugin switches…")
         said += RowsByGame.pass()
         // Installing is not activating (RowsByGame.active): a plugin just put in that has an Activate
         // is in no game until the person presses it.
@@ -930,7 +939,7 @@ enum NotProtonPlugins {
     /// Every installed plugin brought up to date, taken out where it cannot work, and left out
     /// where it was deleted in NotProton. What was done; nothing when all was already right or
     /// there is no NotProton.
-    static func keep(everyGame: Bool = true) -> [String] {
+    static func keep(everyGame: Bool = true, progress: ((String) -> Void)? = nil) -> [String] {
         let fm = FileManager.default
         guard fm.fileExists(atPath: Engine.notproton.path) else { return [] }
         var said: [String] = []
@@ -941,6 +950,7 @@ enum NotProtonPlugins {
         said += adoptWanted(&list)
         for p in all {
             guard let waiting = list.waiting[p.id] else { continue }
+            progress?("\(waiting ? "Installing" : "Updating") \(p.label) plugin…")
             let path = NotProtonRow.folder.appendingPathComponent(p.file)
             // A build for another NotProton than this one: what is there stays as it is, neither
             // brought to this build nor taken out.
@@ -1033,10 +1043,16 @@ enum NotProtonPlugins {
         // are taken as installed, as the plugins above were.
         if noted == nil { EveryGameRows.adopt() }
         // The rows for every game, once installed, are kept by the catalog's script.
-        if everyGame && EveryGameRows.state() == .behind { said += EveryGameRows.run([]) }
+        if everyGame && EveryGameRows.state() == .behind {
+            progress?("Updating the Engine fixes plugin…")
+            said += EveryGameRows.run([])
+        }
         // So are the game fixes laid down ahead of their games: a new catalog's builds, or a game
         // it adds to the table, put in without a word from the player once some are in.
-        if everyGame && GameFixesAhead.state() == .behind { said += GameFixesAhead.run([]) }
+        if everyGame && GameFixesAhead.state() == .behind {
+            progress?("Updating the Game fixes plugin…")
+            said += GameFixesAhead.run([])
+        }
         return said
     }
 

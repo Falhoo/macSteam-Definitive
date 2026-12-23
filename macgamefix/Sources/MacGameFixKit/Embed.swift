@@ -198,7 +198,7 @@ public enum MacGameFixEmbed {
             guard available else { return "NotProton is not installed; its plugins could not be installed." }
             let lines = refused ? warnings : failures + warnings
             if !lines.isEmpty { return lines.joined(separator: "\n") }
-            return installed == 0 ? "NotProton plugins are already installed." : "Installed \(installed) NotProton plugins."
+            return installed == 0 ? "All NotProton plugins are already installed and up to date." : "Installed \(installed) NotProton plugins."
         }
     }
 
@@ -212,17 +212,49 @@ public enum MacGameFixEmbed {
     /// to exit after the dylib installer stops it; an open NotProton app is reported by
     /// the plugin installer without changing its files.
     @discardableResult
-    public static func installAllNotProtonPlugins() -> NotProtonPluginInstallResult {
-        guard NotProtonPlugins.states() != nil else {
+    public static func installAllNotProtonPlugins(
+        onProgress: @escaping @Sendable (String) -> Void = { _ in }
+    ) -> NotProtonPluginInstallResult {
+        onProgress("Checking which NotProton plugins are already installed…")
+        guard let initialStates = NotProtonPlugins.states() else {
             return NotProtonPluginInstallResult(available: false, refused: false,
                                                failures: [], warnings: [], installed: 0)
         }
+        func stateWarnings(_ states: [(id: String, label: String, state: NotProtonPlugins.State)]) -> [String] {
+            states.compactMap { item -> String? in
+                switch item.state {
+                case .unworkable(let why): return "\(item.label) is unavailable: \(why)."
+                case .foreign: return "\(item.label) is owned by another NotProton plugin file."
+                default: return nil
+                }
+            }
+        }
+        // Nothing to copy: do not wait for Steam, run the updater scripts, or
+        // rewrite the plugin rows when every plugin is already in place.
+        if NotProtonPlugins.step(initialStates.map(\.state)) == .nothing {
+            onProgress("All NotProton plugins are already installed and up to date.")
+            return NotProtonPluginInstallResult(available: true, refused: false,
+                                               failures: [], warnings: stateWarnings(initialStates),
+                                               installed: 0)
+        }
+        let missing = initialStates.filter { $0.state == .notInstalled }.count
+        let behind = initialStates.filter { $0.state == .behind }.count
+        var pending: [String] = []
+        if missing > 0 { pending.append("\(missing) new") }
+        if behind > 0 { pending.append("\(behind) to update") }
+        let summary = pending.isEmpty ? "" : " (\(pending.joined(separator: ", ")))"
         // SteamInstaller terminates steam_osx as part of deployment. Give launchd
         // and the process table time to observe that exit before MacGameFix checks.
+        if NotProtonHost.open().contains("Steam") {
+            onProgress("Waiting for Steam to finish closing before updating plugins\(summary)…")
+        }
         for _ in 0..<100 where NotProtonHost.open().contains("Steam") {
             Thread.sleep(forTimeInterval: 0.1)
         }
-        let (said, refused) = NotProtonPlugins.install(only: nil)
+        let (said, refused) = NotProtonPlugins.install(only: nil) { message in
+            onProgress(message)
+        }
+        onProgress("Checking the installed NotProton plugins…")
         let warningLine: (String) -> Bool = { line in
             refused || line.contains("left alone") || line.contains("left out until")
                 || line.contains(" row: taken out, ")
@@ -241,14 +273,7 @@ public enum MacGameFixEmbed {
         }
         allFailures.append(contentsOf: unresolved.filter { !allFailures.contains($0) })
         // Preserve actionable skips and catalog warnings alongside hard failures.
-        let stateWarnings = finalStates.compactMap { item -> String? in
-            switch item.state {
-            case .unworkable(let why): return "\(item.label) is unavailable: \(why)."
-            case .foreign: return "\(item.label) is owned by another NotProton plugin file."
-            default: return nil
-            }
-        }
-        let allWarnings = warnings + stateWarnings
+        let allWarnings = warnings + stateWarnings(finalStates)
         let installed = said.filter {
             $0.hasSuffix(" row: written") || $0.hasSuffix(" library: put in place") ||
             $0.hasSuffix(" decoders: put in place") || $0.hasSuffix(" variant: written")

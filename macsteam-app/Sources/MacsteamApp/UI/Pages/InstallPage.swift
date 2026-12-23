@@ -24,6 +24,7 @@ final class InstallModel: ObservableObject {
     @Published var crossOverOffer: CrossOverOffer?
 
     private var crossOverAnswers: CheckedContinuation<Bool, Never>?
+    private var progressToken = 0
 
     private var bundledDylib: URL? {
         Bundle.main.url(forResource: "macsteam", withExtension: "dylib")
@@ -103,8 +104,11 @@ final class InstallModel: ObservableObject {
             default:
                 // Only OnlineFix is missing: install it without reinstalling NotProton.
                 if SteamInstaller.status() == .needsOnlineFix {
-                    runBusy(verb: "Installing OnlineFix") { _ in
-                        try SteamInstaller.install(sourceDylib: dylib)
+                    runBusy(verb: "Installing OnlineFix",
+                            detail: "Adding OnlineFix to the existing macSteam install.") { progress in
+                        try SteamInstaller.install(sourceDylib: dylib) { message in
+                            progress(InstallModel.macSteamStage(message))
+                        }
                     }
                     return
                 }
@@ -284,9 +288,15 @@ final class InstallModel: ObservableObject {
     // added alongside it. Both dylibs end up in Steam's injection list.
     private func installNotProton(dylib: URL, pinFirst: Bool) {
         setWorking("Installing NotProton…",
-                   detail: "This can take a few minutes. Progress also shows on the NotProton Status page.")
+                   detail: "Preparing the NotProton installation and checking Steam components…")
+        let token = progressToken
         Task { @MainActor in
-            let result = await NotProtonEmbed.installIntoSteam()
+            let result = await NotProtonEmbed.installIntoSteam { label in
+                let line = InstallModel.notProtonStage(label)
+                Task { @MainActor [weak self] in
+                    self?.showProgress(line, token: token)
+                }
+            }
             isBusy = false
             guard result.succeeded else {
                 refresh()
@@ -302,30 +312,37 @@ final class InstallModel: ObservableObject {
     }
 
     private func installMacSteam(dylib: URL, pinFirst: Bool) {
-        setWorking("Installing macSteam, OnlineFix and CloudRedirect…")
+        setWorking("Installing macSteam, OnlineFix and CloudRedirect…",
+                   detail: "Checking the Steam bundle and preparing the macSteam files…")
         pluginsNote = ""
         pluginsNeedAttention = false
+        let token = progressToken
         runInBackground({ [weak self] in
+            let report: @Sendable (String) -> Void = { message in
+                Task { @MainActor in self?.showProgress(message, token: token) }
+            }
             switch SteamInstaller.status() {
             case .installed, .outdated, .needsOnlineFix:
-                try SteamInstaller.install(sourceDylib: dylib)
+                try SteamInstaller.install(sourceDylib: dylib, progress: report)
             default:
                 try MacCrab.ensurePristineBundle { message in
-                    Task { @MainActor in self?.detail = message }
+                    report(InstallModel.macSteamStage(message))
                 }
                 if pinFirst {
                     try MacCrab.pinToSupported { message in
-                        Task { @MainActor in self?.detail = message }
+                        report(InstallModel.macSteamStage(message))
                     }
                 }
-                try SteamInstaller.install(sourceDylib: dylib)
+                try SteamInstaller.install(sourceDylib: dylib, progress: report)
             }
             // With the dylibs in, Steam is closed: put MacGameFix's NotProton
             // plugins in too, as MacGameFix's own "Install all" does. NotProton's
             // own app is closed too. A refusal (Steam reopened meanwhile) leaves
             // the dylibs installed and says why.
-            Task { @MainActor [weak self] in self?.detail = "Installing NotProton plugins…" }
-            let result = MacGameFixEmbed.installAllNotProtonPlugins()
+            report("Checking which NotProton plugins are already installed…")
+            let result = MacGameFixEmbed.installAllNotProtonPlugins { message in
+                report(message)
+            }
             Task { @MainActor [weak self] in
                 self?.pluginsNote = result.message
                 self?.pluginsNeedAttention = !result.succeeded || !result.warnings.isEmpty
@@ -366,6 +383,7 @@ final class InstallModel: ObservableObject {
     // MARK: Busy state
 
     private func setWorking(_ headline: String, detail: String = "") {
+        progressToken &+= 1
         isBusy = true
         symbol = "arrow.triangle.2.circlepath"
         tint = nil
@@ -373,9 +391,60 @@ final class InstallModel: ObservableObject {
         self.detail = detail
     }
 
-    private func runBusy(verb: String = "Working",
+    private func showProgress(_ message: String, token: Int) {
+        guard isBusy, token == progressToken else { return }
+        detail = message
+    }
+
+    /// Turns the installer's stage names into full descriptions for the page.
+    nonisolated static func notProtonStage(_ label: String) -> String {
+        switch label {
+        case "Preparing": return "Preparing the NotProton installation…"
+        case "Staging components": return "Staging NotProton components and compatibility tools…"
+        case "Checking Steam": return "Checking the Steam installation before installing NotProton…"
+        case "Stopping Steam": return "Closing Steam so its files can be updated…"
+        case "Installing": return "Installing NotProton components into Steam…"
+        case "Installing signatures": return "Installing the Steam signature databases for NotProton…"
+        case "Installing components": return "Installing NotProton compatibility components…"
+        case "Configuring Steam": return "Configuring Steam to load NotProton and its compatibility tool…"
+        case "Signing": return "Signing the updated Steam bundle…"
+        case "Finishing up": return "Finishing the NotProton setup…"
+        case "Finishing NotProton setup": return "Finalizing NotProton setup and refreshing Steam…"
+        case "Setting up compatibility tool": return "Setting up the NotProton compatibility tool with CrossOver…"
+        case "Downloading missing components": return "Downloading missing Steam components from Valve…"
+        case "Copying CrossOver": return "Copying CrossOver to build the NotProton compatibility tool…"
+        case "Patching": return "Patching CrossOver to work with NotProton…"
+        case "Installing compatibility tool": return "Installing the NotProton compatibility tool into Steam…"
+        case "Extracting": return "Extracting downloaded Steam components…"
+        case "Verifying": return "Verifying downloaded Steam components…"
+        case "Done": return "Finishing the NotProton setup…"
+        default: return ended(label, prefix: "NotProton: ")
+        }
+    }
+
+    /// Turns MacCrab's short stage labels into full descriptions too.
+    nonisolated static func macSteamStage(_ message: String) -> String {
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "Updating the Steam bundle…" }
+        switch trimmed {
+        case "Quitting Steam": return "Closing Steam so the bundle can be refreshed…"
+        case "Downloading a clean Steam from Valve": return "Downloading a clean Steam bundle from Valve…"
+        case "Verifying the downloaded Steam": return "Verifying the downloaded Steam bundle…"
+        case "Installing the clean Steam": return "Installing the refreshed Steam bundle…"
+        case "Unpacking the client": return "Unpacking Steam's client files…"
+        default: return ended(trimmed, prefix: "macSteam: ")
+        }
+    }
+
+    private nonisolated static func ended(_ text: String, prefix: String) -> String {
+        if text.hasSuffix("…") || text.hasSuffix(".") { return text }
+        if text.hasPrefix("Downloading ") { return text + "…" }
+        return prefix + text + "…"
+    }
+
+    private func runBusy(verb: String = "Working", detail: String = "",
                          _ work: @escaping @Sendable (@escaping @Sendable (String) -> Void) throws -> Void) {
-        setWorking("\(verb)…")
+        setWorking("\(verb)…", detail: detail)
         runInBackground({ [weak self] in
             try work { message in
                 Task { @MainActor in self?.detail = message }

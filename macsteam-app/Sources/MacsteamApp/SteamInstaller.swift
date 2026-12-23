@@ -128,8 +128,12 @@ enum SteamInstaller {
 
     /// The install again, as root. Only the steps that write into Steam.app are
     /// repeated here; the parts that write to the player's own folders already work.
-    private static func installElevated(sourceDylib: URL) throws {
+    private static func installElevated(
+        sourceDylib: URL,
+        progress: (@Sendable (String) -> Void)? = nil
+    ) throws {
         let fm = FileManager.default
+        progress?("Requesting administrator permission to update Steam…")
         Subprocess.killSteam()
 
         let notproton = notProtonPayloadDylib()
@@ -193,6 +197,7 @@ enum SteamInstaller {
 
         let command = "do shell script \"sh \(file.path)\" with administrator privileges"
         AppLog.write("elevated command: \(command)", category: "install")
+        progress?("Updating Steam files and signing the bundle as administrator…")
         let result = Subprocess.run("/usr/bin/osascript", [
             "-e", "do shell script \"sh \(file.path)\" with administrator privileges",
         ])
@@ -200,12 +205,14 @@ enum SteamInstaller {
             throw StepFailure(step: "Install as administrator", detail: result.stderr)
         }
 
+        progress?("Writing the macSteam update block…")
         if let version = bundledDylibVersion() {
             try? Paths.ensureDir(Paths.configDir)
             try? version.write(to: Paths.configDir.appendingPathComponent("dylib.version"),
                                atomically: true, encoding: .utf8)
         }
         try? writeUpdateBlock()
+        progress?("Registering Steam with macOS…")
         registerBundle()
     }
 
@@ -251,8 +258,10 @@ enum SteamInstaller {
 
     // MARK: - Install
 
-    static func install(sourceDylib: URL) throws {
+    static func install(sourceDylib: URL,
+                        progress: (@Sendable (String) -> Void)? = nil) throws {
         let fm = FileManager.default
+        progress?("Checking the installed Steam version…")
         guard fm.fileExists(atPath: Paths.steamApp.path) else {
             throw StepFailure(step: "Locate Steam", detail: "/Applications/Steam.app not found. Install Steam first.")
         }
@@ -267,6 +276,7 @@ enum SteamInstaller {
                                   + "\(MacCrab.supportedVersion). Repair Steam to pin it to the "
                                   + "supported build first.")
         }
+        progress?("Checking access to update Steam…")
         ensureClientBridge()
         // App Management permission follows the app's signature, so a freshly built
         // macSteam loses it and cannot write the bundle at all. Root is not subject to
@@ -275,16 +285,20 @@ enum SteamInstaller {
         do {
             try ensureModifiable()
         } catch is PermissionDenied {
-            try installElevated(sourceDylib: sourceDylib)
+            try installElevated(sourceDylib: sourceDylib, progress: progress)
             return
         }
 
+        progress?("Closing Steam so its files can be updated…")
         Subprocess.killSteam()
+        progress?("Preparing the native Steam bootstrapper…")
         try ensureNativeBootstrapper()
         // A Steam update removes NotProton's dylib along with everything else; it
         // belongs in the injection list this install writes, so put it back first.
+        progress?("Restoring NotProton's library into Steam…")
         restoreNotProtonDylib()
 
+        progress?("Copying the macSteam library into Steam…")
         do {
             if fm.fileExists(atPath: Paths.steamAppInjectedDylib.path) {
                 try fm.removeItem(at: Paths.steamAppInjectedDylib)
@@ -301,21 +315,28 @@ enum SteamInstaller {
             throw StepFailure(step: "Copy payload", detail: error.localizedDescription)
         }
 
+        progress?("Installing macSteam signature databases…")
         try deploySignatures()
+        progress?("Installing the CloudRedirect runtime…")
         try CloudRedirectRuntime.install()
+        progress?("Installing OnlineFix components and configuring routing…")
         try deployOnlineFix()
         _ = CloudRedirect.configure()
 
+        progress?("Configuring Steam to load macSteam, OnlineFix and CloudRedirect…")
         try plistSet(":LSEnvironment:DYLD_INSERT_LIBRARIES", mergedInsertList())
         try configureOnlineFixEnvironment()
 
         // Sign inner-to-outer so each seal covers the one below.
+        progress?("Signing the updated Steam bundle and libraries…")
         try adhocSign(Paths.steamAppInjectedDylib)
         try adhocSign(Paths.steamAppExecutable)
         try adhocSign(Paths.steamApp)
 
+        progress?("Blocking Steam client updates for the supported build…")
         try writeUpdateBlock()
 
+        progress?("Registering Steam with macOS…")
         registerBundle()
     }
 
