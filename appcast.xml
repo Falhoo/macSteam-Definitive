@@ -5,6 +5,24 @@
     <description>Combined macSteam + NotProton releases. Add each one with scripts/appcast-add.sh.</description>
     <language>en</language>
     <item>
+      <title>Version 0.8.56</title>
+      <pubDate>Wed, 23 Dec 2026 12:40:16 GMT</pubDate>
+      <sparkle:version>0.8.56</sparkle:version>
+      <sparkle:shortVersionString>0.8.56</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<div style="white-space: pre-wrap">macSteam 0.8.56 brings Steam library browsing, family-sharing fixes, and a faster installer.
+
+- Steam Library: enter your Steam username in Settings → Steam Library to load your library, then browse it from Games using the new All, Your Games, and macSteam Games tabs. Your Games shows only games you own, excluding family-shared copies and macSteam-added titles.
+- Steam Families: fixed the two-minute countdown and termination notification when playing a family-shared game alongside its owner.
+- Library sync: macSteam no longer automatically adds games your Steam account already owns.
+- Artwork: fixed missing icons for games whose Steam header art uses hashed CDN paths, with faster lazy loading and cached artwork.
+- Installer: checks NotProton plugin status first and skips the slow reinstall when everything is already installed and up to date. Install progress now shows descriptive per-plugin, script, and game-step messages.</div>]]></description>
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.56/macSteam-0.8.56.dmg"
+                 type="application/octet-stream"
+                 sparkle:edSignature="W1/o22YxdiqrDgVsfW5esvKbBXAGL+n/2WU4MC9C31CIh1M5hyuhVquudiD+K+5Of8AXCXwLchHZALxlu+aOAA=="
+                 length="105775288" />
+    </item>
+    <item>
       <title>Version 0.8.55</title>
       <pubDate>Wed, 23 Dec 2026 05:37:15 GMT</pubDate>
       <sparkle:version>0.8.55</sparkle:version>
