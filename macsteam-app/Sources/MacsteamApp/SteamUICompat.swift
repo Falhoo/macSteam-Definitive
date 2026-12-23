@@ -30,6 +30,43 @@ enum SteamUICompat {
         return await evaluate(expression)
     }
 
+    /// Whether Steam itself says this account already has the app, including a
+    /// copy shared through Steam Families. Returns nil when Steam's UI cannot be
+    /// asked, so "not owned" is distinct from "could not check".
+    static func isSubscribed(appID: Int) async -> Bool? {
+        guard let owned = await subscribedAppIDs([appID]) else { return nil }
+        return owned.contains(appID)
+    }
+
+    /// Batch form for routing sync: one CDP round-trip asks Steam about every app.
+    static func subscribedAppIDs(_ appIDs: [Int]) async -> Set<Int>? {
+        let ids = Array(Set(appIDs.filter { $0 > 0 && $0 <= Int32.max })).sorted()
+        guard !ids.isEmpty else { return [] }
+        let list = ids.map(String.init).joined(separator: ",")
+        let expression = """
+        (async () => {
+            if (!globalThis.SteamClient || !SteamClient.Apps
+                || typeof SteamClient.Apps.GetIsSubscribedApp !== 'function') return '';
+            const ids = [\(list)];
+            const owned = [];
+            for (const id of ids) {
+                try {
+                    if (await SteamClient.Apps.GetIsSubscribedApp(id)) owned.push(id);
+                } catch (_) {}
+            }
+            return JSON.stringify(owned);
+        })()
+        """
+        guard let text = await evaluateString(expression, awaitPromise: true) else { return nil }
+        return parseSubscribedAppIDs(text, requested: ids)
+    }
+
+    static func parseSubscribedAppIDs(_ text: String, requested: [Int]) -> Set<Int>? {
+        guard let data = text.data(using: .utf8),
+              let values = try? JSONDecoder().decode([Int].self, from: data) else { return nil }
+        return Set(values).intersection(Set(requested))
+    }
+
     /// Asks Steam's own UI to open the game's Properties, on the Compatibility page
     /// when it can. That dialog has no `steam://` URL: the library page opens it
     /// through an internal message the UI listens for.
@@ -153,9 +190,69 @@ enum SteamUICompat {
 
     // MARK: - CDP plumbing
 
-    private static func evaluatePayload(_ expression: String) -> [String: Any] {
-        ["id": 2, "method": "Runtime.evaluate",
-         "params": ["expression": expression, "returnByValue": true]]
+    private static func evaluateString(_ expression: String, awaitPromise: Bool) async -> String? {
+        guard !Task.isCancelled else { return nil }
+        if let value = await evaluateStringDirect(expression, awaitPromise: awaitPromise) {
+            return value
+        }
+        guard !Task.isCancelled else { return nil }
+        return await evaluateStringAttached(expression, awaitPromise: awaitPromise)
+    }
+
+    private static func evaluateStringDirect(_ expression: String,
+                                             awaitPromise: Bool) async -> String? {
+        guard let target = await uiTarget(), let endpoint = target.endpoint else { return nil }
+        guard !Task.isCancelled else { return nil }
+        guard let reply = await roundTrip(
+            endpoint, payload: evaluatePayload(expression, awaitPromise: awaitPromise))
+        else { return nil }
+        return stringValue(reply)
+    }
+
+    private static func evaluateStringAttached(_ expression: String,
+                                               awaitPromise: Bool) async -> String? {
+        guard !Task.isCancelled else { return nil }
+        let targets = await allTargets()
+        guard !Task.isCancelled else { return nil }
+        guard let ui = targets.first(where: { isUIRealm($0) }),
+              let anchor = targets.first(where: { $0.isAttachablePage }),
+              let endpoint = anchor.endpoint else { return nil }
+
+        guard let socket = makeSocket(endpoint) else { return nil }
+        defer { socket.cancel(with: .goingAway, reason: nil) }
+
+        let attach: [String: Any] = [
+            "id": 1,
+            "method": "Target.attachToTarget",
+            "params": ["targetId": ui.id, "flatten": true],
+        ]
+        guard await send(attach, on: socket),
+              let reply = await receive(matching: 1, on: socket),
+              let result = reply["result"] as? [String: Any],
+              let session = result["sessionId"] as? String else { return nil }
+
+        var payload = evaluatePayload(expression, awaitPromise: awaitPromise)
+        payload["sessionId"] = session
+        guard await send(payload, on: socket),
+              let answer = await receive(matching: 2, on: socket) else { return nil }
+        return stringValue(answer)
+    }
+
+    private static func stringValue(_ reply: [String: Any]) -> String? {
+        if reply["error"] != nil { return nil }
+        let result = reply["result"] as? [String: Any] ?? [:]
+        guard result["exceptionDetails"] == nil,
+              let remote = result["result"] as? [String: Any],
+              remote["type"] as? String == "string",
+              let value = remote["value"] as? String else { return nil }
+        return value
+    }
+
+    private static func evaluatePayload(_ expression: String,
+                                        awaitPromise: Bool = false) -> [String: Any] {
+        var params: [String: Any] = ["expression": expression, "returnByValue": true]
+        if awaitPromise { params["awaitPromise"] = true }
+        return ["id": 2, "method": "Runtime.evaluate", "params": params]
     }
 
     private static func succeeded(_ reply: [String: Any]) -> Bool {

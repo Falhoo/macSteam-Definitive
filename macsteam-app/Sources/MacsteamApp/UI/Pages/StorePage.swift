@@ -35,7 +35,8 @@ final class StoreModel: ObservableObject {
     private let onConfigChanged: @MainActor () -> Void
     private let gamesClient = LuaToolsGamesClient.shared
     private let storefront = SteamStorefrontClient.shared
-    private lazy var hubcapInstaller = HubcapStoreInstaller(store: store)
+    private let steamOwned: (Int) async -> Bool?
+    private lazy var hubcapInstaller = HubcapStoreInstaller(store: store, steamOwned: steamOwned)
     private let fixes = HubcapStoreFixes()
     private var subscriptions: Set<AnyCancellable> = []
 
@@ -68,6 +69,8 @@ final class StoreModel: ObservableObject {
     @Published private(set) var detailLoading = false
     @Published private(set) var detailError: String?
     @Published private(set) var detailTags: [String] = []
+    /// Steam itself already provides this app (owned or through Steam Families).
+    @Published private(set) var detailSteamOwned = false
 
     // MARK: Add
 
@@ -115,6 +118,7 @@ final class StoreModel: ObservableObject {
     private var moreTask: Task<Void, Never>?
     private var detailTask: Task<Void, Never>?
     private var tagsTask: Task<Void, Never>?
+    private var ownershipTask: Task<Void, Never>?
     private var toolsTask: Task<Void, Never>?
     private var usageTask: Task<Void, Never>?
     private var usageFetchedAt: Date?
@@ -124,9 +128,11 @@ final class StoreModel: ObservableObject {
     private var onlineProbes: [Int: OnlineProbe] = [:]
     private var hasAppeared = false
 
-    init(store: ConfigStore, onConfigChanged: @escaping @MainActor () -> Void) {
+    init(store: ConfigStore, onConfigChanged: @escaping @MainActor () -> Void,
+         steamOwned: @escaping (Int) async -> Bool? = { await SteamUICompat.isSubscribed(appID: $0) }) {
         self.store = store
         self.onConfigChanged = onConfigChanged
+        self.steamOwned = steamOwned
         store.load()
         configuredApps = Set(store.config.apps)
         NotificationCenter.default.publisher(for: LuaProvider.didChange)
@@ -364,6 +370,7 @@ final class StoreModel: ObservableObject {
         detailTags = []
         detailError = nil
         detailLoading = true
+        detailSteamOwned = false
         addStatus = ""
         addStatusTone = .neutral
         resetToolsState()
@@ -392,6 +399,14 @@ final class StoreModel: ObservableObject {
             guard !Task.isCancelled, self.selected?.appID == id else { return }
             self.detailTags = tags
         }
+        if !isConfigured(id) {
+            ownershipTask = Task { [weak self] in
+                guard let self else { return }
+                let owned = await self.steamOwned(id) == true
+                guard !Task.isCancelled, self.selected?.appID == id else { return }
+                self.detailSteamOwned = owned
+            }
+        }
         refreshTools(appID: id, name: name)
     }
 
@@ -404,6 +419,7 @@ final class StoreModel: ObservableObject {
         detailTags = []
         detailError = nil
         detailLoading = false
+        detailSteamOwned = false
         onlineChecking = false
         addingAppID = nil
         addStatus = ""
@@ -424,6 +440,8 @@ final class StoreModel: ObservableObject {
         detailTask = nil
         tagsTask?.cancel()
         tagsTask = nil
+        ownershipTask?.cancel()
+        ownershipTask = nil
         toolsTask?.cancel()
         toolsTask = nil
     }
@@ -467,28 +485,41 @@ final class StoreModel: ObservableObject {
     // MARK: Add flow
 
     func canAdd(appID: Int) -> Bool {
-        !isConfigured(appID) && addingAppID == nil
+        !isConfigured(appID) && !detailSteamOwned && addingAppID == nil
     }
 
     func add(appID: Int, name: String) {
         guard addingAppID == nil else { return }
-        guard !isConfigured(appID) else { return }
-        if provider == .luaTools, usageRemaining == 0 {
-            presentAlert("LuaTools daily limit reached",
-                         "LuaTools has no downloads left today. Wait for the reset or switch the Lua source to Hubcap in Settings.",
-                         style: .warning)
-            return
-        }
+        guard !isConfigured(appID), !detailSteamOwned else { return }
         let chosen = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? "App \(appID)" : name
         let chosenProvider = provider
         addingAppID = appID
         addStatusTone = .neutral
-        addStatus = "Checking \(chosenProvider.title) sources for \(chosen)…"
+        addStatus = "Checking whether Steam already has \(chosen)…"
 
         Task { @MainActor [weak self] in
             guard let self else { return }
             do {
+                if await self.steamOwned(appID) == true {
+                    if self.selected == nil || self.selected?.appID == appID {
+                        self.detailSteamOwned = true
+                    }
+                    self.addingAppID = nil
+                    self.addStatus = HubcapStoreInstaller.alreadyInSteamMessage
+                    self.addStatusTone = .warn
+                    return
+                }
+                if chosenProvider == .luaTools, self.usageRemaining == 0 {
+                    self.addingAppID = nil
+                    self.addStatus = ""
+                    self.addStatusTone = .neutral
+                    presentAlert("LuaTools daily limit reached",
+                                      "LuaTools has no downloads left today. Wait for the reset or switch the Lua source to Hubcap in Settings.",
+                                      style: .warning)
+                    return
+                }
+                self.addStatus = "Checking \(chosenProvider.title) sources for \(chosen)…"
                 let title: String
                 switch chosenProvider {
                 case .luaTools:

@@ -25,4 +25,12 @@ final class SteamUICompatTests: XCTestCase {
         ]
         XCTAssertNil(SteamUICompat.libraryAppID(inTrackingTargetURLs: targets))
     }
+
+    func testParsesSubscribedIDsAndRejectsMalformedAnswers() {
+        XCTAssertEqual(
+            SteamUICompat.parseSubscribedAppIDs("[220440, 620]", requested: [220440, 4000]),
+            [220440])
+        XCTAssertNil(SteamUICompat.parseSubscribedAppIDs("", requested: [220440]))
+        XCTAssertNil(SteamUICompat.parseSubscribedAppIDs("not json", requested: [220440]))
+    }
 }

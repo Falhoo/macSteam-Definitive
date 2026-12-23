@@ -10,6 +10,9 @@
     let root, button, libraryButton, restartSteamButton, removeButton, message, titlePrefix, fixesRoot, buttonHost, brandSpan;
     // The player's own Steam licence for the page's app, from the store session.
     let owned = false;
+    // Steam itself already has the app in this account's library, including a
+    // copy shared through Steam Families. The bridge asks Steam's live UI.
+    let steamOwned = false;
     const ownershipCache = new Map();
     // Free to play: nothing to unlock, and no reason to add it to a library that
     // already lists it.
@@ -261,12 +264,14 @@
             return;
         }
         // A bought game needs no macSteam action at all: the library already has it,
-        // and Remove must stay out of reach of a real licence.
-        if (owned) {
+        // and Remove must stay out of reach of a real licence. The same applies to a
+        // Steam Family-shared title, which Steam's live client reports as subscribed.
+        if (owned || (!configured && steamOwned)) {
             root.style.display = '';
             if (buttonHost) buttonHost.style.display = 'none';
             if (button) button.style.display = 'none';
-            titlePrefix.textContent = 'You own this game';
+            titlePrefix.textContent = owned ? 'You own this game'
+                : 'Already in your Steam library';
             if (brandSpan) brandSpan.style.display = 'none';
             message.hidden = true;
             if (removeButton) removeButton.style.display = 'none';
@@ -338,10 +343,12 @@
         if (result.error) {
             state = 'add';
             message.textContent = result.error;
+            steamOwned = !!(result.steamOwned && !configured);
         } else {
             configured = !!(result.configured || result.ready);
             resultReady = !!result.ready;
             state = result.installed ? 'installed' : result.ready ? 'ready' : 'add';
+            steamOwned = !!(result.steamOwned && !configured);
             if (!keepPrompt) message.textContent = '';
         }
         if (ownershipCache.has(requestedApp)) {
@@ -1741,18 +1748,29 @@
             // without a download; show that instead of asking to try again.
             state = 'installed';
             configured = !!(result.configured || result.ready);
+            steamOwned = false;
             removedNow = false;
             message.textContent = '';
+        } else if (result.steamOwned && !(result.configured || result.ready)) {
+            state = 'add';
+            resultReady = false;
+            configured = false;
+            steamOwned = true;
+            removedNow = false;
+            message.textContent = result.error || 'Already in your Steam library.';
+            message.style.color = '#acb2b8';
         } else if (result.ready || result.configured) {
             state = result.ready ? 'ready' : 'add';
             resultReady = !!result.ready;
             configured = !!(result.configured || result.ready);
+            steamOwned = false;
             removedNow = false;
             message.textContent = "Added to your library. Open in Library when you are ready to play.";
             message.style.color = '#a4d007';
         } else {
             state = 'add';
             resultReady = false;
+            steamOwned = !!(result.steamOwned && !configured);
             message.textContent = result.error || 'Steam has not confirmed the library refresh. Try again.';
             message.style.color = '#acb2b8';
         }
@@ -1830,6 +1848,7 @@
                 onlineNativeTimer = null;
             }
             owned = false;
+            steamOwned = false;
             freeGame = false;
             appID = nextApp;
             busy = false;

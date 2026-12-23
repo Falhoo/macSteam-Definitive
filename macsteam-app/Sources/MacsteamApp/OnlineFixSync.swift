@@ -11,27 +11,23 @@ import OnlineFixApp
 enum OnlineFixSync {
 
     @MainActor
-    static func run() -> Int32 {
+    static func run() async -> Int32 {
         let store = ConfigStore()
         store.load()
 
         let entries = OnlineFixEmbed.routingEntries()
-        var probe = store.config
-        guard OnlineFixRoutingBridge.merge(entries, into: &probe) else {
-            print("OnlineFix routing is already in step (\(entries.count) game(s)).")
-            return EXIT_SUCCESS
-        }
-
         do {
-            try store.mutate { cfg in
-                _ = OnlineFixRoutingBridge.merge(entries, into: &cfg)
+            let result = try await OnlineFixRoutingBridge.apply(entries, to: store)
+            if !result.changed {
+                print("OnlineFix routing is already in step (\(entries.count) game(s)).")
+            } else {
+                print("OnlineFix routing written for \(entries.count) game(s).")
             }
+            return EXIT_SUCCESS
         } catch {
             FileHandle.standardError.write(
                 Data("onlinefix sync: \(error.localizedDescription)\n".utf8))
             return 1
         }
-        print("OnlineFix routing written for \(entries.count) game(s).")
-        return EXIT_SUCCESS
     }
 }

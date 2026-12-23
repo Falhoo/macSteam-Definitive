@@ -18,7 +18,8 @@ if let index = CommandLine.arguments.firstIndex(of: "--cloud-sync") {
 
 // Writes the OnlineFix Manager's list and toggles into config.yaml, then exits.
 if CommandLine.arguments.contains("--onlinefix-sync") {
-    exit(OnlineFixSync.run())
+    Task { @MainActor in exit(await OnlineFixSync.run()) }
+    dispatchMain()
 }
 
 // Takes OnlineFix out and leaves macSteam and NotProton in place: its manager state,
@@ -44,7 +45,7 @@ if let index = CommandLine.arguments.firstIndex(of: "--onlinefix-install"),
         let code = await OnlineFixCommand.install(appID: appID, name: name)
         // The window writes the routing into config.yaml after an install; do the same
         // here, so a script's game launches routed on its first try.
-        if code == 0 { _ = OnlineFixSync.run() }
+        if code == 0 { _ = await OnlineFixSync.run() }
         exit(code)
     }
     dispatchMain()
@@ -91,7 +92,7 @@ if let index = CommandLine.arguments.firstIndex(of: "--onlinefix-uninstall"),
     Task { @MainActor in
         let removed = await OnlineFixCommand.uninstallGame(appID: appID, name: name)
         guard removed == 0 else { exit(removed) }
-        exit(OnlineFixSync.run())
+        exit(await OnlineFixSync.run())
     }
     dispatchMain()
 }

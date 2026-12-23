@@ -242,6 +242,38 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
     owned.events.focus.forEach(fn => fn());
     owned.reply({ configured: true, ready: true, installed: true }); await flush();
     assert.equal(ownedCard.querySelector('.btn_addtocart').style.display, 'none', 'installing hides the button again');
+    // A Steam Family-shared game is already in the library: the card must offer no
+    // Add or Remove action, even though it is not a direct store purchase.
+    const family = page('https://store.steampowered.com/app/220440/');
+    family.reply({ configured: false, ready: false, installed: false, steamOwned: true }); await flush();
+    const familyCard = family.host.children[0];
+    assert.match(text(familyCard), /Already in your Steam library/);
+    assert.ok(!familyCard.querySelectorAll('button').some(b => b.querySelector('span')?.textContent === 'Add to library'));
+    assert.equal(familyCard.querySelector('.btn_addtocart').style.display, 'none');
+    const familyRemove = familyCard.querySelectorAll('button')
+        .find(b => b.querySelector('span')?.textContent === 'Remove from Steam');
+    assert.ok(familyRemove && familyRemove.style.display === 'none',
+        'Remove stays hidden for a Steam Family game');
+
+    // If the bridge still refuses an Add because Steam reports the family licence
+    // (stale button), the reply turns the card into the already-owned state.
+    const race = page('https://store.steampowered.com/app/220440/');
+    race.reply({ configured: false, ready: false }); await flush();
+    const raceButton = race.host.children[0].querySelector('button');
+    const raceAdd = raceButton.listeners.click({ preventDefault() {}, stopImmediatePropagation() {} });
+    race.reply({ configured: false, ready: false, steamOwned: true, error: 'This game is already in your Steam library (including Steam Family sharing). macSteam did not add a second copy.' });
+    await raceAdd; await flush();
+    assert.match(text(race.host.children[0]), /Already in your Steam library/);
+    assert.equal(race.host.children[0].querySelector('.btn_addtocart').style.display, 'none');
+
+    // A game macSteam itself added also gets a subscribed answer from Steam because
+    // macSteam unlocks it. Configured status stays authoritative: Remove remains.
+    const configuredOwned = page('https://store.steampowered.com/app/620/');
+    configuredOwned.reply({ configured: true, ready: false, installed: false, steamOwned: true }); await flush();
+    const configuredCard = configuredOwned.host.children[0];
+    assert.match(text(configuredCard), /Added to your library with/);
+    assert.ok(configuredCard.querySelectorAll('button').some(b => b.querySelector('span')?.textContent === 'Remove from Steam'));
+
     const foreign = page('https://example.com/app/620/');
     assert.equal(foreign.requests.length, 0);
     assert.equal(foreign.host.children[0].querySelector('.game_purchase_action'), foreign.original);

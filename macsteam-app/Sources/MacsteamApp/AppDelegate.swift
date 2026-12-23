@@ -7,6 +7,8 @@ import OnlineFixApp
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let appName = "macSteam"
     let store = ConfigStore()
+    private var onlineFixRoutingGeneration = 0
+    private var onlineFixRoutingTask: Task<Void, Never>?
     private let updaterManager = UpdaterManager.shared
     var window: NSWindow!
     var mainVC: MainViewController!
@@ -148,15 +150,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// launch: its list and toggles are copied into config.yaml whenever they change.
     private func installOnlineFixRouting() {
         OnlineFixRouting.didChange = { [weak self] entries in
-            guard let self else { return }
-            var probe = self.store.config
-            guard OnlineFixRoutingBridge.merge(entries, into: &probe) else { return }
-            try? self.store.mutate { cfg in
-                _ = OnlineFixRoutingBridge.merge(entries, into: &cfg)
-            }
+            self?.scheduleOnlineFixRouting(entries)
         }
         OnlineFixLaunchOptions.installBridge()
         OnlineFixEmbed.pushRouting()
+    }
+
+    private func scheduleOnlineFixRouting(_ entries: [RoutingEntry]) {
+        onlineFixRoutingGeneration += 1
+        let generation = onlineFixRoutingGeneration
+        onlineFixRoutingTask?.cancel()
+        onlineFixRoutingTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            // If Steam is still starting, retry briefly so an unowned title is
+            // auto-added while a Family-shared one stays untouched.
+            _ = try? await OnlineFixRoutingBridge.apply(entries, to: self.store, retries: 5)
+            guard generation == self.onlineFixRoutingGeneration else { return }
+        }
     }
 
     /// The Apps pane's OnlineFix item opens the merged OnlineFix Manager page;

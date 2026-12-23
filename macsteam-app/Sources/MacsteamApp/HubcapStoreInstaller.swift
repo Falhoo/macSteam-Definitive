@@ -17,18 +17,25 @@ final class HubcapStoreInstaller {
     private let depotCache: URL
     private let apiKey: () -> String?
     private let activate: (Int) async throws -> Void
+    private let steamOwned: (Int) async -> Bool?
+
+    static let alreadyInSteamMessage =
+        "This game is already in your Steam library (including Steam Family sharing). "
+        + "macSteam did not add a second copy."
 
     init(client: HubcapClient = HubcapClient(), store: ConfigStore = ConfigStore(),
          luaDirectory: URL = Paths.configDir.appendingPathComponent("hubcap-lua"),
          depotCache: URL = Paths.depotCache,
          apiKey: @escaping () -> String? = { HubcapCredentialStore.apiKey },
-         activate: @escaping (Int) async throws -> Void = { try await SteamLibraryActivation.refresh(appID: $0) }) {
+         activate: @escaping (Int) async throws -> Void = { try await SteamLibraryActivation.refresh(appID: $0) },
+         steamOwned: @escaping (Int) async -> Bool? = { await SteamUICompat.isSubscribed(appID: $0) }) {
         self.client = client
         self.store = store
         self.luaDirectory = luaDirectory
         self.depotCache = depotCache
         self.apiKey = apiKey
         self.activate = activate
+        self.steamOwned = steamOwned
     }
 
     func status(appID: Int, name: String = "",
@@ -45,6 +52,22 @@ final class HubcapStoreInstaller {
         ]
     }
 
+    /// The Store card's status plus Steam's own ownership answer. This is asked
+    /// asynchronously because it comes from Steam's live UI, not from config.yaml.
+    func statusWithSteamOwnership(appID: Int, name: String = "",
+                                  steamRoot: URL = Paths.steamRoot) async -> [String: Any] {
+        var result = status(appID: appID, name: name, steamRoot: steamRoot)
+        let configured = result["configured"] as? Bool ?? false
+        let installed = result["installed"] as? Bool ?? false
+        // A configured app reads as subscribed because macSteam unlocks it, and
+        // an installed app already hides Add. Only query unconfigured, uninstalled
+        // titles, where subscription means a real Steam or Family licence does.
+        if !configured, !installed, await steamOwned(appID) == true {
+            result["steamOwned"] = true
+        }
+        return result
+    }
+
     func install(appID: Int, name: String = "", steamRunning: Bool? = nil) async throws {
         guard !installing else {
             throw HubcapStoreError(message: "Another game is being added. Please try again when it finishes.")
@@ -56,9 +79,15 @@ final class HubcapStoreInstaller {
         // or a fresh install without a manifest yet) with a fresh download.
         guard !SteamInstallState.isInstalled(appID: appID, name: name) else { return }
         store.load()
+        let configured = store.config.apps.contains(appID)
+        // A game Steam already owns or offers through Steam Families is already
+        // in the library. Adding it to config.yaml would show a second copy.
+        if !configured, await steamOwned(appID) == true {
+            throw HubcapStoreError(message: Self.alreadyInSteamMessage)
+        }
         // A refresh retry never consumes another Hubcap download.
         let receipt = luaDirectory.appendingPathComponent("\(appID).lua")
-        if !store.config.apps.contains(appID) || !FileManager.default.fileExists(atPath: receipt.path) {
+        if !configured || !FileManager.default.fileExists(atPath: receipt.path) {
             switch LuaProvider.current {
             case .luaTools: try await installFromLuaTools(appID: appID, receipt: receipt)
             case .hubcap: try await installFromHubcap(appID: appID, receipt: receipt)

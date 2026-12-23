@@ -130,7 +130,7 @@ final class HubcapStoreTests: XCTestCase {
         try FileManager.default.createDirectory(at: root.appendingPathComponent("steamapps"), withIntermediateDirectories: true)
         try "\"AppState\" { \"StateFlags\" \"4\" }".write(
             to: root.appendingPathComponent("steamapps/appmanifest_620.acf"), atomically: true, encoding: .utf8)
-        let installer = HubcapStoreInstaller(client: client { _ in (200, Data()) })
+        let installer = HubcapStoreInstaller(client: client { _ in (200, Data()) }, steamOwned: { _ in nil })
         XCTAssertEqual(installer.status(appID: 620, steamRoot: root)["installed"] as? Bool, true)
         XCTAssertEqual(installer.status(appID: 621, steamRoot: root)["installed"] as? Bool, false)
     }
@@ -156,7 +156,7 @@ final class HubcapStoreTests: XCTestCase {
 
         XCTAssertTrue(SteamInstallState.isInstalled(
             appID: 1943950, name: "Escape the Backrooms", steamRoot: steam))
-        let installer = HubcapStoreInstaller(client: client { _ in (200, Data()) })
+        let installer = HubcapStoreInstaller(client: client { _ in (200, Data()) }, steamOwned: { _ in nil })
         let status = installer.status(
             appID: 1943950, name: "Escape the Backrooms", steamRoot: steam)
         XCTAssertEqual(status["installed"] as? Bool, true)
@@ -250,7 +250,7 @@ final class HubcapStoreTests: XCTestCase {
                 XCTAssertTrue(FileManager.default.fileExists(atPath: depot.appendingPathComponent("123_456.manifest").path))
                 activations += 1
                 if activations == 1 { throw HubcapStoreError(message: "Simulated delayed Steam refresh") }
-            })
+            }, steamOwned: { _ in false })
         do { try await installer.install(appID: 42); XCTFail("Expected activation failure") } catch {}
         XCTAssertEqual(log.paths.count, 2)
         try await installer.install(appID: 42)
@@ -270,7 +270,8 @@ final class HubcapStoreTests: XCTestCase {
         let installer = HubcapStoreInstaller(client: api, store: store,
             luaDirectory: root.appendingPathComponent("lua"), depotCache: root.appendingPathComponent("depotcache"),
             apiKey: { "smm_" + String(repeating: "0", count: 96) },
-            activate: { _ in XCTFail("Steam is closed; activation must not block adding") })
+            activate: { _ in XCTFail("Steam is closed; activation must not block adding") },
+            steamOwned: { _ in nil })
         try await installer.install(appID: 43, steamRunning: false)
         XCTAssertTrue(store.config.apps.contains(43), "the config write adds the game while Steam is closed")
         XCTAssertEqual(installer.status(appID: 43, steamRoot: root)["configured"] as? Bool, true)
@@ -284,7 +285,7 @@ final class HubcapStoreTests: XCTestCase {
         }
         let store = ConfigStore(configFile: root.appendingPathComponent("config.yaml"), backupDir: root.appendingPathComponent("backups"))
         let installer = HubcapStoreInstaller(client: api, store: store, luaDirectory: root.appendingPathComponent("lua"),
-            depotCache: root.appendingPathComponent("depotcache"), apiKey: { "smm_" + String(repeating: "0", count: 96) }, activate: { _ in XCTFail("Must not activate") })
+            depotCache: root.appendingPathComponent("depotcache"), apiKey: { "smm_" + String(repeating: "0", count: 96) }, activate: { _ in XCTFail("Must not activate") }, steamOwned: { _ in nil })
         do { try await installer.install(appID: 42); XCTFail("Must reject mismatched Lua") }
         catch { XCTAssertTrue(error.localizedDescription.contains("different game")) }
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("config.yaml").path))
@@ -298,9 +299,68 @@ final class HubcapStoreTests: XCTestCase {
         let api = client { _ in (429, Data()) }
         let store = ConfigStore(configFile: config, backupDir: root.appendingPathComponent("backups"))
         let installer = HubcapStoreInstaller(client: api, store: store, luaDirectory: root.appendingPathComponent("lua"),
-            depotCache: root.appendingPathComponent("depotcache"), apiKey: { "smm_" + String(repeating: "0", count: 96) }, activate: { _ in XCTFail("Must not activate") })
+            depotCache: root.appendingPathComponent("depotcache"), apiKey: { "smm_" + String(repeating: "0", count: 96) }, activate: { _ in XCTFail("Must not activate") }, steamOwned: { _ in nil })
         do { try await installer.install(appID: 42); XCTFail("Must reject rate limiting") }
         catch { XCTAssertTrue(error.localizedDescription.lowercased().contains("limit")) }
         XCTAssertEqual(try String(contentsOf: config, encoding: .utf8), original)
     }
+    @MainActor
+    func testStatusFlagsUnconfiguredSteamFamilyOwnedGame() async throws {
+        let root = try scratch()
+        let store = ConfigStore(
+            configFile: root.appendingPathComponent("config.yaml"),
+            backupDir: root.appendingPathComponent("backups"))
+        let installer = HubcapStoreInstaller(
+            client: client { _ in (200, Data()) }, store: store,
+            steamOwned: { $0 == 220440 })
+
+        let family = await installer.statusWithSteamOwnership(
+            appID: 220440, name: "DMC: Devil May Cry", steamRoot: root)
+        XCTAssertEqual(family["steamOwned"] as? Bool, true)
+        XCTAssertEqual(family["configured"] as? Bool, false)
+        XCTAssertEqual(family["installed"] as? Bool, false)
+
+        let other = await installer.statusWithSteamOwnership(
+            appID: 620, name: "Portal 2", steamRoot: root)
+        XCTAssertNil(other["steamOwned"], "an unowned game stays addable")
+
+        try store.mutate { $0.addApp(220440) }
+        let configured = await installer.statusWithSteamOwnership(
+            appID: 220440, name: "DMC: Devil May Cry", steamRoot: root)
+        XCTAssertEqual(configured["configured"] as? Bool, true)
+        XCTAssertNil(configured["steamOwned"],
+                     "a configured macSteam game reads as subscribed because macSteam unlocks it")
+    }
+
+    @MainActor
+    func testInstallRefusesSteamFamilyOwnedGameBeforeDownloading() async throws {
+        let root = try scratch()
+        let config = root.appendingPathComponent("config.yaml")
+        let store = ConfigStore(
+            configFile: config, backupDir: root.appendingPathComponent("backups"))
+        var downloads = 0
+        let api = client { _ in
+            downloads += 1
+            return (200, Data())
+        }
+        let installer = HubcapStoreInstaller(
+            client: api, store: store,
+            luaDirectory: root.appendingPathComponent("lua"),
+            depotCache: root.appendingPathComponent("depotcache"),
+            apiKey: { "smm_" + String(repeating: "0", count: 96) },
+            activate: { _ in XCTFail("Must not activate a family-owned game") },
+            steamOwned: { $0 == 220440 })
+
+        do {
+            try await installer.install(appID: 220440, name: "DMC: Devil May Cry")
+            XCTFail("Steam Family owned game must not be added")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("Steam library"))
+            XCTAssertTrue(error.localizedDescription.contains("Family"))
+        }
+        XCTAssertEqual(downloads, 0, "must stop before requesting Lua or manifests")
+        XCTAssertFalse(store.config.apps.contains(220440))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: config.path))
+    }
+
 }

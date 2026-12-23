@@ -372,7 +372,7 @@ private final class HubcapStorePage {
                 response = try Self.encode(await OnlineFixEmbed.storeUninstall(appID: request.appID))
                 // The game left My Games, so its AppID 480 routing has to leave
                 // config.yaml too, or Steam keeps starting it as Spacewar.
-                syncOnlineFixRouting()
+                await syncOnlineFixRouting()
             case "onlinefix-windows":
                 // Switch a native game to NotProton the way Steam's own Compatibility
                 // settings do: `SteamClient.Apps.SpecifyCompatTool` runs in Steam's UI
@@ -411,7 +411,7 @@ private final class HubcapStorePage {
                     appID: request.appID,
                     name: request.name ?? "",
                     on: request.confirmed ?? true)
-                syncOnlineFixRouting()
+                await syncOnlineFixRouting()
                 var reply = try Self.encode(host)
                 reply["message"] = host.inList
                     ? "This game now starts as Spacewar (480). Restart Steam and launch it again."
@@ -452,7 +452,7 @@ private final class HubcapStorePage {
                 let keep = request.action == "onlinefix-keep-id"
                 let changed = OnlineFixEmbed.storeKeepRealAppID(
                     appID: request.appID, name: request.name ?? "", keep: keep)
-                syncOnlineFixRouting()
+                await syncOnlineFixRouting()
                 var reply = try Self.encode(await OnlineFixEmbed.storeStatus(appID: request.appID))
                 reply["message"] = changed
                     ? (keep
@@ -504,7 +504,8 @@ private final class HubcapStorePage {
                 try? FileManager.default.removeItem(
                     at: Paths.configDir.appendingPathComponent("hubcap-lua")
                         .appendingPathComponent("\(request.appID).lua"))
-                response = installer.status(appID: request.appID, name: request.name ?? "")
+                response = await installer.statusWithSteamOwnership(
+                    appID: request.appID, name: request.name ?? "")
             case "restart-plain":
                 // A plain quit and start, with no page loaded and no achievement
                 // wait: this is what makes Steam drop a removed game. Answer first
@@ -517,18 +518,25 @@ private final class HubcapStorePage {
                 response = opened ? ["opened": true]
                     : ["error": "Steam did not open the game's library page."]
             default:
+                var addError: Error?
                 if request.action == "add" {
                     let steamRunning = SteamRestarter.steamIsRunning()
-                    try await installer.install(
-                        appID: request.appID, name: request.name ?? "",
-                        steamRunning: steamRunning)
-                    // With Steam closed the config write already adds the game;
-                    // the running client is told about it only when present.
-                    if steamRunning {
-                        AchievCache.syncNow(appID: request.appID)
+                    do {
+                        try await installer.install(
+                            appID: request.appID, name: request.name ?? "",
+                            steamRunning: steamRunning)
+                        // With Steam closed the config write already adds the game;
+                        // the running client is told about it only when present.
+                        if steamRunning {
+                            AchievCache.syncNow(appID: request.appID)
+                        }
+                    } catch {
+                        addError = error
                     }
                 }
-                response = installer.status(appID: request.appID, name: request.name ?? "")
+                response = await installer.statusWithSteamOwnership(
+                    appID: request.appID, name: request.name ?? "")
+                if let addError { response["error"] = addError.localizedDescription }
             }
         } catch { response = ["error": error.localizedDescription] }
         guard let data = try? JSONSerialization.data(withJSONObject: [request.id, response]) else { return }
@@ -635,15 +643,11 @@ private final class HubcapStorePage {
     }
 
     /// The OnlineFix Manager owns config.yaml's routing; write it after a store add.
-    private func syncOnlineFixRouting() {
+    private func syncOnlineFixRouting() async {
         let store = ConfigStore()
         store.load()
         let entries = OnlineFixEmbed.routingEntries()
-        var probe = store.config
-        guard OnlineFixRoutingBridge.merge(entries, into: &probe) else { return }
-        try? store.mutate { cfg in
-            _ = OnlineFixRoutingBridge.merge(entries, into: &cfg)
-        }
+        _ = try? await OnlineFixRoutingBridge.apply(entries, to: store)
     }
 
     private struct Request: Decodable {

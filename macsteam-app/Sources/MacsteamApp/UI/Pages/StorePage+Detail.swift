@@ -417,6 +417,10 @@ struct StoreDetailView: View {
                         Label("In your macSteam library", systemImage: "checkmark.circle.fill")
                             .font(.callout.weight(.semibold))
                             .foregroundStyle(.green)
+                    } else if model.detailSteamOwned {
+                        Label("Already in your Steam library", systemImage: "checkmark.circle.fill")
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(.green)
                     } else {
                         Label("Not in your library yet", systemImage: "plus.circle")
                             .font(.callout.weight(.semibold))
@@ -444,6 +448,11 @@ struct StoreDetailView: View {
                         }
                         .buttonStyle(.glass)
                         .disabled(model.removing)
+                    } else if model.detailSteamOwned {
+                        Text("Steam already makes this game available to your account, including through Steam Family sharing. macSteam won't add a second copy.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     } else {
                         Button {
                             model.add(appID: appID, name: model.detailName)
