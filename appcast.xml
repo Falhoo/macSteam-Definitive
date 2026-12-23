@@ -5,6 +5,23 @@
     <description>Combined macSteam + NotProton releases. Add each one with scripts/appcast-add.sh.</description>
     <language>en</language>
     <item>
+      <title>Version 0.8.55</title>
+      <pubDate>Wed, 23 Dec 2026 05:37:15 GMT</pubDate>
+      <sparkle:version>0.8.55</sparkle:version>
+      <sparkle:shortVersionString>0.8.55</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<div style="white-space: pre-wrap">macSteam 0.8.55 focuses on making the app responsive again and clearing out accumulated dead weight.
+
+- Performance: page controllers are created lazily, config reloads reuse an unchanged-file cache, MacGameFix plugin/BTLink/upkeep/pad scans are coalesced and cached, NotProton prefix backup/usage work and plugin loading run concurrently, and Store/OnlineFix launch work is deduplicated and throttled.
+- Cleanup: removed unused legacy views, helpers, endpoints, obsolete scripts, stale CI version pins, and outdated build caches/backups.
+- Components: carries NotProton 1.3.2 and MacGameFix 2.1.3 with the upgraded compatibility work.
+- Tests: refreshed app, OnlineFix, NotProton, MacGameFix, JavaScript UI, and native checks for the release.</div>]]></description>
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.55/macSteam-0.8.55.dmg"
+                 type="application/octet-stream"
+                 sparkle:edSignature="AG2Sg7m7ctXfxrtFe+eA8K1jQGLQ5SjUa3Nyf0yt2w1PP5MkcnNZY1+Io8mSvQiwa0//Eiw4M4z5d0f4fahFAQ=="
+                 length="105645378" />
+    </item>
+    <item>
       <title>Version 0.8.53</title>
       <pubDate>Mon, 21 Dec 2026 12:47:08 GMT</pubDate>
       <sparkle:version>0.8.53</sparkle:version>
