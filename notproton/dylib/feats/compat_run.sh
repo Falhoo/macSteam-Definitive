@@ -18,6 +18,10 @@ case "$verb" in
 esac
 
 np_support="$HOME/Library/Application Support/notproton"
+# Kept in sync with np_config_path in file.c.
+np_config="${XDG_CONFIG_HOME-}"
+case "$np_config" in (/*) ;; (*) np_config="$HOME/.config" ;; esac
+np_config="$np_config/notproton"
 iconmaker="$np_support/iconmaker"
 ownlaunch="$np_support/ownlaunch"
 
@@ -370,25 +374,38 @@ np_conf_normalise() (
   np_conf_dir=$1
   np_conf_shown=$2
   np_conf_kind=$3
+  np_conf_over=${4-}
+  [ -z "$np_conf_over" ] || [ "$(stat -f %d:%i "$np_conf_dir" 2>/dev/null)" != "$(stat -f %d:%i "$np_conf_over" 2>/dev/null)" ] ||
+    np_conf_over=""
   # Byte order, which is the order webpatch.c reads them in. A name carrying a tab or a
   # newline is skipped rather than normalised: either would break the lines below.
   np_conf_names=$(
-    for np_conf_file in "$np_conf_dir"/*.conf; do
-      case ${np_conf_file##*/} in
+    for np_conf_file in "$np_conf_dir"/*.conf ${np_conf_over:+"$np_conf_over"/*.conf}; do
+      np_conf_name=${np_conf_file##*/}
+      case $np_conf_name in
         (*'	'*) continue ;;
       esac
+      np_conf_from=b
+      if [ -n "$np_conf_over" ] && [ "$np_conf_file" = "$np_conf_over/$np_conf_name" ]; then
+        np_conf_from=o
+      elif [ -n "$np_conf_over" ] && [ -f "$np_conf_over/$np_conf_name" ]; then
+        echo "=== $np_conf_kind $np_conf_name is read from $np_conf_over, not $np_conf_dir ===" >> "${log:-/dev/null}" 2>&1 || true
+        continue
+      fi
       if [ -f "$np_conf_file" ] && [ ! -r "$np_conf_file" ]; then
-        printf '!\t%s\tunreadable\n' "${np_conf_file##*/}" >&2
+        printf '!\t%s\tunreadable\n' "$np_conf_name" >&2
       fi
       [ -f "$np_conf_file" ] && [ -r "$np_conf_file" ] || continue
-      printf '%s\n' "${np_conf_file##*/}"
-    done | LC_ALL=C sort
+      printf '%s\t%s\n' "$np_conf_name" "$np_conf_from"
+    done | LC_ALL=C sort -t '	' -k1,1
   )
   [ -n "$np_conf_names" ] || return 0
   set --
-  while IFS= read -r np_conf_name; do
-    [ -f "$np_conf_dir/$np_conf_name" ] || continue
-    set -- "$@" "$np_conf_dir/$np_conf_name"
+  while IFS='	' read -r np_conf_name np_conf_from; do
+    np_conf_file="$np_conf_dir/$np_conf_name"
+    [ "$np_conf_from" = b ] || np_conf_file="$np_conf_over/$np_conf_name"
+    [ -f "$np_conf_file" ] || continue
+    set -- "$@" "$np_conf_file"
   done <<NP_CONF_NAMES
 $np_conf_names
 NP_CONF_NAMES
@@ -436,6 +453,14 @@ NP_CONF_NAMES
     sub(/^ +/, "", t)
     return length(t) <= 200 && t !~ /[\001-\037\177]/
   }
+  # The open field takes an https page or a local path. The run and missing fields take only a local path.
+  function openok(s, pages,   web) {
+    web = substr(s, 1, 8) == "https://"
+    if (web && !pages) return 0
+    if (length(s) > (web ? 2047 : 1023) || (web ? length(s) == 8 : s == "")) return 0
+    if (!web && (index(s, "..") || index(s, "://"))) return 0
+    return s !~ /[\001-\037\177]/ && !(web && index(s, " "))
+  }
   function presentok(s) { return s != "" && length(s) <= 255 && substr(s, 1, 1) != "/" && !index(s, "..") && s !~ /[\001-\037\177]/ }
   function launchok(s,   eq, f) {
     eq = index(s, "=")
@@ -476,7 +501,7 @@ NP_CONF_NAMES
     return top || s ~ /[^.\/]/
   }
   function refuse(scope, c, d) { printf "!\t%s\t%s%s%s\n", scope, c, (d == "" ? "" : ":"), d }
-  function schema(   i, f, t, values, mn, mx, st, df, rcs) {
+  function schema(   i, f, t, values, mn, mx, st, df, rcs, actions, labels) {
     for (i = 1; i <= nreq; i++)
       if (!(req[i] in cnt)) { detail = req[i]; return "missing-required" }
     if (kind == "variant") {
@@ -505,6 +530,9 @@ NP_CONF_NAMES
       if (names[i] == "group" && !groupok(vals[i])) { detail = "group"; return "bad-value" }
       if (names[i] == "name" && (vals[i] == "" || length(vals[i]) > 64 || vals[i] ~ /[\001-\037\177]/)) { detail = "name"; return "bad-value" }
       if (names[i] == "graphics_backends" && !backendsok(vals[i])) { detail = "graphics_backends"; return "bad-value" }
+      if (names[i] == "open" && !openok(vals[i], 1)) { detail = "open"; return "bad-value" }
+      if ((names[i] == "run" || names[i] == "missing") && !openok(vals[i], 0)) { detail = names[i]; return "bad-value" }
+      if (names[i] == "button" && (length(vals[i]) > 64 || vals[i] ~ /[\001-\037\177]/)) { detail = "button"; return "bad-value" }
       if (names[i] == "processes" && (vals[i] == "" || length(vals[i]) > 64 || vals[i] ~ /[\001-\037\177]/ || vals[i] ~ /[\/\\,|:]/)) { detail = "processes"; return "bad-value" }
     }
     for (i = 1; i <= nkv; i++)
@@ -513,8 +541,20 @@ NP_CONF_NAMES
     if (("patch" in cnt) && length(id) >= 64) { detail = ""; return "bad-id" }
     if (("depends" in cnt) && !idok(first["depends"])) { detail = "depends"; return "bad-value" }
     if (("section" in cnt) && first["section"] != "dev") { detail = "section"; return "bad-value" }
+    if (!("type" in cnt) || first["type"] != "button")
+      if (("open" in cnt) || ("run" in cnt) || ("button" in cnt) || ("missing" in cnt)) { detail = (("open" in cnt) ? "open" : ("run" in cnt) ? "run" : ("button" in cnt) ? "button" : "missing"); return "not-for-type" }
     if (!("type" in cnt)) return ""
     t = first["type"]
+    # nothing on a button row turns on, so no env, inject and so on
+    if (t == "button") {
+      for (i = 1; i <= nkv; i++)
+        if (!(names[i] in buttonok)) { detail = names[i]; return "not-for-type" }
+      actions = cnt["open"] + cnt["run"]; labels = cnt["button"]
+      if (!actions) { detail = "open"; return "missing-required" }
+      # Each button needs text if there'\''s more than one.
+      if (actions > 4 || (labels != actions && !(actions == 1 && !labels))) return "button-shape"
+      return ""
+    }
     values = ("choice" in cnt) ? cnt["choice"] : 0
     mn = ("min" in cnt); mx = ("max" in cnt); st = ("step" in cnt); df = ("default" in cnt)
     if (t == "choice") {
@@ -565,8 +605,10 @@ NP_CONF_NAMES
   BEGIN {
     nkv = 0; records = 0; id = ""; code = ""; detail = ""
     if (kind == "plugin") {
-      split("label description description_on section on off depends requires inject env overrides stage tools type choice min max step default suffix hide_crossover apps patch variants group improves needed_for launcher launch present prelaunch postexit compatible_with name graphics_backends processes", f, " ")
-      split("1 1 16 1 1 1 1 4 1 16 1 1 8 1 16 1 1 1 1 1 1 128 16 8 1 128 128 1 16 16 1 1 8 1 1 8", m, " ")
+      split("label description description_on section on off depends requires inject env overrides stage stage32 tools type choice min max step default suffix hide_crossover apps patch variants group improves needed_for launcher launch present prelaunch postexit compatible_with name graphics_backends processes open run button missing", f, " ")
+      split("1 1 16 1 1 1 1 4 1 16 1 1 1 8 1 16 1 1 1 1 1 1 128 16 8 1 128 128 1 16 16 1 1 8 1 1 8 4 4 4 4", m, " ")
+      split("label description type open run button missing depends group section compatible_with tools apps present graphics_backends hide_crossover name", b, " ")
+      for (i in b) buttonok[b[i]] = 1
       split("label", req, " "); nreq = 1
     } else {
       split("label variant src dst build remove apps", f, " ")
@@ -669,7 +711,7 @@ np_conf_log() {
 np_variant_conf_dir="$np_support/variants"
 np_variant_used=""
 np_v_quiet=""
-np_conf_var_table=$(np_conf_normalise "$np_variant_conf_dir" "" variant) || np_conf_var_table=""
+np_conf_var_table=$(np_conf_normalise "$np_variant_conf_dir" "" variant "${np_config:+$np_config/variants}") || np_conf_var_table=""
 np_conf_log "$np_conf_var_table" variants
 np_variant_say() {
   [ -n "$np_v_quiet" ] || echo "=== variants: $* ===" >> "${log:-/dev/null}" 2>&1 || true
@@ -770,7 +812,6 @@ np_variant_dir_arch() {
     (x86_64|x86_64-*)   printf 'x86_64' ;;
     (aarch64|aarch64-*) printf 'aarch64' ;;
     (i386|i386-*)       printf 'i386' ;;
-    (arm64ec|arm64ec-*) printf 'arm64ec' ;;
   esac
 }
 
@@ -786,7 +827,7 @@ np_variant_bridge_hit() {
   done <<NP_V_REMOVES
 $3
 NP_V_REMOVES
-  for np_v_slot in x86_64 i386 aarch64 arm64ec; do
+  for np_v_slot in x86_64 i386 aarch64; do
     for np_v_p in "lib/wine/$np_v_slot-windows/ntdll.dll" "lib/wine/$np_v_slot-windows/lsteamclient.dll" \
                   "lib/wine/$np_v_slot-unix/ntdll.so" "lib/wine/$np_v_slot-unix/lsteamclient.so"; do
       case "
@@ -801,7 +842,7 @@ $np_v_p
   np_v_p=$( ( cd "$1" && find . -name '.?*' -prune -o -type f -print ) |
     awk -v d="$np_v_nd" '{
       sub(/^\.\//, ""); p = tolower(d == "" ? $0 : d "/" $0)
-      if (p ~ /^lib\/wine\/(x86_64|i386|aarch64|arm64ec)-(windows\/(ntdll|lsteamclient)\.dll|unix\/(ntdll|lsteamclient)\.so)$/) { print p; exit }
+      if (p ~ /^lib\/wine\/(x86_64|i386|aarch64)-(windows\/(ntdll|lsteamclient)\.dll|unix\/(ntdll|lsteamclient)\.so)$/) { print p; exit }
     }')
   [ -n "$np_v_p" ] || return 1
   printf '%s' "$np_v_p"
@@ -1222,6 +1263,66 @@ np_variant_resolve() {
   return 0
 }
 
+np_clone() {
+  rm -f "$2.np-stage.$$"
+  if { cp -c "$1" "$2.np-stage.$$" 2>/dev/null || cp "$1" "$2.np-stage.$$"; } && mv -f "$2.np-stage.$$" "$2"; then
+    return 0
+  fi
+  rm -f "$2.np-stage.$$"
+  return 1
+}
+
+np_cache_dir=""
+[ -z "${STEAM_COMPAT_DATA_PATH-}" ] || np_cache_dir="${STEAM_COMPAT_DATA_PATH%/*}/notproton-template"
+np_cache_clones=""
+np_cache_at() {
+  [ -n "$np_cache_dir" ] || return 1
+  case "/$1/" in (*/../*|*/./*|*//*) return 1 ;; esac
+  np_cached="$np_cache_dir/$1"
+  np_cache_p=$np_cache_dir
+  np_cache_rest=$1
+  while :; do
+    [ ! -L "$np_cache_p" ] || return 1
+    [ -n "$np_cache_rest" ] || return 0
+    np_cache_p="$np_cache_p/${np_cache_rest%%/*}"
+    case "$np_cache_rest" in (*/*) np_cache_rest=${np_cache_rest#*/} ;; (*) np_cache_rest="" ;; esac
+  done
+}
+np_cache_origin() {
+  np_origin=$1
+  [ -n "$np_cache_dir" ] || return 0
+  same_volume "$1" "$STEAM_COMPAT_DATA_PATH" && return 0
+  if [ -z "$np_cache_clones" ]; then
+    np_cache_clones=0
+    ! volume_clones "$STEAM_COMPAT_DATA_PATH" || np_cache_clones=1
+  fi
+  [ "$np_cache_clones" = 1 ] || return 0
+  np_cache_at "$2" || return 0
+  mkdir -p "${np_cached%/*}" 2>/dev/null || return 0
+  cmp -s "$1" "$np_cached" || np_clone "$1" "$np_cached" || return 0
+  touch -c "$np_cached" 2>/dev/null || true
+  np_origin=$np_cached
+}
+np_cache_used() {
+  if np_cache_at "$1"; then touch -c "$np_cached" 2>/dev/null || true; fi
+}
+np_cache_sweep() {
+  for np_cache_d in "$np_cache_dir"/plugins/NOTPROTON_*/system32 "$np_cache_dir"/plugins/NOTPROTON_*/syswow64 \
+                    "$np_cache_dir"/variants/crossover-*; do
+    [ -d "$np_cache_d" ] || continue
+    np_cache_at "${np_cache_d#"$np_cache_dir"/}" || continue
+    case "$np_cache_d" in
+      (*/plugins/*) np_cache_k=${np_cache_d%/*}
+        case "${np_cache_k##*/}" in (NOTPROTON_|*[!A-Z0-9_]*) continue ;; esac ;;
+    esac
+    np_cache_gone=$(find "$np_cache_d" -type f -mtime +30 -print -delete 2>/dev/null | grep -c .) || true
+    [ "${np_cache_gone:-0}" -eq 0 ] ||
+      echo "=== removed unused cached DLLs from ${np_cache_d#"$np_cache_dir"/} ($np_cache_gone) ===" >> "$log" 2>&1 || true
+    find "$np_cache_d" -depth -type d -empty -delete 2>/dev/null || true
+    case "$np_cache_d" in (*/plugins/*) rmdir "${np_cache_d%/*}" 2>/dev/null || true ;; esac
+  done
+}
+
 # A variant can bring a module name the base runner never had. Prefixes are copied from a
 # template built before the variant existed, so that name has no entry in system32 and the
 # loader will not reach the runner's copy: a forward into it fails with "module not found"
@@ -1231,8 +1332,12 @@ np_variant_resolve() {
 np_variant_stage_prefix() {
   [ -n "$np_variant_used" ] || return 0
   np_v_want=$(np_variant_arch)
+  np_v_cstem=${CX_ROOT%/CrossOver}
+  np_v_cstem=${np_v_cstem##*/}
+  np_v_cstem=${np_v_cstem%@*}
   for np_v_name in $np_variant_used; do
     np_variant_read "$np_v_name" || continue
+    np_v_nd=$(np_variant_norm "$np_v_dst")
     for np_v_from in "$np_v_src"/*-windows/*.dll; do
       [ -f "$np_v_from" ] || continue
       np_v_rel=${np_v_from#"$np_v_src"/}
@@ -1240,7 +1345,6 @@ np_variant_stage_prefix() {
       np_v_d_arch=$(np_variant_dir_arch "${np_v_rel%%/*}")
       case "$np_v_d_arch" in
         (i386) ;;
-        (arm64ec) [ "$np_v_want" = aarch64 ] || continue ;;
         (*) [ "$np_v_d_arch" = "$np_v_want" ] || continue ;;
       esac
       case "$np_v_rel" in
@@ -1253,17 +1357,21 @@ np_variant_stage_prefix() {
       [ -f "$np_v_live" ] && [ -d "$np_v_into" ] || continue
       np_v_reg="$np_v_into/${np_v_rel##*/}"
       np_v_mark="${np_v_into##*/}/${np_v_rel##*/}"
+      np_v_cached="variants/$np_v_cstem/${np_v_nd:+$np_v_nd/}$np_v_rel"
       # Only a file registered here is ours to refresh after a rebuild.
       if [ -e "$np_v_reg" ]; then
         grep -qxF "$np_v_mark" "$WINEPREFIX/.notproton-variant-modules" 2>/dev/null || continue
-        ! cmp -s "$np_v_live" "$np_v_reg" || continue
+        if cmp -s "$np_v_live" "$np_v_reg"; then
+          np_cache_used "$np_v_cached"
+          continue
+        fi
       fi
-      if cp -f "$np_v_live" "$np_v_reg.np-stage.$$" && mv -f "$np_v_reg.np-stage.$$" "$np_v_reg"; then
+      np_cache_origin "$np_v_live" "$np_v_cached"
+      if np_clone "$np_origin" "$np_v_reg"; then
         grep -qxF "$np_v_mark" "$WINEPREFIX/.notproton-variant-modules" 2>/dev/null ||
           echo "$np_v_mark" >> "$WINEPREFIX/.notproton-variant-modules" || true
         np_variant_say "$np_v_name: registered ${np_v_rel##*/} in ${np_v_into##*/}"
       else
-        rm -f "$np_v_reg.np-stage.$$"
         np_variant_say "$np_v_name: could not register ${np_v_rel##*/} in ${np_v_into##*/}"
       fi
     done
@@ -1281,15 +1389,6 @@ np_env_reserved() {
   esac
   return 1
 }
-
-np_feat_dir="$np_support/plugins"
-np_saved_libs=${NOTPROTON_PLUGIN_LIBS-}
-np_feat_log() {
-  echo "=== $* ===" >> "$log" 2>&1 || true
-}
-np_conf_feat_table=$(np_conf_normalise "$np_feat_dir" "" plugin) || np_conf_feat_table=""
-np_conf_log "$np_conf_feat_table" plugins
-
 np_feat_first() {
   np_conf_value "$np_conf_feat_table" "$1" "$2"
 }
@@ -1298,32 +1397,6 @@ np_feat_requires() {
     np_feat_req=$(np_home_path "$np_feat_req")
     [ -f "$np_feat_req" ] && { printf '%s' "$np_feat_req"; break; }
   done
-}
-np_feat_vgood=" "
-np_feat_vbad=" "
-np_feat_bad_variant() {
-  for np_feat_bv in $(np_conf_values "$np_conf_feat_table" "$1" variants); do
-    case "$np_feat_vgood" in (*" $np_feat_bv "*) continue ;; esac
-    case "$np_feat_vbad" in (*" $np_feat_bv "*) return 0 ;; esac
-    np_v_quiet=1
-    if ! np_variant_for_tool "$np_feat_bv"; then
-      np_v_quiet=""
-      continue
-    fi
-    if np_variant_read "$np_feat_bv"; then
-      np_feat_vgood="$np_feat_vgood$np_feat_bv "
-    else
-      np_feat_vbad="$np_feat_vbad$np_feat_bv "
-      np_v_quiet=""
-      return 0
-    fi
-    np_v_quiet=""
-  done
-  return 1
-}
-np_feat_installed() {
-  { [ -z "$(np_feat_first "$1" requires)" ] || [ -n "$(np_feat_requires "$1")" ]; } &&
-    ! np_feat_bad_variant "$1"
 }
 np_feat_env_expand() {
   np_feat_xr=${1#*=}
@@ -1344,7 +1417,7 @@ np_feat_env_expand() {
   printf '%s' "$np_feat_xo"
 }
 np_feat_portable() {
-  for np_feat_pf in stage overrides patch variants launcher prelaunch postexit; do
+  for np_feat_pf in stage stage32 overrides patch variants launcher prelaunch postexit; do
     [ -z "$(np_feat_first "$1" "$np_feat_pf")" ] || return 1
   done
 }
@@ -1383,9 +1456,41 @@ $np_feat_shv
 NP_FEAT_SHARED
   [ -n "$np_feat_sh" ]
 }
+np_feat_defaults_read() {
+  printf ' %s ' "$(LC_ALL=C sed -n "s/^$np_feat_os \\(NOTPROTON_[A-Z0-9_]*\\)\$/\\1/p" \
+    "$np_support/plugin-defaults" 2>/dev/null | tr '\n' ' ')"
+}
+np_feat_default_ok() {
+  [ -z "$(np_feat_first "$1" type)" ] && [ -z "$(np_feat_first "$1" launch)" ] || return 1
+  np_feat_don=$(np_feat_first "$1" on)
+  np_feat_doff=$(np_feat_first "$1" off)
+  [ "${np_feat_don:-1}" != "${np_feat_doff:-0}" ] || return 1
+  [ "$2" = macos ] || return 0
+  np_feat_portable "$1" && [ -z "$(np_feat_first "$1" present)" ] || return 1
+  np_feat_denv=$(np_conf_values "$np_conf_feat_table" "$1" env)
+  if [ "$(np_feat_first "$1" inject)" = 1 ] && [ -n "$(np_feat_first "$1" requires)" ]; then
+    np_feat_dlib=$(np_feat_requires "$1")
+    [ -z "$np_feat_dlib" ] || ! np_pe_file "$np_feat_dlib" || return 1
+  else
+    [ -n "$np_feat_denv" ] || return 1
+  fi
+  while IFS= read -r np_feat_de; do
+    [ -z "$np_feat_de" ] || ! np_env_reserved "${np_feat_de%%=*}" || return 1
+  done <<NP_FEAT_DENV
+$np_feat_denv
+NP_FEAT_DENV
+}
+np_feat_defaulted() {
+  case "$np_feat_defaults" in (*" $1 "*) ;; (*) return 1 ;; esac
+  np_feat_default_ok "$1" "$np_feat_os" || return 1
+  np_feat_dapps=$(np_conf_values "$np_conf_feat_table" "$1" apps)
+  [ -z "$np_feat_dapps" ] || printf '%s\n' "$np_feat_dapps" | grep -qxF -- "${app_id:-}"
+}
 np_feat_switched() {
   eval "np_feat_sv=\${$1-}"
-  if [ -n "$(np_feat_first "$1" type)" ]; then
+  np_feat_sty=$(np_feat_first "$1" type)
+  [ "$np_feat_sty" != button ] || return 1
+  if [ -n "$np_feat_sty" ]; then
     # shellcheck disable=SC2154 # eval assigns np_feat_sv above
     [ -z "$np_feat_sv" ] || return 0
     case "$1" in
@@ -1398,20 +1503,11 @@ np_feat_switched() {
     return
   fi
   np_feat_son=$(np_feat_first "$1" on)
+  [ -n "$np_feat_sv" ] || ! np_feat_defaulted "$1" || return 0
   [ "$np_feat_sv" = "${np_feat_son:-1}" ] || np_feat_shared_on "$1"
 }
-np_tab=$(printf '\t')
 np_pe_file() {
   [ "$(od -An -v -tx1 -N2 "$1" 2>/dev/null | tr -d ' \n')" = 4d5a ]
-}
-# PE32+ x86_64 (64 86, then 0b 02) or PE32 i386 (4c 01, then 0b 01), after the "PE\0\0" at e_lfanew.
-np_pe_loadable() {
-  np_pe_at=$(od -An -v -tu4 -j60 -N4 "$1" 2>/dev/null | tr -d ' \n')
-  case "$np_pe_at" in ("" | *[!0-9]*) return 1 ;; esac
-  [ "$np_pe_at" -le 4096 ] || return 1
-  np_pe_m=$(od -An -v -tx1 -j"$np_pe_at" -N6 "$1" 2>/dev/null | tr -d ' \n')
-  np_pe_o=$(od -An -v -tx1 -j$((np_pe_at + 24)) -N2 "$1" 2>/dev/null | tr -d ' \n')
-  [ "$np_pe_m$np_pe_o" = 5045000064860b02 ] || [ "$np_pe_m$np_pe_o" = 504500004c010b01 ]
 }
 np_macho_has_arch() {
   case "$2" in
@@ -1467,6 +1563,53 @@ NP_FEAT_TOOLS
   return 1
 }
 
+np_feat_dir="$np_support/plugins"
+np_saved_libs=${NOTPROTON_PLUGIN_LIBS-}
+np_feat_log() {
+  echo "=== $* ===" >> "$log" 2>&1 || true
+}
+np_conf_feat_table=$(np_conf_normalise "$np_feat_dir" "" plugin "${np_config:+$np_config/plugins}") || np_conf_feat_table=""
+np_conf_log "$np_conf_feat_table" plugins
+
+np_feat_vgood=" "
+np_feat_vbad=" "
+np_feat_bad_variant() {
+  for np_feat_bv in $(np_conf_values "$np_conf_feat_table" "$1" variants); do
+    case "$np_feat_vgood" in (*" $np_feat_bv "*) continue ;; esac
+    case "$np_feat_vbad" in (*" $np_feat_bv "*) return 0 ;; esac
+    np_v_quiet=1
+    if ! np_variant_for_tool "$np_feat_bv"; then
+      np_v_quiet=""
+      continue
+    fi
+    if np_variant_read "$np_feat_bv"; then
+      np_feat_vgood="$np_feat_vgood$np_feat_bv "
+    else
+      np_feat_vbad="$np_feat_vbad$np_feat_bv "
+      np_v_quiet=""
+      return 0
+    fi
+    np_v_quiet=""
+  done
+  return 1
+}
+np_feat_installed() {
+  { [ -z "$(np_feat_first "$1" requires)" ] || [ -n "$(np_feat_requires "$1")" ]; } &&
+    ! np_feat_bad_variant "$1"
+}
+np_feat_os=windows
+np_feat_defaults=$(np_feat_defaults_read)
+np_tab=$(printf '\t')
+# PE32+ x86_64 (64 86, then 0b 02) or PE32 i386 (4c 01, then 0b 01), after the "PE\0\0" at e_lfanew.
+np_pe_loadable() {
+  np_pe_at=$(od -An -v -tu4 -j60 -N4 "$1" 2>/dev/null | tr -d ' \n')
+  case "$np_pe_at" in ("" | *[!0-9]*) return 1 ;; esac
+  [ "$np_pe_at" -le 4096 ] || return 1
+  np_pe_m=$(od -An -v -tx1 -j"$np_pe_at" -N6 "$1" 2>/dev/null | tr -d ' \n')
+  np_pe_o=$(od -An -v -tx1 -j$((np_pe_at + 24)) -N2 "$1" 2>/dev/null | tr -d ' \n')
+  [ "$np_pe_m$np_pe_o" = 5045000064860b02 ] || [ "$np_pe_m$np_pe_o" = 504500004c010b01 ]
+}
+
 np_d3dmetal_ok() {
   [ "${wine_unix##*/}" != aarch64-unix ] ||
     [ -f "${wine_unix%/lib/wine/*}/lib/apple_gptk/wine/aarch64-windows/d3d11.dll" ]
@@ -1489,7 +1632,9 @@ np_feat_active() {
   case " $np_feat_skipped " in (*" $1 "*) return 1 ;; esac
   np_feat_for_tool "$1" || return 1
   np_feat_for_backend "$1" || return 1
-  np_feat_switched "$1" || return 1
+  if [ "$2" -eq 0 ] || [ "$(np_feat_first "$1" type)" != button ]; then
+    np_feat_switched "$1" || return 1
+  fi
   np_feat_installed "$1" || return 1
   np_feat_present "$1" || return 1
   np_feat_adep=$(np_feat_first "$1" depends)
@@ -1587,6 +1732,7 @@ NP_FEAT_TAKEN
 }
 
 np_variant=${NOTPROTON_RUNNER_VARIANT:-}
+[ "$verb" != prepare-template ] || np_variant=""
 np_variant_asked=$np_variant
 case "$np_variant" in *[!A-Za-z0-9._+-]*) np_variant="" ;; esac
 # Wine's arch
@@ -1707,7 +1853,8 @@ else
 fi
 
 
-np_feat_pick_variants
+np_feat_variants=""
+[ "$verb" = prepare-template ] || np_feat_pick_variants
 if [ -n "$np_feat_variants" ]; then
   np_variant="${np_variant:+$np_variant+}$np_feat_variants"
   np_variant_asked="${np_variant_asked:+$np_variant_asked+}$np_feat_variants"
@@ -1846,7 +1993,7 @@ prefix_machine() {
 
 tool_name() {
   case "$1" in
-    aa64) printf 'FEX' ;;
+    aa64) printf 'ARM64' ;;
     8664) printf 'Rosetta' ;;
     *) printf '32-bit' ;;
   esac
@@ -1855,8 +2002,7 @@ tool_name() {
 # CrossOver's previews are versioned by date, which reads as a release without the word.
 preview_name() {
   case "$1" in
-    # The date keeps its spaces and the arch its hyphen, but the dialog may only wrap
-    # before the version, never inside it.
+    # Prevents dialog wrapping in the middle of a version of a compatibility tool
     "CrossOver 20"[0-9][0-9]" "*)
       printf 'CrossOver Preview %s' "$(printf '%s' "${1#CrossOver }" \
         | sed "s/ /$(printf '\302\240')/g; s/-/$(printf '\342\200\221')/g")" ;;
@@ -1864,16 +2010,19 @@ preview_name() {
   esac
 }
 
-# Tool names already end in the arch, which the sentence names on its own.
 running_name() {
   run_name=$1
   case "$run_name" in *" - Rosetta" | *" - FEX") run_name=${run_name% - *} ;; esac
-  printf '%s, running through %s' "$(preview_name "$run_name")" "$2"
+  if [ "$2" = ARM64 ]; then
+    preview_name "$run_name"
+  else
+    printf '%s, running through %s' "$(preview_name "$run_name")" "$2"
+  fi
 }
 
 # Steam passes "run" for helpers such as install scripts, which get no dialog.
 show_alert() {
-  [ "$verb" != run ] || return 0
+  [ "$verb" != run ] && [ "$verb" != prepare-template ] || return 0
   exec 8>&- 9>&-
   osascript >/dev/null 2>&1 <<APPLESCRIPT || true
 display alert "$1" message "$2" as critical
@@ -2016,7 +2165,7 @@ refuse_foreign_prefix() {
   echo "=== prefix ntdll is $have and this compatibility tool wants $want, rebuild the prefix in NotProton ===" >> "$log" 2>&1 || true
   had_tool=$(tool_name "$have")
   want_tool=$(tool_name "$want")
-  explanation="$had_tool prefixes cannot be used with versions of CrossOver that run through $want_tool unless they are rebuilt."
+  explanation="$had_tool prefixes cannot be used with $want_tool versions of CrossOver unless they are rebuilt."
   # note_other_build read the build that set up the prefix.
   case "$have:$had_display" in
     aa64:?* | 8664:?*)
@@ -2421,11 +2570,10 @@ winebus_lines() {
 }
 
 # High Resolution doubles LogPixels and turning it off halves it.
-# NOTPROTON_RETINA_DPI=0 leaves it alone, since Wine shrinks the screen for games that are not DPI aware.
+# NOTPROTON_RETINA_DPI=0 never doubles it (Wine shrinks non-DPI-aware games) and undoes a doubling left at 192 or more.
 plan_logpixels() {
   dpi_value=""
   new_dpi=""
-  [ "${NOTPROTON_RETINA_DPI-}" != 0 ] || return 0
   dpi_registry=/dev/null
   [ ! -f "$WINEPREFIX/user.reg" ] || dpi_registry="$WINEPREFIX/user.reg"
   read -r retina_was dpi <<EOF
@@ -2446,9 +2594,9 @@ EOF
       s && $0 ~ /^"logpixels"=dword:[0-9a-f]+$/ && length($0) <= 26 { print substr($0, 19); exit }' "$WINEPREFIX/system.reg")
   dpi=$((0x${dpi:-0}))
   [ "$dpi" -gt 0 ] || dpi=96
-  if [ "$NOTPROTON_RETINA" = "1" ]; then
+  if [ "$NOTPROTON_RETINA" = "1" ] && [ "${NOTPROTON_RETINA_DPI-}" != 0 ]; then
     [ "$retina_was" = 1 ] && [ "$dpi" -ge 110 ] || [ "$dpi" -gt 2147483647 ] || new_dpi=$((dpi * 2))
-  elif [ "$retina_was" = 1 ]; then
+  elif [ "$retina_was" = 1 ] && { [ "${NOTPROTON_RETINA_DPI-}" != 0 ] || [ "$dpi" -ge 192 ]; }; then
     new_dpi=$((dpi / 2))
     [ "$new_dpi" -ge 96 ] || new_dpi=96
   fi
@@ -2458,8 +2606,36 @@ EOF
 video_lines() {
   [ "$verb" = waitforexitandrun ] || return 0
   printf '%s\r\n' '[HKEY_CURRENT_USER\Software\Wine\Mac Driver]' "$retina_line" ''
+  [ -z "$highdpi_value" ] \
+    || printf '%s\r\n' '[HKEY_CURRENT_USER\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers]' "$highdpi_value" ''
   [ -n "$dpi_value" ] || return 0
   printf '%s\r\n' '[HKEY_CURRENT_USER\Control Panel\Desktop]' "$dpi_value" ''
+}
+
+# From CrossOver 27 build 41428, Wine shrinks games that aren't DPI aware once LogPixels is doubled.
+highdpi_wanted() {
+  [ "$NOTPROTON_RETINA" = "1" ] && [ "${NOTPROTON_RETINA_DPI-}" != 0 ] || return 1
+  highdpi_build=${np_build%%-*}
+  case "$highdpi_build" in ''|*[!0-9.]*|*.*.*.*.*) return 1 ;; *.*.*.*) ;; *) return 1 ;; esac
+  [ "${highdpi_build%%.*}" -ge 27 ] && [ "${highdpi_build##*.}" -ge 41428 ]
+}
+
+plan_highdpi() {
+  highdpi_file="$STEAM_COMPAT_DATA_PATH/notproton-highdpi-aware"
+  highdpi_value=""
+  highdpi_want=0
+  [ -n "$STEAM_COMPAT_DATA_PATH" ] && [ ! -L "$highdpi_file" ] || return 1
+  highdpi_now=""
+  [ ! -f "$WINEPREFIX/user.reg" ] || highdpi_now=$(LC_ALL=C awk '
+      /^\[/ { s = index(tolower($0), "[software\\\\microsoft\\\\windows nt\\\\currentversion\\\\appcompatflags\\\\layers]") == 1; next }
+      s { sub(/\r$/, "") }
+      s && /^@=/ { print ($0 == "@=\"~ HIGHDPIAWARE\"") ? "set" : "other"; exit }' "$WINEPREFIX/user.reg")
+  if highdpi_wanted; then
+    highdpi_want=1
+    [ -n "$highdpi_now" ] || highdpi_value='@="~ HIGHDPIAWARE"'
+  elif [ -f "$highdpi_file" ] && [ "$highdpi_now" = set ]; then
+    highdpi_value='@=-'
+  fi
 }
 
 prefix_up_to_date() {
@@ -2553,8 +2729,19 @@ import_prefix_settings() {
     echo "=== could not track DisableHidraw, leaving it as it is ===" >> "$log" 2>&1 || true
   fi
   # Steam sends install scripts no launch options, so they keep the game's video settings.
+  highdpi_value=""
+  highdpi_planned=0
   if [ "$verb" = waitforexitandrun ]; then
     plan_logpixels 2>/dev/null || dpi_value=""
+    if plan_highdpi 2>/dev/null; then
+      highdpi_planned=1
+      if [ "$highdpi_want" = 1 ] && [ -n "$highdpi_value" ]; then
+        : > "$highdpi_file" 2>/dev/null || highdpi_value=""
+      fi
+    else
+      highdpi_value=""
+      echo "=== could not track the HIGHDPIAWARE layer, leaving it as it is ===" >> "$log" 2>&1 || true
+    fi
   fi
   settings_file=$(mktemp "$WINEPREFIX/drive_c/notproton-settings.XXXXXX" 2>/dev/null) \
     || settings_file=""
@@ -2597,6 +2784,15 @@ import_prefix_settings() {
   fi
   if [ "$import_status" -eq 0 ] && [ -n "$dpi_value" ]; then
     echo "video: LogPixels=$new_dpi" >> "$log" 2>&1 || true
+  fi
+  if [ "$import_status" -eq 0 ] && [ "$highdpi_planned" -eq 1 ] \
+    && { [ "$highdpi_want" = 0 ] || [ "$highdpi_now" = other ]; }; then
+    rm -f "$highdpi_file"
+  fi
+  if [ "$import_status" -eq 0 ] && [ -n "$highdpi_value" ]; then
+    echo "video: HIGHDPIAWARE layer $([ "$highdpi_want" = 1 ] && echo set || echo removed)" >> "$log" 2>&1 || true
+  elif [ "$highdpi_planned" -eq 1 ] && [ "$highdpi_want" = 1 ] && [ "$highdpi_now" = other ]; then
+    echo "=== AppCompatFlags\\Layers already has a default, leaving it as it is ===" >> "$log" 2>&1 || true
   fi
   if [ "$import_status" -eq 0 ] && [ "$controllers_planned" -eq 1 ]; then
     write_owned_controllers "$controllers_wanted" 2>/dev/null || true
@@ -2907,44 +3103,49 @@ seed_prefix_from_template() {
         >> "$log" 2>&1 || true
     return 0
   fi
+  if ready_prefix_template; then
+    copy_template_into_prefix
+  fi
+  release_prefix_template
+}
+
+# Callers must call release_prefix_template.
+ready_prefix_template() {
+  [ -n "$runner_id" ] || return 1
   # Since a user can have more than one Steam library and libraries can be on different drives,
   # the template is stored alongside the Steam library to support APFS cloning.
   template_cache="$(dirname "$STEAM_COMPAT_DATA_PATH")/notproton-template"
   template_lock="$(dirname "$STEAM_COMPAT_DATA_PATH")/.notproton-template.lock"
-  [ ! -L "$template_cache" ] && [ ! -L "$template_lock" ] || return 0
-  [ ! -e "$template_lock" ] || [ -f "$template_lock" ] || return 0
+  [ ! -L "$template_cache" ] && [ ! -L "$template_lock" ] || return 1
+  [ ! -e "$template_lock" ] || [ -f "$template_lock" ] || return 1
   if ! { : >> "$template_lock"; } 2>/dev/null; then
     echo "=== prefix template cache is not writable, skipping the template ===" >> "$log" 2>&1 || true
-    return 0
+    return 1
   fi
   exec 9>> "$template_lock"
   if ! /usr/bin/lockf -s -t 0 9; then
     exec 9>&-
     echo "=== prefix templates are busy, wine builds this prefix itself ===" >> "$log" 2>&1 || true
-    return 0
+    return 1
   fi
   # Variants get their own template slot or they'd keep evicting the stock runner's.
   template_dir="$template_cache/$runner_id$np_variant_key"
   if [ -L "$template_cache" ] || [ -L "$template_dir" ] \
-    || ! mkdir -p "$template_dir"; then exec 9>&-; return 0; fi
-  if ! identity=$(template_identity); then exec 9>&-; return 0; fi
+    || ! mkdir -p "$template_dir"; then return 1; fi
+  identity=$(template_identity) || return 1
   trap 'abandon_seed 143' TERM
   trap 'abandon_seed 130' INT
   trap 'abandon_seed 129' HUP
   if [ -L "$template_dir/pfx" ] || [ -L "$template_dir/ready" ] \
     || { [ -e "$template_dir/pfx" ] && [ ! -d "$template_dir/pfx" ]; } \
     || { [ -e "$template_dir/ready" ] && [ ! -f "$template_dir/ready" ]; }; then
-    exec 9>&-
-    trap - TERM INT HUP
-    return 0
+    return 1
   fi
   if [ ! -s "$template_dir/pfx/system.reg" ] \
     || [ "$(cat "$template_dir/ready" 2>/dev/null)" != "$identity" ]; then
     if ! rm -f "$template_dir/ready" || ! rm -rf "$template_dir/pfx"; then
       echo "=== could not invalidate the old prefix template, skipping it ===" >> "$log" 2>&1 || true
-      exec 9>&-
-      trap - TERM INT HUP
-      return 0
+      return 1
     fi
     if build_prefix_template; then
       if ! printf '%s\n' "$identity" > "$template_dir/ready"; then
@@ -2952,10 +3153,11 @@ seed_prefix_from_template() {
       fi
     fi
   fi
-  if [ "$(cat "$template_dir/ready" 2>/dev/null)" = "$identity" ] \
-    && [ -s "$template_dir/pfx/system.reg" ]; then
-    copy_template_into_prefix
-  fi
+  [ "$(cat "$template_dir/ready" 2>/dev/null)" = "$identity" ] \
+    && [ -s "$template_dir/pfx/system.reg" ]
+}
+
+release_prefix_template() {
   exec 9>&-
   trap - TERM INT HUP
 }
@@ -3030,22 +3232,40 @@ np_disk_value() {
   printf '%s' "$1" | /usr/bin/plutil -extract "$2" raw -o - - 2>/dev/null
 }
 
-np_external_disk() {
-  [ -d "$1" ] && [ ! -L "$1" ] || return 1
-  np_disk=$(np_disk_info "$1") || return 1
-  [ "$(np_disk_value "$np_disk" MountPoint)" = "$1" ] || return 1
-  [ "$(np_disk_value "$np_disk" Internal)" = false ] || return 1
-  [ "$(np_disk_value "$np_disk" RemovableMedia)" = false ] || return 1
-  [ "$(np_disk_value "$np_disk" BusProtocol)" != "Disk Image" ] || return 1
-  np_disk_uuid=$(np_disk_value "$np_disk" VolumeUUID) || return 1
-  case "$np_disk_uuid" in (''|*[!0-9A-Fa-f-]*) return 1 ;; esac
-  printf '%s\n' "$np_disk_uuid"
+np_disks() {
+  if np_disk_lines=$("$np_support/appinfo" --disks "$@" 2>/dev/null); then
+    [ -z "$np_disk_lines" ] || printf '%s\n' "$np_disk_lines"
+    return 0
+  fi
+  for np_dev; do
+    np_disk=$(np_disk_info "$np_dev") || continue
+    np_image=false
+    [ "$(np_disk_value "$np_disk" BusProtocol)" != "Disk Image" ] || np_image=true
+    np_uuid=$(np_disk_value "$np_disk" VolumeUUID)
+    np_internal=$(np_disk_value "$np_disk" Internal)
+    np_removable=$(np_disk_value "$np_disk" RemovableMedia)
+    np_vol=$(np_disk_value "$np_disk" MountPoint)
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$np_dev" "${np_uuid:--}" "${np_internal:--}" \
+      "${np_removable:--}" "$np_image" "${np_vol:--}"
+  done
 }
 
-np_volume_paths() {
-  for np_vol in /Volumes/*; do
-    [ -d "$np_vol" ] && printf '%s\n' "$np_vol"
-  done
+np_mounts() {
+  /sbin/mount 2>/dev/null
+}
+
+np_volumes() {
+  np_table=$(np_mounts) || return 1
+  printf '%s\n' "$np_table" | awk -v vols=/Volumes '
+    $1 !~ /^\/dev\/disk[0-9]+(s[0-9]+)*$/ || $2 != "on" { next }
+    {
+      rest = substr($0, length($1) + 5); cut = 0
+      for (i = length(rest); i > 1; i--) if (substr(rest, i, 2) == " (") { cut = i; break }
+      if (!cut || substr(rest, cut) ~ /[ (]nobrowse[,)]/) next
+      path = substr(rest, 1, cut - 1); name = substr(path, length(vols) + 2)
+      if (index(path, vols "/") != 1 || name == "" || index(name, "/")) next
+      print substr($1, 6) "\t" path
+    }'
 }
 
 # Assigns drive letters to external hdds/ssds to make picky game launchers happy
@@ -3060,14 +3280,24 @@ map_external_drives() {
   kept=$(grep -E "^[0-9A-Fa-f-]+${tab}[e-y]${tab}/" "$record" 2>/dev/null || true)
   present=""
   if [ "${NOTPROTON_EXTERNAL_DRIVES:-1}" != 0 ]; then
-    while IFS= read -r np_vol; do
-      [ -n "$np_vol" ] || continue
-      np_uuid=$(np_external_disk "$np_vol") || continue
+    np_vols=$(np_volumes) || return 0
+    set --
+    while IFS="$tab" read -r np_dev np_vol; do
+      [ -z "$np_dev" ] || set -- "$@" "$np_dev"
+    done <<NP_VOLUMES
+$np_vols
+NP_VOLUMES
+    np_found=""
+    [ "$#" -eq 0 ] || np_found=$(np_disks "$@")
+    while IFS="$tab" read -r np_dev np_uuid np_internal np_removable np_image np_vol; do
+      [ "$np_internal$np_removable$np_image" = falsefalsefalse ] || continue
+      case "$np_uuid" in (''|-|*[!0-9A-Fa-f-]*) continue ;; esac
+      printf '%s\n' "$np_vols" | grep -qxF "$np_dev$tab$np_vol" || continue
       present="$present$np_uuid$tab$np_vol
 "
-    done <<NP_VOLUMES
-$(np_volume_paths)
-NP_VOLUMES
+    done <<NP_DISKS
+$np_found
+NP_DISKS
   fi
 
   changed=0
@@ -3223,6 +3453,19 @@ native_vc_runtime() {
   done
 }
 
+if [ "$verb" = prepare-template ]; then
+  trap - EXIT
+  if [ -n "$STEAM_COMPAT_DATA_PATH" ] && ready_prefix_template \
+    && template_sum=$(/usr/bin/shasum -a 256 < "$template_dir/ready"); then
+    release_prefix_template
+    printf 'template %s %s\n' "${template_dir##*/}" "${template_sum%% *}"
+    exit 0
+  fi
+  release_prefix_template
+  echo "=== no prefix template for the rebuild ===" >> "$log" 2>&1 || true
+  exit 1
+fi
+
 if [ -n "$STEAM_COMPAT_DATA_PATH" ]; then
   export WINEPREFIX="$STEAM_COMPAT_DATA_PATH/pfx"
   stage_step="prefix lock"
@@ -3304,6 +3547,9 @@ verify_runner() {
     [ -f "$CX_ROOT/lib/wine/$arch/$name" ] && continue
     echo "=== runner is missing $arch/$name, set up the runner in NotProton ===" >> "$log" 2>&1 || true
   done
+  if [ -d "$CX_ROOT/lib/wine/aarch64-unix" ] && [ ! -f "$CX_ROOT/lib/wine/aarch64-windows/lsteamclient.dll" ]; then
+    echo "=== runner is missing aarch64-windows/lsteamclient.dll, set up the runner in NotProton ===" >> "$log" 2>&1 || true
+  fi
 }
 install_lsteamclient_trigger() {
   src="$bridge_src/i386-windows/lsteamclient.dll"
@@ -3547,7 +3793,7 @@ game_runner=""
 display_name_xml=$game_name_xml
 localized_arg=""
 uielement_arg=""
-if [ -z "$user_dllpath" ]; then
+if [ -z "$user_dllpath" ] || [ "${wine_unix##*/}" = aarch64-unix ]; then
   game_runner="$loader_root/runner"
   game_app="$game_runner/lib/wine/${wine_unix##*/}/wine.app"
   # Begone, unwanted Wine processes! Stay out of my dock!
@@ -3709,6 +3955,7 @@ install_bundle() (
   rm -rf "$loader_work" || true
 )
 runner_stamp() {
+  echo "layout 2"
   if [ -d "$wine_unix/wine.app" ]; then
     set -- "$wine_unix/wine.app/Contents" "$wine_unix/wine.app/Contents/MacOS" \
       "$wine_unix/wine.app/Contents/MacOS/wine"
@@ -3730,7 +3977,11 @@ install_game_runner() (
     for f in "$CX_ROOT/lib"/*; do
       [ "${f##*/}" = wine ] || ln -s "$f" "$clone/lib/${f##*/}" || exit 1
     done
-    cp -cR "$CX_ROOT/lib/wine" "$clone/lib/wine" || exit 1
+    mkdir -p "$clone/lib/wine" || exit 1
+    for f in "$CX_ROOT/lib/wine"/*; do
+      [ "${f##*/}" = "${wine_unix##*/}" ] || ln -s "$f" "$clone/lib/wine/${f##*/}" || exit 1
+    done
+    cp -cR "$wine_unix" "$clone/lib/wine/${wine_unix##*/}" || exit 1
     clone_app="$clone/lib/wine/${wine_unix##*/}/wine.app"
     if [ ! -d "$clone_app" ]; then
       mkdir -p "$clone_app/Contents/MacOS" || exit 1
@@ -3740,11 +3991,9 @@ install_game_runner() (
         case "${f##*/}" in wine|wine.app) continue ;; esac
         ln -s "../../../${f##*/}" "$clone_app/Contents/MacOS/${f##*/}" || exit 1
       done
+      rm -f "${clone_app%/*}/wine" && ln -s wine.app/Contents/MacOS/wine "${clone_app%/*}/wine" || exit 1
     fi
     rm -rf "$clone_app/Contents/_CodeSignature" || exit 1
-    if [ -d "$clone/lib/wine/aarch64-windows" ]; then
-      cp -c "$clone/lib/wine/x86_64-windows/lsteamclient.dll" "$clone/lib/wine/aarch64-windows/" || exit 1
-    fi
     printf '%s\n' "$stamp" > "$clone/.stamp" || exit 1
     rm -rf "$game_runner" && mv "$clone" "$game_runner" || exit 1
     /usr/bin/tmutil addexclusion "$game_runner" >> "$log" 2>&1 || true
@@ -3818,20 +4067,110 @@ np_feat_arch=arm64
 np_feat_builtin() {
   [ "$(dd if="$1" bs=1 skip=64 count=16 2>/dev/null)" = "Wine builtin DLL" ]
 }
-np_feat_clone() {
-  rm -f "$2.np-stage.$$"
-  if { cp -c "$1" "$2.np-stage.$$" 2>/dev/null || cp "$1" "$2.np-stage.$$"; } && mv -f "$2.np-stage.$$" "$2"; then
-    return 0
-  fi
-  rm -f "$2.np-stage.$$"
-  return 1
-}
 np_feat_keep="${WINEPREFIX-}/.notproton-staged"
 np_feat_claimed="
 "
 # APFS and exFAT are case-insensitive
 np_feat_lower() {
   printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]'
+}
+np_feat_claimed32="
+"
+# Shared names would restore a 32-bit DLL into system32.
+np_feat_target() {
+  np_feat_into="$WINEPREFIX/drive_c/windows/$1"
+  if [ "$1" = syswow64 ]; then
+    np_feat_rec="$np_feat_keep/syswow64"
+    np_feat_base="${wine_unix%/*}/i386-windows"
+  else
+    np_feat_rec="$np_feat_keep"
+    np_feat_base="${wine_unix%-unix}-windows"
+  fi
+}
+np_feat_stage_into() {
+  np_feat_target "$1"
+  if [ ! -d "$2" ]; then
+    np_feat_log "$np_feat_key copies no DLLs as $2 doesn't exist"
+    return 0
+  fi
+  if [ ! -d "$np_feat_into" ]; then
+    np_feat_log "$np_feat_key copies no DLLs as the prefix has no $1"
+    return 0
+  fi
+  for np_feat_src in "$2"/*; do
+    [ -f "$np_feat_src" ] || continue
+    np_feat_name=${np_feat_src##*/}
+    np_feat_dst="$np_feat_into/$np_feat_name"
+    if [ -d "$np_feat_dst" ]; then
+      np_feat_log "$np_feat_key skips $np_feat_name as $1 has a folder by that name"
+      continue
+    fi
+    case "$np_feat_name" in (*"
+"*) continue ;; esac
+    if [ "$1" = syswow64 ]; then
+      np_feat_claimed32="$np_feat_claimed32$(np_feat_lower "$np_feat_name")
+"
+    else
+      np_feat_claimed="$np_feat_claimed$(np_feat_lower "$np_feat_name")
+"
+    fi
+    mkdir -p "$np_feat_rec/from-plugins" "$np_feat_rec/original" 2>/dev/null || true
+    if cmp -s "$np_feat_src" "$np_feat_dst"; then
+      np_cache_used "plugins/$np_feat_key/$1/$np_feat_name"
+      continue
+    fi
+    if ! cmp -s "$np_feat_rec/from-plugins/$np_feat_name" "$np_feat_dst"; then
+      rm -f "$np_feat_rec/original/$np_feat_name" || true
+      if [ -f "$np_feat_dst" ] && ! np_clone "$np_feat_dst" "$np_feat_rec/original/$np_feat_name"; then
+        np_feat_log "$np_feat_key leaves $np_feat_name alone as the one in $1 could not be kept"
+        continue
+      fi
+    fi
+    np_cache_origin "$np_feat_src" "plugins/$np_feat_key/$1/$np_feat_name"
+    if ! np_clone "$np_origin" "$np_feat_rec/from-plugins/$np_feat_name"; then
+      rm -f "$np_feat_rec/from-plugins/$np_feat_name" 2>/dev/null || true
+      np_feat_log "$np_feat_key failed to record $np_feat_name, not copied"
+    elif np_clone "$np_feat_rec/from-plugins/$np_feat_name" "$np_feat_dst"; then
+      np_feat_log "$np_feat_key copied $np_feat_name into $1"
+    else
+      np_feat_log "$np_feat_key failed to copy $np_feat_name into $1"
+    fi
+  done
+}
+np_feat_unstage() {
+  np_feat_target "$1"
+  [ -d "$np_feat_rec/from-plugins" ] || return 0
+  np_feat_held=$np_feat_claimed
+  [ "$1" != syswow64 ] || np_feat_held=$np_feat_claimed32
+  for np_feat_ours in "$np_feat_rec/from-plugins"/*; do
+    [ -f "$np_feat_ours" ] || continue
+    np_feat_name=${np_feat_ours##*/}
+    case "$np_feat_held" in (*"
+$(np_feat_lower "$np_feat_name")
+"*) continue ;; esac
+    np_feat_dst="$np_feat_into/$np_feat_name"
+    np_feat_orig="$np_feat_rec/original/$np_feat_name"
+    np_feat_runner="$np_feat_base/$np_feat_name"
+    if cmp -s "$np_feat_ours" "$np_feat_dst" || { [ ! -e "$np_feat_dst" ] && { [ -f "$np_feat_orig" ] || [ -f "$np_feat_runner" ]; }; }; then
+      # A builtin saved under another runner build is stale, the runner's own is right.
+      if [ -f "$np_feat_runner" ] && { [ ! -f "$np_feat_orig" ] || np_feat_builtin "$np_feat_orig"; }; then
+        np_feat_did="in $1 is the runner's again"
+        np_clone "$np_feat_runner" "$np_feat_dst" || np_feat_did=""
+      elif [ -f "$np_feat_orig" ]; then
+        np_feat_did="in $1 is put back"
+        np_clone "$np_feat_orig" "$np_feat_dst" || np_feat_did=""
+      else
+        np_feat_did="is removed from $1"
+        rm -f "$np_feat_dst" 2>/dev/null || np_feat_did=""
+      fi
+      if [ -z "$np_feat_did" ]; then
+        np_feat_log "failed to restore $np_feat_name in $1"
+        continue
+      fi
+      np_feat_log "$np_feat_name $np_feat_did"
+    fi
+    rm -f "$np_feat_ours" "$np_feat_orig" || true
+  done
 }
 np_feat_dylibs=""
 np_feat_envs=""
@@ -3900,7 +4239,7 @@ np_postexit_run() {
 while IFS= read -r np_feat_key; do
   [ -n "$np_feat_key" ] || continue
   if ! np_feat_installed "$np_feat_key"; then
-    if np_feat_switched "$np_feat_key"; then
+    if np_feat_for_tool "$np_feat_key" && np_feat_switched "$np_feat_key"; then
       if np_feat_bad_variant "$np_feat_key"; then
         np_variant_read "$np_feat_bv" || true
         np_feat_log "$np_feat_key skipped, variant $np_feat_bv can't be used"
@@ -3910,11 +4249,17 @@ while IFS= read -r np_feat_key; do
     fi
     continue
   fi
-  if np_feat_switched "$np_feat_key" && ! np_feat_for_backend "$np_feat_key"; then
+  if np_feat_for_tool "$np_feat_key" && np_feat_switched "$np_feat_key" && ! np_feat_for_backend "$np_feat_key"; then
     np_feat_log "$np_feat_key is on but is skipped as it isn't for the $(np_feat_backend) graphics backend"
     continue
   fi
+  eval "np_feat_dv=\${$np_feat_key-}"
+  if [ -n "$np_feat_dv" ] && np_feat_defaulted "$np_feat_key" && np_feat_for_tool "$np_feat_key" \
+    && ! np_feat_switched "$np_feat_key"; then
+    np_feat_log "$np_feat_key is turned off for this game"
+  fi
   np_feat_active "$np_feat_key" 0 || continue
+  [ -n "$np_feat_dv" ] || ! np_feat_defaulted "$np_feat_key" || np_feat_log "$np_feat_key is on by default"
 
   if [ "$(np_feat_first "$np_feat_key" inject)" = 1 ]; then
     np_feat_lib=$(np_feat_requires "$np_feat_key")
@@ -3936,46 +4281,9 @@ while IFS= read -r np_feat_key; do
   fi
 
   np_feat_stage=$(np_feat_first "$np_feat_key" stage)
-  if [ -n "$np_feat_stage" ]; then
-    np_feat_stage=$(np_home_path "$np_feat_stage")
-    np_feat_sys32="$WINEPREFIX/drive_c/windows/system32"
-    if [ ! -d "$np_feat_stage" ]; then
-      np_feat_log "$np_feat_key copies no DLLs as $np_feat_stage doesn't exist"
-    elif [ ! -d "$np_feat_sys32" ]; then
-      np_feat_log "$np_feat_key copies no DLLs as the prefix has no system32"
-    else
-      for np_feat_src in "$np_feat_stage"/*; do
-        [ -f "$np_feat_src" ] || continue
-        np_feat_dst="$np_feat_sys32/$(basename "$np_feat_src")"
-        if [ -d "$np_feat_dst" ]; then
-          np_feat_log "$np_feat_key skips $(basename "$np_feat_src") as system32 has a folder by that name"
-          continue
-        fi
-        np_feat_name=${np_feat_src##*/}
-        case "$np_feat_name" in (*"
-"*) continue ;; esac
-        np_feat_claimed="$np_feat_claimed$(np_feat_lower "$np_feat_name")
-"
-        mkdir -p "$np_feat_keep/from-plugins" "$np_feat_keep/original" 2>/dev/null || true
-        cmp -s "$np_feat_src" "$np_feat_dst" && continue
-        if ! cmp -s "$np_feat_keep/from-plugins/$np_feat_name" "$np_feat_dst"; then
-          rm -f "$np_feat_keep/original/$np_feat_name" || true
-          if [ -f "$np_feat_dst" ] && ! np_feat_clone "$np_feat_dst" "$np_feat_keep/original/$np_feat_name"; then
-            np_feat_log "$np_feat_key leaves $np_feat_name alone as the one in system32 could not be kept"
-            continue
-          fi
-        fi
-        if ! np_feat_clone "$np_feat_src" "$np_feat_keep/from-plugins/$np_feat_name"; then
-          rm -f "$np_feat_keep/from-plugins/$np_feat_name" 2>/dev/null || true
-          np_feat_log "$np_feat_key failed to record $np_feat_name, not copied"
-        elif np_feat_clone "$np_feat_src" "$np_feat_dst"; then
-          np_feat_log "$np_feat_key copied $np_feat_name into system32"
-        else
-          np_feat_log "$np_feat_key failed to copy $np_feat_name into system32"
-        fi
-      done
-    fi
-  fi
+  [ -z "$np_feat_stage" ] || np_feat_stage_into system32 "$(np_home_path "$np_feat_stage")"
+  np_feat_stage=$(np_feat_first "$np_feat_key" stage32)
+  [ -z "$np_feat_stage" ] || np_feat_stage_into syswow64 "$(np_home_path "$np_feat_stage")"
 
   np_feat_exe=$(np_feat_first "$np_feat_key" launcher)
   if [ -n "$np_feat_exe" ] && [ "$verb" = waitforexitandrun ]; then
@@ -4079,36 +4387,10 @@ $np_feat_list
 NP_FEAT_LIST
 
 # Only a game launch carries the game's plugin switches.
-if [ "${verb-}" = waitforexitandrun ] && [ -d "$np_feat_keep/from-plugins" ]; then
-  for np_feat_ours in "$np_feat_keep/from-plugins"/*; do
-    [ -f "$np_feat_ours" ] || continue
-    np_feat_name=${np_feat_ours##*/}
-    case "$np_feat_claimed" in (*"
-$(np_feat_lower "$np_feat_name")
-"*) continue ;; esac
-    np_feat_dst="$WINEPREFIX/drive_c/windows/system32/$np_feat_name"
-    np_feat_orig="$np_feat_keep/original/$np_feat_name"
-    np_feat_base="${wine_unix%-unix}-windows/$np_feat_name"
-    if cmp -s "$np_feat_ours" "$np_feat_dst" || { [ ! -e "$np_feat_dst" ] && { [ -f "$np_feat_orig" ] || [ -f "$np_feat_base" ]; }; }; then
-      # A builtin saved under another runner build is stale, the runner's own is right.
-      if [ -f "$np_feat_base" ] && { [ ! -f "$np_feat_orig" ] || np_feat_builtin "$np_feat_orig"; }; then
-        np_feat_did="in system32 is the runner's again"
-        np_feat_clone "$np_feat_base" "$np_feat_dst" || np_feat_did=""
-      elif [ -f "$np_feat_orig" ]; then
-        np_feat_did="in system32 is put back"
-        np_feat_clone "$np_feat_orig" "$np_feat_dst" || np_feat_did=""
-      else
-        np_feat_did="is removed from system32"
-        rm -f "$np_feat_dst" 2>/dev/null || np_feat_did=""
-      fi
-      if [ -z "$np_feat_did" ]; then
-        np_feat_log "failed to restore $np_feat_name in system32"
-        continue
-      fi
-      np_feat_log "$np_feat_name $np_feat_did"
-    fi
-    rm -f "$np_feat_ours" "$np_feat_orig" || true
-  done
+if [ "${verb-}" = waitforexitandrun ]; then
+  np_feat_unstage system32
+  np_feat_unstage syswow64
+  [ -z "$np_cache_dir" ] || np_cache_sweep
 fi
 
 np_plugin_host="$np_support/plugin-host.dylib"
@@ -4246,6 +4528,7 @@ if [ -n "$game_runner" ]; then
   np_terminated=0
   (unset WINEDLLPATH WINELOADER
    set -- "$game_app/Contents/MacOS/wine" "$shim_exe" "$@"
+   [ -z "$user_dllpath" ] || set -- "WINEDLLPATH=$user_dllpath" "$@"
    while IFS= read -r np_feat_pair; do
      [ -z "$np_feat_pair" ] || set -- "$np_feat_pair" "$@"
    done <<NP_FEAT_PAIRS

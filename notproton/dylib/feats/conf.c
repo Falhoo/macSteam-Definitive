@@ -20,6 +20,7 @@ static const np_conf_spec_t kPlugin[] = {
     { "section", 1, 0 },   { "on", 1, 0 },          { "off", 1, 0 },
     { "depends", 1, 0 },   { "requires", 4, 0 },    { "inject", 1, 0 },
     { "env", 16, 0 },      { "overrides", 1, 0 },   { "stage", 1, 0 },
+    { "stage32", 1, 0 },
     { "compatible_with", 8, 0 }, { "tools", 8, 0 }, { "type", 1, 0 },
     { "choice", 16, 0 },
     { "min", 1, 0 },
@@ -30,6 +31,8 @@ static const np_conf_spec_t kPlugin[] = {
     { "launch", 16, 0 },     { "present", 16, 0 },
     { "prelaunch", 1, 0 },   { "postexit", 1, 0 },    { "name", 1, 0 },
     { "graphics_backends", 1, 0 }, { "processes", 8, 0 },
+    { "open", 4, 0 },        { "run", 4, 0 },         { "button", 4, 0 },
+    { "missing", 4, 0 },
     { NULL, 0, 0 }
 };
 
@@ -37,7 +40,7 @@ static const np_conf_spec_t kPlugin[] = {
 static const np_conf_spec_t kLang[] = {
     { "name", 1, 0 },    { "label", 1, 0 },  { "description", 1, 0 }, { "description_on", 16, 0 },
     { "group", 1, 0 },   { "suffix", 1, 0 }, { "choice", 16, 0 },     { "launch", 16, 0 },
-    { "improves", 128, 0 }, { "needed_for", 128, 0 },
+    { "improves", 128, 0 }, { "needed_for", 128, 0 }, { "button", 4, 0 },
     { NULL, 0, 0 }
 };
 
@@ -130,21 +133,28 @@ static int conf_tool_match(const char *pat, const char *name) {
     return strcmp(name, pat) == 0;
 }
 
-int np_conf_for_tool(const np_conf_rec_t *list, int count, int r, const char *tool, const char *flavor) {
+int np_conf_tools_rec(const np_conf_rec_t *list, int count, int r) {
     for (int depth = 0; r >= 0 && r < count && depth <= 32; depth++) {
-        const char *n, *v, *dep;
-        int named = 0;
-        for (int it = 0; np_conf_next(&list[r], &it, &n, &v);) {
-            if (strcmp(n, "compatible_with") != 0 && strcmp(n, "tools") != 0) continue;
-            named = 1;
-            if (conf_tool_match(v, tool) || conf_tool_match(v, flavor)) return 1;
-        }
-        if (named) return 0;
-        if (!(dep = np_conf_get(&list[r], "depends"))) break;
+        if (np_conf_get(&list[r], "compatible_with") || np_conf_get(&list[r], "tools")) return r;
+        const char *dep = np_conf_get(&list[r], "depends");
+        if (!dep) break;
         int next = -1;
         for (int i = 0; i < count && next < 0; i++)
             if (strcmp(list[i].id, dep) == 0) next = i;
         r = next;
+    }
+    return -1;
+}
+
+int np_conf_for_tool(const np_conf_rec_t *list, int count, int r, const char *tool, const char *flavor) {
+    int t = np_conf_tools_rec(list, count, r);
+    if (t >= 0) {
+        const char *n, *v;
+        for (int it = 0; np_conf_next(&list[t], &it, &n, &v);) {
+            if (strcmp(n, "compatible_with") != 0 && strcmp(n, "tools") != 0) continue;
+            if (conf_tool_match(v, tool) || conf_tool_match(v, flavor)) return 1;
+        }
+        return 0;
     }
     static const char *const fallback[] = { "rosetta", "fex" };
     for (int i = 0; i < 2; i++)
@@ -352,6 +362,32 @@ static int conf_present_ok(const char *v) {
     return 1;
 }
 
+// The open field takes an https page or a local path. The run and missing fields take only a local path.
+static int conf_open_ok(const char *v, int pages) {
+    size_t n = strlen(v);
+    int web = strncmp(v, "https://", 8) == 0;
+    if (web && !pages) return 0;
+    if (n > (web ? 2047u : 1023u) || (web ? n == 8 : !n) || (!web && (strstr(v, "..") || strstr(v, "://"))))
+        return 0;
+    for (size_t i = 0; i < n; i++)
+        if ((unsigned char)v[i] < 0x20 || v[i] == 0x7f || (web && v[i] == ' ')) return 0;
+    return 1;
+}
+
+static int conf_button_ok(const char *v) {
+    size_t n = strlen(v);
+    if (n > 64) return 0;
+    for (size_t i = 0; i < n; i++)
+        if ((unsigned char)v[i] < 0x20 || v[i] == 0x7f) return 0;
+    return 1;
+}
+
+// nothing on a button row turns on, so no env, inject and so on
+static const char *const kButtonFields[] = {
+    "label", "description", "type", "open", "run", "button", "missing", "depends", "group", "section",
+    "compatible_with", "tools", "apps", "present", "graphics_backends", "hide_crossover", "name", NULL
+};
+
 static int conf_env_ok(const char *v) {
     const char *eq = strchr(v, '=');
     if (!eq || eq == v) return 0;
@@ -555,6 +591,18 @@ static const char *conf_schema(const np_conf_rec_t *rec, np_conf_kind kind,
             *detail = "graphics_backends";
             return NP_CONF_BAD_VALUE;
         }
+        if (strcmp(n, "open") == 0 && !conf_open_ok(v, 1)) {
+            *detail = "open";
+            return NP_CONF_BAD_VALUE;
+        }
+        if ((strcmp(n, "run") == 0 || strcmp(n, "missing") == 0) && !conf_open_ok(v, 0)) {
+            *detail = n;
+            return NP_CONF_BAD_VALUE;
+        }
+        if (strcmp(n, "button") == 0 && !conf_button_ok(v)) {
+            *detail = "button";
+            return NP_CONF_BAD_VALUE;
+        }
     }
     // Checked last ala compat_run.sh
     for (it = 0; np_conf_next(rec, &it, &n, &v);) {
@@ -583,7 +631,34 @@ static const char *conf_schema(const np_conf_rec_t *rec, np_conf_kind kind,
     }
 
     type = np_conf_get(rec, "type");
+    if (!type || strcmp(type, "button") != 0) {
+        if (np_conf_get(rec, "open") || np_conf_get(rec, "run") || np_conf_get(rec, "button")
+            || np_conf_get(rec, "missing")) {
+            *detail = np_conf_get(rec, "open") ? "open" : np_conf_get(rec, "run") ? "run"
+                    : np_conf_get(rec, "button") ? "button" : "missing";
+            return NP_CONF_NOT_FOR_TYPE;
+        }
+    }
     if (!type) return NULL;
+    if (strcmp(type, "button") == 0) {
+        for (it = 0; np_conf_next(rec, &it, &n, &v);) {
+            const char *const *ok = kButtonFields;
+            while (*ok && strcmp(*ok, n) != 0) ok++;
+            if (!*ok) {
+                *detail = n;
+                return NP_CONF_NOT_FOR_TYPE;
+            }
+        }
+        int actions = np_conf_count(rec, "open") + np_conf_count(rec, "run");
+        int labels = np_conf_count(rec, "button");
+        if (!actions) {
+            *detail = "open";
+            return NP_CONF_REQUIRED;
+        }
+        // Each button needs text if there's more than one.
+        if (actions > 4 || (labels != actions && !(actions == 1 && !labels))) return NP_CONF_BUTTON_SHAPE;
+        return NULL;
+    }
     values = np_conf_count(rec, "choice");
     mn = np_conf_get(rec, "min");
     mx = np_conf_get(rec, "max");
@@ -780,34 +855,66 @@ static char **conf_list(const char *dir, const char *suffix, int *count) {
     return names;
 }
 
-void np_conf_read_dir(const char *dir, const char *shown_dir, np_conf_kind kind,
-                      const np_conf_sink_t *sink, void *ctx) {
-    int count;
-    char **names = conf_list(dir, kind == NP_CONF_LANG ? ".lang" : ".conf", &count);
+static int conf_is_file(const char *dir, const char *name) {
+    char path[2048];
+    struct stat st;
+    return snprintf(path, sizeof(path), "%s/%s", dir, name) < (int)sizeof(path)
+        && stat(path, &st) == 0 && S_ISREG(st.st_mode);
+}
+
+static int conf_same_dir(const char *a, const char *b) {
+    struct stat x, y;
+    return stat(a, &x) == 0 && stat(b, &y) == 0 && x.st_dev == y.st_dev && x.st_ino == y.st_ino;
+}
+
+static void conf_read_both(const char *dir, const char *over, const char *shown_dir, np_conf_kind kind,
+                           const np_conf_sink_t *sink, void *ctx) {
+    const char *suffix = kind == NP_CONF_LANG ? ".lang" : ".conf";
+    int nb = 0, no = 0, ib = 0, io = 0, langs = 0;
+    if (over && (!*over || conf_same_dir(dir, over))) over = NULL;
+    char **base = conf_list(dir, suffix, &nb);
+    char **over_names = over ? conf_list(over, suffix, &no) : NULL;
     conf_seen_t *seen = calloc(1, sizeof(*seen));
-    int langs = 0;
-    for (int i = 0; i < count; i++) {
+    while (ib < nb || io < no) {
+        int from_base = io == no || (ib < nb && strcmp(base[ib], over_names[io]) < 0);
+        char *name = from_base ? base[ib++] : over_names[io++];
+        const char *from = from_base ? dir : over;
         char path[2048], shown[2048];
-        snprintf(path, sizeof(path), "%s/%s", dir, names[i]);
+        if (from_base && over && conf_is_file(over, name)) {
+            free(name);
+            continue;
+        }
+        snprintf(path, sizeof(path), "%s/%s", from, name);
         snprintf(shown, sizeof(shown), "%s%s%s", shown_dir ? shown_dir : "",
-                 shown_dir && *shown_dir ? "/" : "", names[i]);
+                 shown_dir && *shown_dir ? "/" : "", name);
         // Ids only clash within one .lang file.
         if (seen && kind == NP_CONF_LANG) {
             memset(seen, 0, sizeof(*seen));
-            const char *code = !np_conf_lang_of(names[i], NULL, 0) ? NP_CONF_BAD_NAME
+            const char *code = !np_conf_lang_of(name, NULL, 0) ? NP_CONF_BAD_NAME
                              : langs == CONF_LANG_FILES_MAX ? NP_CONF_LIMIT : NULL;
             if (code) {
                 if (sink->refused) sink->refused(shown, code, NULL, ctx);
-                free(names[i]);
+                free(name);
                 continue;
             }
             langs++;
         }
         if (seen) conf_read_file(path, shown, kind, sink, ctx, seen);
-        free(names[i]);
+        free(name);
     }
     free(seen);
-    free(names);
+    free(base);
+    free(over_names);
+}
+
+void np_conf_read_dir(const char *dir, const char *shown_dir, np_conf_kind kind,
+                      const np_conf_sink_t *sink, void *ctx) {
+    conf_read_both(dir, NULL, shown_dir, kind, sink, ctx);
+}
+
+void np_conf_read_dirs(const char *dir, const char *over, np_conf_kind kind,
+                       const np_conf_sink_t *sink, void *ctx) {
+    conf_read_both(dir, over, NULL, kind, sink, ctx);
 }
 
 // A language of 2 or 3 letters, then subtags of up to 8 letters and digits: pt-br, zh-hant-tw.
@@ -865,17 +972,19 @@ static int conf_is_dir(const char *path) {
 }
 
 void np_conf_read_langs(const char *root, const char *shown_root, const char *plugins,
-                        const np_conf_sink_t *sink, void *ctx) {
+                        const char *replaced, const np_conf_sink_t *sink, void *ctx) {
     int count;
     char **names = conf_list(root, "", &count);
 
     for (int i = 0; i < count; i++) {
-        char path[2048], shown[2048], conf[2048];
+        char path[2048], shown[2048], conf[2048], own[512];
         snprintf(path, sizeof(path), "%s/%s", root, names[i]);
         snprintf(shown, sizeof(shown), "%s%s%s", shown_root ? shown_root : "",
                  shown_root && *shown_root ? "/" : "", names[i]);
         if (plugins) snprintf(conf, sizeof(conf), "%s/%s.conf", plugins, names[i]);
-        if (conf_is_dir(path) && (!plugins || access(conf, R_OK) == 0))
+        snprintf(own, sizeof(own), "%s.conf", names[i]);
+        if (conf_is_dir(path) && (!plugins || access(conf, R_OK) == 0)
+            && !(replaced && conf_is_file(replaced, own)))
             np_conf_read_dir(path, shown, NP_CONF_LANG, sink, ctx);
         free(names[i]);
     }
@@ -987,19 +1096,24 @@ static void conf_tr_refused(const char *scope, const char *code, const char *det
     if (c->refused) c->refused(scope, code, detail, c->ctx);
 }
 
-np_conf_tr_t *np_conf_read_tr(const char *dir, int *count, np_conf_refused_fn refused, void *ctx) {
+np_conf_tr_t *np_conf_read_tr(const char *dir, const char *over, int *count, np_conf_refused_fn refused, void *ctx) {
     const np_conf_sink_t sink = { conf_tr_take, conf_tr_refused, conf_tr_file };
     const np_conf_sink_t owners = { conf_owner_take, NULL, conf_owner_file };
     conf_tr_ctx_t c = { .refused = refused, .ctx = ctx };
-    char root[2048];
+    char root[2048], over_root[2048];
+    int has_root, has_over;
 
     *count = 0;
-    if (snprintf(root, sizeof(root), "%s/" NP_CONF_TR_DIR, dir) >= (int)sizeof(root) || !conf_is_dir(root))
-        return NULL;
-    np_conf_read_dir(dir, NULL, NP_CONF_PLUGIN, &owners, &c.owners);
+    if (over && (!*over || conf_same_dir(dir, over))) over = NULL;
+    has_root = snprintf(root, sizeof(root), "%s/" NP_CONF_TR_DIR, dir) < (int)sizeof(root) && conf_is_dir(root);
+    has_over = over && snprintf(over_root, sizeof(over_root), "%s/" NP_CONF_TR_DIR, over) < (int)sizeof(over_root)
+               && conf_is_dir(over_root);
+    if (!has_root && !has_over) return NULL;
+    np_conf_read_dirs(dir, over, NP_CONF_PLUGIN, &owners, &c.owners);
     if (c.owners.list)
         qsort(c.owners.list, (size_t)c.owners.count, sizeof(*c.owners.list), conf_owner_cmp);
-    np_conf_read_langs(root, NULL, dir, &sink, &c);
+    if (has_over) np_conf_read_langs(over_root, NULL, over, NULL, &sink, &c);
+    if (has_root) np_conf_read_langs(root, NULL, dir, over, &sink, &c);
     for (int i = 0; i < c.owners.nfiles; i++) free(c.owners.files[i]);
     free(c.owners.files);
     free(c.owners.list);

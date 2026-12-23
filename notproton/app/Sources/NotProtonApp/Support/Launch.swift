@@ -9,6 +9,7 @@ public enum NotProtonLaunch {
             // Out of the launching process group, so stopping the game in Steam cannot take
             // the rebuild with it.
             _ = setsid()
+            AppLog.echo = .standardError
             let arguments = Array(CommandLine.arguments.dropFirst(2))
             if RebuildProgressCommand.requested { RebuildProgressCommand.run(arguments) }
             do {

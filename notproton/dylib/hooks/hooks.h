@@ -27,6 +27,7 @@ typedef struct {
 } np_patch_entry_t;
 
 int               np_hooks_compat_count(void);
+void              np_hooks_compat_bind_platform_join(uintptr_t get_valid_platforms);
 np_patch_entry_t *np_hooks_compat_defs(void);
 
 void np_hooks_compat_publish_originals(void);
@@ -94,5 +95,7 @@ void np_hooks_activate_install(void);
 
 void np_hooks_access_install(void);
 void np_hooks_rumble_install(const struct mach_header_64 *mh, intptr_t slide);
+
+void np_hooks_inputgen_install(const struct mach_header_64 *mh, intptr_t slide);
 
 #endif // NOTPROTON_HOOKS_HOOKS_H

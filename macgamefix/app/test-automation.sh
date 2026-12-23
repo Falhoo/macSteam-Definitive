@@ -16,6 +16,10 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 BIN="$HERE/MacGameFix.app/Contents/MacOS/MacGameFix"
 [ -x "$BIN" ] || { echo "build MacGameFix.app first (build-app.sh)" >&2; exit 1; }
+# Every plugin activated (AutoSettings.activePlugins; installing is not activating since 2026-12-20):
+# these tests write automatic.json over many times, so MACGAMEFIX_ACTIVE_PLUGINS stands in for it.
+# The checks of activation itself run without it (env -u).
+export MACGAMEFIX_ACTIVE_PLUGINS=all
 T="${KEEP_T:-$(mktemp -d)}"
 trap '[ "${GAME_PID:-0}" -gt 0 ] && kill "$GAME_PID" 2>/dev/null; [ "${STUB_PID:-0}" -gt 0 ] && kill "$STUB_PID" 2>/dev/null; [ -n "${KEEP:-}" ] || rm -rf "$T"' EXIT
 export MACGAMEFIX_HOME="$T/home"
@@ -467,6 +471,7 @@ check '[ ! -f "$P/pad.d/1593500.conf" ]' "the user's own options win over a pres
 check 'has "$(cat "$P/pad.d/4242.conf")" "haptics_gain_cable=2.50" && has "$(cat "$P/pad.d/4242.conf")" "haptics_gain_bluetooth=2.50"' "a game's own gain, written with a point whatever the language; one gain from before counts for both connections"
 check 'has "$(cat "$P/pad.d/4243.conf")" "haptics_gain_bluetooth=2.00" && ! has "$(cat "$P/pad.d/4243.conf")" "haptics_gain_cable="' "a gain over Bluetooth alone leaves the cable to every game's"
 check 'has "$(cat "$P/pad.conf")" "xinput=rumble" && has "$(cat "$P/pad.conf")" "rumble=motors" && has "$(cat "$P/pad.conf")" "trigger_r2=off" && has "$(cat "$P/pad.d/4244.conf")" "xinput=off" && has "$(cat "$P/pad.d/4244.conf")" "trigger_r2=weapon@6" && has "$(cat "$P/pad.d/4244.conf")" "trigger_l2=rumble" && has "$(cat "$P/pad.d/4244.conf")" "trigger_r2_with_l2=weapon@8" && has "$(cat "$P/pad.conf")" "trigger_l2_with_r2=off" && has "$(cat "$P/pad.conf")" "trigger_r2_replace=off" && has "$(cat "$P/pad.d/4244.conf")" "trigger_r2_replace=on" && ! has "$(cat "$P/pad.d/4244.conf")" "trigger_l2_replace"' "XInput's rumble for every game, triggers free; a game's own written as the modules read them, a second effect and a replaced effect too"
+check 'has "$(cat "$P/pad.conf")" "input_rate=250"' "a Bluetooth pad's input reaches every game at a cable's rate, 250 a second, unless a game asks for every report"
 check 'has "$(cat "$P/pad.d/4242.conf")" "xinput=pad" && has "$(cat "$(dirname "$P")/MacGameFix/pad.json")" "\"dualSense\" : false"' "a game the store does not list for the DualSense gets the pad as an XInput controller, and the answer is kept"
 # A pad shown as a DualShock 4 is one game's alone, and is written as wired over
 # Bluetooth whatever the game's Bluetooth row says; its XInput line is always
@@ -672,6 +677,36 @@ check 'has "$PR" "Main executable: ProbeGame/Binaries/Win64/ProbeGame-Win64-Ship
 check 'has "$PR" "Video: Media Foundation, 1 WebM, VP9 (Content/Movies/intro.webm), 1 ASF, WMV3 (Content/Movies/old.wmv)" || has "$PR" "Video: Media Foundation, 1 ASF, WMV3 (Content/Movies/old.wmv), 1 WebM, VP9 (Content/Movies/intro.webm)"' "the videos by container and codec"
 check 'has "$PR" "Middleware: NVIDIA Streamline, XeSS" && has "$PR" "(and 1 Windows API sets)" && ! has "$PR" "api-ms-win" && has "$PR" "What goes wrong: Videos or cutscenes"' "the middleware, the imports without the API sets, and what goes wrong"
 check 'has "$PR" "ProbeGame.log, its last lines" && has "$PR" "PROBE LAST LINE" && has "$PR" "Z:~/Library" && ! has "$PR" "$MACGAMEFIX_HOME" && ! has "$PR" "$HOST_NAME" && ! has "$PR" "$(printf '%s' "$HOST_NAME" | tr '[:lower:]' '[:upper:]')" && ! has "$PR" "Fake Game"' "the game's own log, the home folder as ~, no Mac name and no other game"
+# What NotProton starts the game with (issue 420, 2026-12-19): the Steam tool it is mapped to and that tool's runner,
+# its whole launch options, NotProton's own lines about it and the Wine output of its last start, each naming the home folder.
+NPT="$SUPPORT/Steam/compatibilitytools.d/notproton-fex-rosetta-41303"; NPRN="$SUPPORT/notproton/runners/crossover-27.0.0.41303/CrossOver"
+mkdir -p "$NPT" "$NPRN/lib/wine/x86_64-unix" "$NPRN/bin" "$SUPPORT/Steam/config" "$SUPPORT/Steam/userdata/7/config" "$SUPPORT/notproton/launchers/4949"
+printf '27.0.0.41303\n' > "$NPT/build"; printf 'rosetta\n' > "$NPT/flavor"
+printf '#!/bin/sh\n' > "$NPRN/lib/wine/x86_64-unix/wine"; printf '#!/bin/sh\n' > "$NPRN/bin/wineserver"
+chmod +x "$NPRN/lib/wine/x86_64-unix/wine" "$NPRN/bin/wineserver"
+printf '"InstallConfigStore"\n{\n\t"Software"\n\t{\n\t\t"Valve"\n\t\t{\n\t\t\t"Steam"\n\t\t\t{\n\t\t\t\t"CompatToolMapping"\n\t\t\t\t{\n\t\t\t\t\t"4949"\n\t\t\t\t\t{\n\t\t\t\t\t\t"name"\t\t"notproton-fex-rosetta-41303"\n\t\t\t\t\t\t"config"\t\t""\n\t\t\t\t\t\t"priority"\t\t"250"\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n' \
+  > "$SUPPORT/Steam/config/config.vdf"
+printf '"UserLocalConfigStore"\n{\n\t"Software"\n\t{\n\t\t"Valve"\n\t\t{\n\t\t\t"Steam"\n\t\t\t{\n\t\t\t\t"apps"\n\t\t\t\t{\n\t\t\t\t\t"4949"\n\t\t\t\t\t{\n\t\t\t\t\t\t"LaunchOptions"\t\t"NOTPROTON_ENV_D3DM_VENDOR_ID=4318 NOTPROTON_ENV_D3DM_DEVICE_DESCRIPTION=\\"NVIDIA GeForce RTX 4070\\" %%command%% -dx12"\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n' \
+  > "$SUPPORT/Steam/userdata/7/config/localconfig.vdf"
+{ printf '2026-12-19 14:00:00 [notproton] info compatsvc: app 4949 is offered 2 entr(ies), running under notproton-fex-rosetta-41303\n'
+  printf '2026-12-19 14:00:01 [notproton] info compatsvc: app 5050 is offered 1 entr(ies)\n'
+  printf '2026-12-19 14:00:02 [notproton] info [spawn] pid 49490 left\n'
+  printf "2026-12-19 14:00:03 [notproton] info [launch] handed to /bin/sh -c: X=1 '%s/Library/Application Support/Steam/compatibilitytools.d/notproton-fex-rosetta-41303/.'/run waitforexitandrun  '%s/ProbeGame.exe'\n" "$MACGAMEFIX_HOME" "$PG"
+} > "$SUPPORT/notproton/notproton.log"
+for n in $(seq 1 200); do
+  if [ "$n" = 199 ]; then printf 'err:module:load Z:%s/Library/x.dll\n' "$MACGAMEFIX_HOME"; else printf 'wine line %04d\n' "$n"; fi
+done > "$SUPPORT/notproton/launchers/4949/notproton-wine.log"
+"$BIN" --probe-report 4949 "$T/probe.md" start
+PR="$(cat "$T/probe.md")"
+check 'has "$PR" "- NotProton runner: notproton-fex-rosetta-41303 (CrossOver 27.0.0.41303, Rosetta)"' "the report names the Steam tool the game is mapped to, and its runner's CrossOver build and flavour"
+check 'has "$PR" "- Steam launch options: \`NOTPROTON_ENV_D3DM_VENDOR_ID=4318 NOTPROTON_ENV_D3DM_DEVICE_DESCRIPTION=\"NVIDIA GeForce RTX 4070\" %command% -dx12\`"' "and the game's whole launch options, as Steam holds them, quotes undone"
+check 'has "$PR" "## NotProton'"'"'s log for this game, its last lines" && has "$PR" "app 4949 is offered" && has "$PR" "handed to /bin/sh -c: X=1 '"'"'~/Library/Application Support/Steam" && ! has "$PR" "app 5050" && ! has "$PR" "pid 49490"' "NotProton's own lines about the game, by its app id or its folder, and no other game's, the home folder as ~"
+check 'has "$PR" "## The game'"'"'s Wine output: notproton-wine.log, its last lines" && has "$PR" "wine line 0200" && has "$PR" "wine line 0081" && ! has "$PR" "wine line 0080" && has "$PR" "Z:~/Library/x.dll" && ! has "$PR" "$MACGAMEFIX_HOME"' "the last 120 lines of the Wine output NotProton kept for its last start, the home folder as ~"
+rm "$SUPPORT/Steam/config/config.vdf" "$SUPPORT/Steam/userdata/7/config/localconfig.vdf" "$SUPPORT/notproton/launchers/4949/notproton-wine.log"
+"$BIN" --probe-report 4949 "$T/probe.md" start
+PR="$(cat "$T/probe.md")"
+check 'has "$PR" "- NotProton runner: MacGameFix cannot tell which NotProton runner this game uses." && has "$PR" "- Steam launch options: none" && ! has "$PR" "Wine output"' "a game mapped to no tool says the runner is not known; with no launch options, none; with no Wine output, no section"
+rm -rf "$NPT" "$SUPPORT/notproton/runners/crossover-27.0.0.41303" "$SUPPORT/Steam/userdata/7" "$SUPPORT/notproton/launchers/4949" "$SUPPORT/notproton/notproton.log"
 # The library It Vibrates fills in, by the list's names: Sony's library whenever the game ships it, as for Mortal
 # Kombat 11, which reads its input through DirectInput 8 and rumbles through libScePad, and for Crysis 2
 # Remastered, which rumbles through XInput (the list keeps XInput); DirectInput for a game with no other way.
@@ -750,6 +785,8 @@ check '! has "$FXR" "$MACGAMEFIX_HOME" && ! has "$FXR" "$HOST_NAME" && ! has "$F
 OUT="$(fixform --fix-works-url "Fake Fixed")"
 "$BIN" --works-without-url "Fake Fixed" >/dev/null 2>&1 || true
 check '[ "$BEFORE" = "$(homestat)" ]' "making the report and the forms writes nothing under the home: not in the game folder, its prefix or MacGameFix's own"
+"$BIN" --probe-report 5151 "$T/probe-fix.md" start
+check 'has "$(cat "$T/probe-fix.md")" "- MacGameFix'"'"'s fix here: Installed"' "a game report says the fix's state as its row in Games says it"
 check 'has "$OUT" "template: fix-works.yml" && has "$OUT" "title: [Works] Fake Fixed" && has "$OUT" "game: Fake Fixed (Steam app 5151)" && has "$OUT" "runs: A NotProton runner" && has "$OUT" "game-version: Steam build 77" && ! has "$OUT" "backend:"' "It Works… opens the form with the game, where it runs and the game's build, and leaves the backend, which is not read, to the player"
 check 'has "$OUT" "versions: MacGameFix " && has "$OUT" ", catalog 4000000002; NotProton runner · CrossOver Preview 20261006 (27.0.0.41069, D3DMetal 4.0b3); macOS "' "and the versions: MacGameFix and its catalog, the runner and its D3DMetal, macOS"
 check 'has "$OUT" "log: Bin/fake-fix.log, last written 20" && has "$OUT" " | fake fix line 0250 | " && ! has "$OUT" "fake fix line 0050" && has "$OUT" "Settings › Log: nothing this window ran for this game." && ! has "$OUT" "BAD" && ! has "$OUT" "$MACGAMEFIX_HOME" && ! has "$OUT" "$HOST_NAME"' "the fix's own log goes into the log field when it fits, and every field and option is the form's own"
@@ -3060,6 +3097,13 @@ PYRG
 # An entry made for a game Steam had none for is on lines of its own (steam-launch-options.pl --create).
 opts() { /usr/bin/perl -0777 -ne 'print "$1\n" if /"'"$1"'"\s*\{\s*"LaunchOptions"\s*"((?:\\.|[^"\\])*)"/' "$RGVDF"; }
 check '[ "$(/usr/libexec/PlistBuddy -c "Print :MacGameFixRowsSchemaVersion" "$HERE/MacGameFix.app/Contents/Info.plist")" = 1 ] && [ -f "$NPRES/notproton-rows.json" ] && [ -f "$NPRES/steam-launch-options.pl" ]' "the app says which table it reads, and carries the table and the writer"
+# Installing a plugin is not activating it (the user, 2026-12-20): until its Activate is pressed, its
+# row goes into no game, and the install says so. Here activation itself is read.
+check 'has "$(env -u MACGAMEFIX_ACTIVE_PLUGINS "$BIN" --rows-by-game-report)" "387290 NOTPROTON_MGF_SHADERS (catalog): the plugin is not activated"' "before anyone activated a plugin, the report says its rows wait for that"
+OUT=$(env -u MACGAMEFIX_ACTIVE_PLUGINS "$BIN" --plugins-install NOTPROTON_MGF_PIPELINE_CACHE 2>&1 || true)
+check '[ "$(cat "$RGVDF")" = "$RGVDF0" ] && ! has "$OUT" ": switched on (" && has "$OUT" "Installed, and in no game yet: press Activate" && [ -e "$NPP/mgf-pipeline-cache.conf" ]' "a plugin installed goes into NotProton and into no game's launch options, and the install says so"
+check 'has "$(env -u MACGAMEFIX_ACTIVE_PLUGINS "$BIN" --plugins-activate NOTPROTON_MGF_GAME_FIX on || true)" "has no Activate"' "a row that is no plugin with an Activate cannot be activated"
+"$BIN" --plugins-remove NOTPROTON_MGF_PIPELINE_CACHE >/dev/null 2>&1; "$BIN" --plugins-remove NOTPROTON_OPUS_VP9 >/dev/null 2>&1
 check 'has "$("$BIN" --rows-by-game-report)" "387290 NOTPROTON_MGF_SHADERS (catalog): waits for its plugin"' "a row waits for its plugin to be installed"
 # The Pipeline cache plugin installed alone, for games with no fix of MacGameFix's here: on by the
 # table for Phantom Blade Zero, EA SPORTS FC 27 and Forza Horizon 6 alone (notproton-rows.json), on a
@@ -3139,6 +3183,26 @@ check '[ "$(printf "%s\n" "$OUT" | /usr/bin/grep -c "NOTPROTON_MGF_AUDIO_RATE: s
 # Game Feel's own switch writes through the same journal and record: turned off there, the pass leaves it off.
 check '[ "$(opts 3333)" = "NOTPROTON_OPUS_VP9=1 NOTPROTON_MGF_CONTROLS=1 %command%" ] && [ "$("$BIN" --controls-row status 3333)" = "on, switched on here" ] && [ "$("$BIN" --controls-row off 3333)" = off ] && [ "$(opts 3333)" = "NOTPROTON_OPUS_VP9=1 %command%" ] && [ -z "$("$BIN" --rows-by-game | /usr/bin/grep ": switched on (")" ] && [ "$(opts 3333)" = "NOTPROTON_OPUS_VP9=1 %command%" ] && has "$("$BIN" --rows-by-game-report)" "3333 NOTPROTON_MGF_CONTROLS (Game Feel): switched off in Game Feel"' "a row the pass switched on reads in Game Feel as switched on here; turned off there, the pass does not switch it on again"
 check 'has "$("$BIN" --rows-by-game-report)" "1057090 NOTPROTON_MGF_SHADERS (catalog): the game is not installed" && ! has "$(cat "$RGVDF")" "1057090"' "a game no library has is left out"
+# Settings › Steam turned off: each row the pass switched on is given back, with Steam closed; a row
+# Game Feel's switch put in is the person's and stays. Everything is put back as it was after.
+RGOFF="$T/rows-off"; rm -rf "$RGOFF"; mkdir -p "$RGOFF"; cp "$RGVDF" "$RGOFF/vdf"; cp "$SUPPORT/MacGameFix/notproton-rows.applied" "$RGOFF/applied"; cp -R "$SUPPORT/MacGameFix/notproton-rows" "$RGOFF/journals"
+"$BIN" --controls-row on 3333 >/dev/null
+# Nobody pressed Activate or Deactivate yet (an earlier MacGameFix's settings): a plugin whose row
+# the pass switched on counts as activated, so what is there stays and goes on as before.
+rgact() { /usr/bin/python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d.pop("activePlugins",None); json.dump(d,open(p,"w"))' "$SUPPORT/MacGameFix/automatic.json"; }
+rgact
+OUT=$(env -u MACGAMEFIX_ACTIVE_PLUGINS "$BIN" --rows-by-game)
+check '! has "$OUT" "given back" && ! has "$OUT" ": switched on (" && has "$(opts 387290)" "NOTPROTON_MGF_SHADERS=1" && has "$(opts 6666)" "NOTPROTON_MGF_AUDIO_RATE=1"' "with no plugin activated by hand yet, the rows switched on before stay, and the file is not edited"
+OUT=$(env -u MACGAMEFIX_ACTIVE_PLUGINS MGVF_STEAM_RUNNING=1 "$BIN" --plugins-activate NOTPROTON_MGF_SHADERS off)
+check '! has "$OUT" "given back" && has "$(opts 387290)" "NOTPROTON_MGF_SHADERS=1" && /usr/bin/grep -q "NOTPROTON_MGF_AUDIO_RATE" "$SUPPORT/MacGameFix/automatic.json" && ! /usr/bin/grep -q "NOTPROTON_MGF_SHADERS" "$SUPPORT/MacGameFix/automatic.json"' "deactivated with Steam open, it is recorded and nothing is given back yet; the other plugins stay activated"
+OUT=$(env -u MACGAMEFIX_ACTIVE_PLUGINS "$BIN" --plugins-activate NOTPROTON_MGF_AUDIO_RATE off)
+check 'has "$OUT" "387290 NOTPROTON_MGF_SHADERS: launch options given back" && has "$OUT" "6666 NOTPROTON_MGF_AUDIO_RATE: launch options given back" && ! has "$(opts 387290)" "NOTPROTON_MGF_SHADERS" && has "$(opts 387290)" "NOTPROTON_MGF_CONTROLS=1" && ! has "$(opts 6666)" NOTPROTON_MGF_AUDIO_RATE && has "$(opts 6666)" NOTPROTON_MGF_CONTROLS' "with Steam closed, each deactivated plugin's rows are given back, and the other plugins' stay ($(opts 387290) | $(opts 6666))"
+OUT=$(env -u MACGAMEFIX_ACTIVE_PLUGINS "$BIN" --plugins-activate NOTPROTON_MGF_CONTROLS off)
+check 'has "$OUT" "387290 NOTPROTON_MGF_CONTROLS: launch options given back" && ! has "$OUT" "3333 NOTPROTON_MGF_CONTROLS" && ! has "$OUT" "1174180 NOTPROTON_MGF_CONTROLS" && has "$(opts 3333)" "NOTPROTON_MGF_CONTROLS=1" && has "$(opts 1174180)" "NOTPROTON_MGF_CONTROLS=1"' "a game set up in Game Feel, and one Game Feel's switch turned on, keep the controls row ($(opts 3333) | $(opts 1174180))"
+OUT=$(env -u MACGAMEFIX_ACTIVE_PLUGINS "$BIN" --plugins-activate NOTPROTON_MGF_AUDIO_RATE on)
+check 'has "$OUT" "6666 NOTPROTON_MGF_AUDIO_RATE: switched on (every game)" && has "$(opts 6666)" NOTPROTON_MGF_AUDIO_RATE=1 && ! has "$OUT" "NOTPROTON_MGF_SHADERS" && ! has "$(env -u MACGAMEFIX_ACTIVE_PLUGINS "$BIN" --rows-by-game)" ": switched on ("' "activated again, its rows go back in, and nothing of the plugins left deactivated"
+rgact
+cp "$RGOFF/vdf" "$RGVDF"; cp "$RGOFF/applied" "$SUPPORT/MacGameFix/notproton-rows.applied"; rm -rf "$SUPPORT/MacGameFix/notproton-rows" "$SUPPORT/MacGameFix/notproton-rows.by-hand"; cp -R "$RGOFF/journals" "$SUPPORT/MacGameFix/notproton-rows"
 # A game fix laid down before its game (GameFixesAhead, notproton-game-fixes-ahead.sh --list): its
 # rows go into its launch options with Steam closed, whether Steam has the game or not (the user,
 # 2026-12-14), a game Steam's settings have no entry for getting one; so a fix's files can go in

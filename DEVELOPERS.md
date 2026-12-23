@@ -8,7 +8,7 @@ Install **Xcode 26** (Swift 6.2+), **CMake** and **Git**, then from the reposito
 
 `build.sh`:
 
-- resolves the pinned NotProton pair (`notproton/payload-version`, currently **1.3.1**) and applies the integration patches in `patches/`,
+- resolves the pinned NotProton pair (`notproton/payload-version`, currently **1.3.2**) and applies the integration patches in `patches/`,
 - builds the macSteam dylib (ARM64 C17, Dobby, with a stub for the non-arm64 slice) and ad hoc signs it,
 - stages NotProton's payload and app, OnlineFix's resources, CloudRedirect's runtime (dylib, CLI helpers, credential helper), signatures, and MacGameFix's catalogue and installers into `macSteam.app`,
 - writes the bundle's `Info.plist` with the component versions and Sparkle feed/key,

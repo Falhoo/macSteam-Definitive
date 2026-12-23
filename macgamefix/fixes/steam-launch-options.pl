@@ -3,6 +3,7 @@
 #
 #   steam-launch-options.pl status|any|preflight|install|restore APPID JOURNAL [--wrapper PATH | --keep PATH...] [--create] [KEY=VALUE...]
 #   steam-launch-options.pl vars APPID...
+#   steam-launch-options.pl options APPID...
 #
 # status     exit 0 and "installed" when every KEY=VALUE is in the game's launch options in
 #            every Steam account that has the game; else "absent", exit 1. Reads only, and
@@ -15,6 +16,10 @@
 # vars       "APPID KEY=VALUE" for each word before each game's program, one a line, of the first
 #            Steam account that has the game: what NotProton's rows switched on for it are. Reads
 #            only; many games in one run.
+# options    "APPID OPTIONS" for each game, its whole launch options as the first Steam account
+#            that has the game holds them, with VDF's escapes undone and line breaks as spaces;
+#            "APPID " when they are empty, nothing when no account has the game. Reads only: for
+#            a game's report (issue 420, 2026-12-19).
 # preflight  what install would refuse, without writing.
 # install    each missing KEY=VALUE goes in front of the options; a KEY with another value
 #            gets ours. JOURNAL records what each account had, so restore can give it back.
@@ -49,13 +54,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 use strict; use warnings; use JSON::PP; use File::Copy qw(copy); use Text::ParseWords qw(shellwords);
 my ($mode,$app,$journal,@rest)=@ARGV;
-my $usage="usage: steam-launch-options.pl status|any|preflight|install|restore APPID JOURNAL [--wrapper PATH | --keep PATH...] [--create] [KEY=VALUE...]\n       steam-launch-options.pl vars APPID...\n";
-my @apps;if(defined $mode && $mode eq 'vars'){@apps=grep { defined } ($app,$journal,@rest);die $usage unless @apps && !grep { !/^\d+$/ } @apps;@rest=();undef $journal;}
+my $usage="usage: steam-launch-options.pl status|any|preflight|install|restore APPID JOURNAL [--wrapper PATH | --keep PATH...] [--create] [KEY=VALUE...]\n       steam-launch-options.pl vars|options APPID...\n";
+my @apps;if(defined $mode && ($mode eq 'vars' || $mode eq 'options')){@apps=grep { defined } ($app,$journal,@rest);die $usage unless @apps && !grep { !/^\d+$/ } @apps;@rest=();undef $journal;}
 my $wrapper;my @keep;my @pairs;my $create=0;
 while(@rest){my $a=shift @rest;if($a eq '--wrapper'){$wrapper=shift @rest;die $usage unless defined $wrapper;}elsif($a eq '--keep'){my $k=shift @rest;die $usage unless defined $k;push @keep,$k;}elsif($a eq '--create'){$create=1;}else{push @pairs,$a;}}
 die $usage if defined $wrapper && @keep;
 $create=0 unless $mode eq 'install' || $mode eq 'preflight';
-die $usage unless $mode eq 'vars' || defined $journal && $mode =~ /^(status|any|preflight|install|restore)$/ && $app =~ /^\d+$/ && (@pairs || defined $wrapper);
+die $usage unless $mode eq 'vars' || $mode eq 'options' || defined $journal && $mode =~ /^(status|any|preflight|install|restore)$/ && $app =~ /^\d+$/ && (@pairs || defined $wrapper);
 die "not a wrapper path this can write: $wrapper\n" if defined $wrapper && $wrapper !~ m{^/[^"\\\$`\n]+$};
 for my $k(@keep){die "not a path this can keep: $k\n" unless $k =~ m{^/[^"\\\$`\n]+$};}
 my %want;
@@ -66,6 +71,25 @@ my $where="$list/$app";
 sub readfile { my($f)=@_;open my $h,'<',$f or die "$f: $!\n";local $/;return <$h>; }
 sub decode_vdf { my($s)=@_;$s =~ s/\\([\\"])/$1/g;return $s; }
 sub encode_vdf { my($s)=@_;$s =~ s/([\\"])/\\$1/g;return '"'.$s.'"'; }
+# The next token at pos($_[0]): a quoted string, { or }, after blanks and // comments, as
+# [token, start, end]; undef at the end or before anything else. A quoted string is read by its
+# closing quote, one not escaped by an odd run of backslashes, and not by one regular expression
+# over the whole string: Perl stops such an expression after 65534 repeats, and a string in
+# localconfig.vdf can be longer than that (issue 419, 2026-12-19).
+sub vdf_token {
+ my $t=\$_[0];
+ 1 while $$t =~ /\G(?:\s+|\/\/[^\n]*(?:\n|$))/gc;
+ my $start=pos($$t)//0;my $c=substr($$t,$start,1);
+ if($c eq '{' || $c eq '}'){pos($$t)=$start+1;return [$c,$start,$start+1];}
+ return undef unless $c eq '"';
+ my $i=$start+1;
+ while(1){
+  my $q=index($$t,'"',$i);return undef if $q<0;
+  my $b=$q;--$b while $b>$start+1 && substr($$t,$b-1,1) eq '\\';
+  if(($q-$b)%2){$i=$q+1;next;}
+  pos($$t)=$q+1;return [substr($$t,$start,$q+1-$start),$start,$q+1];
+ }
+}
 # [start, end, value] of the app's LaunchOptions, or an empty span where the field can go in.
 # With no entry for the app: undef, and $listclose and $sibling say where the list of games
 # ends and where its first entry starts (for --create).
@@ -73,8 +97,8 @@ my($listclose,$sibling);
 sub locate {
  my($text)=@_;my @stack;my $pending;my @matches;my $insert;undef $listclose;undef $sibling;
  pos($text)=0;
- while($text =~ /\G(?:\s+|\/\/[^\n]*(?:\n|$)|("(?:\\.|[^"\\])*"|[{}]))/gc){
-  next unless defined $1;my $token=$1;my $start=$-[1];my $end=$+[1];
+ while(my $tok=vdf_token($text)){
+  my($token,$start,$end)=@$tok;
   if($token eq '{'){die "Malformed Steam config\n" unless defined $pending;push @stack,lc $pending;undef $pending;next;}
   if($token eq '}'){die "Malformed Steam config\n" if defined $pending || !@stack;my $at=join('/',@stack);$insert=$start if $at eq $where;$listclose=$start if $at eq $list && !defined $listclose;pop @stack;next;}
   my $value=decode_vdf(substr($token,1,-1));
@@ -137,10 +161,12 @@ if(opendir(my $users,"$steam/userdata")){
  @files=sort map { "$steam/userdata/$_/config/localconfig.vdf" } grep { /^\d+$/ && -f "$steam/userdata/$_/config/localconfig.vdf" } readdir($users);
  closedir $users;
 }
-if($mode eq 'vars'){
+if($mode eq 'vars' || $mode eq 'options'){
  my %text;$text{$_}=readfile($_) for @files;
  for my $a(@apps){$where="userlocalconfigstore/software/valve/steam/apps/$a";
-  for my $f(@files){my $loc=eval { locate($text{$f}) };next unless $loc;my $s=$loc->[2] =~ /\S/?$loc->[2]:'%command%';
+  for my $f(@files){my $loc=eval { locate($text{$f}) };next unless $loc;
+   if($mode eq 'options'){(my $o=$loc->[2])=~s/\\(.)/$1/gs;$o=~s/[\r\n]+/ /g;print "$a $o\n";last;}
+   my $s=$loc->[2] =~ /\S/?$loc->[2]:'%command%';
    my $p=eval { words($s) };last unless $p;print "$a $_->[2]=$_->[3]\n" for @{$p->{vars}};last;}
  }
  exit 0;

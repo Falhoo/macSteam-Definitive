@@ -118,12 +118,22 @@ final class Model: ObservableObject {
     @Published var fansOldRule = false
     @Published var fansPresent = Fans.present
     @Published var fansError = ""
+    /// The Bluetooth link helper (BTLink.swift): in place or not, the pads it is on for, what it
+    /// last wrote, the paired pads as System Information lists them, and the last error.
+    @Published var btState = BTLink.state()
+    @Published var btOn = BTLink.switchedOn()
+    @Published var btStatus = BTLink.status()
+    @Published var btPads: [BTLink.Pad] = []
+    @Published var btError = ""
     /// The NotProton plugins MacGameFix carries (NotProtonPlugins.swift): how each stands, nil
     /// when there is no NotProton, and what the last install or update did.
     @Published var plugins: [(id: String, label: String, state: NotProtonPlugins.State)]? = nil
     /// Each plugin's own version: the catalog's, the one in place, and what the catalog's changed.
     @Published var pluginVersions: [String: (carried: String, installed: String?, changes: String, works: String, present: Bool)] = [:]
     @Published var pluginsLine = ""
+    /// The plugins activated, and those that have an Activate (RowsByGame.active, .activatable).
+    @Published var activePlugins: Set<String> = []
+    @Published var activatablePlugins: Set<String> = []
     /// How the installed NotProton stands to the first one MacGameFix's plugins are for (NotProtonVersion.swift).
     @Published var notProtonVersion: (text: String, warns: Bool)? = nil
     @Published var agentOn = LaunchAgent.enabled
@@ -400,6 +410,7 @@ final class Model: ObservableObject {
         settings.keepDeclined = disk.keepDeclined
         settings.gameFixes = disk.gameFixes
         settings.crossOverGames = disk.crossOverGames
+        settings.activePlugins = disk.activePlugins
     }
 
     /// The window's settings saved, with what the agent may have written meanwhile taken from the
@@ -479,6 +490,43 @@ final class Model: ObservableObject {
         }
     }
 
+    /// The Bluetooth link helper installed for these pads, or removed with none: macOS asks for
+    /// the password. Refused while a game runs, as restarting Bluetooth drops its pad.
+    func setBTLink(_ models: Set<BTLink.Model>) {
+        guard !busy else { return }
+        if Self.processes().contains(where: { $0.contains("wineserver") }) {
+            plainAlert("A game is running", "Close it first: the change restarts Bluetooth, which drops the controller for a few seconds.")
+            return
+        }
+        busy = true
+        Task {
+            let error = await Task.detached { BTLink.change(models) }.value
+            btError = error == "Cancelled." ? "" : (error ?? "")
+            WindowLog.shared.note("Bluetooth link — helper " + (models.isEmpty ? "removed" : "installed for " + models.map(\.rawValue).sorted().joined(separator: ", ")),
+                                  error ?? "Done.")
+            busy = false
+            refreshBTLink()
+        }
+    }
+
+    /// The helper's status alone, cheap enough to read every few seconds; the pads too once it changed.
+    func refreshBTStatus() {
+        let next = BTLink.status()
+        guard next != btStatus else { return }
+        btStatus = next
+        refreshBTLink()
+    }
+
+    func refreshBTLink() {
+        btState = BTLink.state()
+        btOn = BTLink.switchedOn()
+        btStatus = BTLink.status()
+        Task {
+            let pads = await Task.detached { BTLink.pads() }.value
+            btPads = pads
+        }
+    }
+
     func refreshFans() {
         fansState = Fans.state()
         fansLine = Fans.lastLine()
@@ -504,6 +552,7 @@ final class Model: ObservableObject {
     func refreshPlugins() {
         Task {
             plugins = await Task.detached { NotProtonPlugins.states() }.value
+            (activePlugins, activatablePlugins) = await Task.detached { (RowsByGame.active(), RowsByGame.activatable()) }.value
             pluginVersions = await Task.detached { NotProtonPlugins.versions() }.value
             writePadOnce()
             notProtonVersion = await Task.detached { NotProtonVersion.line() }.value
@@ -544,6 +593,7 @@ final class Model: ObservableObject {
             WindowLog.shared.note("NotProton plugins — " + (name.map { (remove ? "remove " : "install ") + $0 } ?? "install all"),
                                   entry.joined(separator: "\n"))
             plugins = await Task.detached { NotProtonPlugins.states() }.value
+            (activePlugins, activatablePlugins) = await Task.detached { (RowsByGame.active(), RowsByGame.activatable()) }.value
             pluginVersions = await Task.detached { NotProtonPlugins.versions() }.value
             writePadOnce()
             busy = false
@@ -653,6 +703,24 @@ final class Model: ObservableObject {
     }
 
     /// Games lists the fixes still being tested too, or stops listing them.
+    /// A plugin activated or deactivated (RowsByGame.setActive): its rows go into its games, or
+    /// come out, now with Steam closed, else after Steam quits.
+    func setPluginActive(_ id: String, label: String, _ on: Bool) {
+        busy = true
+        Task {
+            let steamOpen = NotProtonHost.open().contains("Steam")
+            let said = await Task.detached { RowsByGame.setActive(id, on) }.value
+            reloadKept()
+            let title = "NotProton plugins — " + (on ? "activate " : "deactivate ") + label
+            let words = steamOpen ? "Steam is open: its games change once it is closed."
+                : said.isEmpty ? "Nothing to change." : RowsByGame.summary(said).joined(separator: "\n")
+            WindowLog.shared.note(title, words)
+            pluginsLine = words
+            activePlugins = await Task.detached { RowsByGame.active() }.value
+            busy = false
+        }
+    }
+
     func setTestingFixes(_ on: Bool) {
         settings.testingFixes = on
         saveSettings()
@@ -908,6 +976,7 @@ final class Model: ObservableObject {
             // written when they differ.
             await Task.detached { _ = NotProtonRow.keepAll(); Fans.keepNotProtonRow() }.value
             plugins = await Task.detached { NotProtonPlugins.states() }.value
+            (activePlugins, activatablePlugins) = await Task.detached { (RowsByGame.active(), RowsByGame.activatable()) }.value
             pluginVersions = await Task.detached { NotProtonPlugins.versions() }.value
             writePadOnce()
             notProtonVersion = await Task.detached { NotProtonVersion.line() }.value
@@ -2016,7 +2085,8 @@ extension Model {
         let log = (try? String(contentsOf: PadStore.log, encoding: .utf8)) ?? ""
         let padLines = log.split(separator: "\n").map(String.init).filter { $0.contains(" game=\(game.appid) ") }
         let text = Probe.report(game, symptom: symptom.rawValue, findings: findings, fix: probeFixes[game.id],
-                                engines: engines, padLines: padLines, rows: launchRows[game.appid])
+                                engines: engines, padLines: padLines, rows: launchRows[game.appid],
+                                fixState: Probe.fixState(hits.first { gameKey($0.folder, $0.game.name) == gameKey(game.folder, $0.game.name) }))
         guard saveReport(text, as: "MacGameFix game report", for: game.name) else { return }
         if let link = Issue.new(template: "game-report.yml",
                                 ["title": "[Game] \(game.name)",
@@ -4240,6 +4310,8 @@ struct EngineView: View {
                 }
             }
 
+            BTLinkSection(model: model)
+
             Section {
                 Toggle("Keep each game's compiled shaders whole", isOn: Binding(get: { model.settings.shaderCache },
                                                                               set: { model.setShaderCache($0) }))
@@ -4264,9 +4336,141 @@ struct EngineView: View {
         .onAppear {
             if model.engineRows.isEmpty { model.scanEngine() }
             model.refreshFans()
+            model.refreshBTLink()
             model.refreshPlugins()
             // With the option on the window does it too, for whoever keeps the menu bar item off.
             model.refreshShaders(keep: model.settings.shaderCache)
+        }
+    }
+}
+
+/// Improvements › Bluetooth: the helper that keeps the controller's Bluetooth link awake
+/// (BTLink.swift), beside the fans, as it is the same kind of thing: a helper installed with the
+/// password, for every game (the user, 2026-12-17). Off by default; one switch a pad model.
+struct BTLinkSection: View {
+    @ObservedObject var model: Model
+
+    private func binding(_ m: BTLink.Model) -> Binding<Bool> {
+        Binding(get: { model.btState != .absent && model.btOn.contains(m) },
+                set: { on in
+                    var next = model.btState == .absent ? [] : model.btOn
+                    if on { next.insert(m) } else { next.remove(m) }
+                    model.setBTLink(next)
+                })
+    }
+
+    var body: some View {
+        Section {
+            Toggle("Keep the controller's Bluetooth link awake", isOn: Binding(
+                get: { model.btState != .absent },
+                set: { on in
+                    // On with every paired model, or the regular DualSense when none is paired yet.
+                    let paired = Set(model.btPads.map(\.model))
+                    model.setBTLink(on ? (paired.isEmpty ? [.dualsense] : paired) : [])
+                }))
+                .disabled(model.busy)
+                .help("macOS puts a controller's Bluetooth link to sleep a moment after every transfer, which leaves "
+                      + "about a tenth of its speed. A device named \"Car Kit\" is left awake, so the helper gives the "
+                      + "pad that name in macOS's list of Bluetooth devices. Games still see a DualSense.")
+            Text("Less input delay, and rumble no longer costs frames. It installs a helper that runs as administrator "
+                 + "from the Mac's start and keeps the pad's Bluetooth name as \"Car Kit\", also after a macOS update. "
+                 + "macOS asks for your password, and Bluetooth restarts for a few seconds. Then MacGameFix needs Full "
+                 + "Disk Access, once, in System Settings: the steps show here. Off gives the pads their names back. "
+                 + "The pad then sends about 600 reports a second; games under Wine get 250 of them, as on a cable, "
+                 + "which Game Feel's Bluetooth input rate can change.")
+                .font(.appNote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if model.btState != .absent {
+                ForEach(BTLink.Model.allCases) { m in
+                    let paired = model.btPads.filter { $0.model == m }
+                    if !paired.isEmpty || model.btOn.contains(m) {
+                        Toggle(isOn: binding(m)) {
+                            HStack {
+                                Text(m.title)
+                                Spacer()
+                                Text(paired.isEmpty ? "Not paired" : paired.contains(where: \.awake) ? "Awake" : "Asleep")
+                                    .foregroundStyle(paired.contains(where: \.awake) ? .green : .secondary)
+                            }
+                        }
+                        .disabled(model.busy || (model.btOn.count == 1 && model.btOn.contains(m)))
+                    }
+                }
+                Text(BTLink.line(status: model.btStatus, pads: model.btPads, on: model.btOn))
+                    .font(.appNote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if model.btStatus?.state == "no-access" {
+                    BTLinkAccessSteps(model: model)
+                }
+                if model.btState == .outdated {
+                    LabeledContent("This MacGameFix carries a newer helper") {
+                        Button("Update…") { model.setBTLink(model.btOn) }.disabled(model.busy)
+                    }
+                    .foregroundStyle(.orange)
+                }
+                HStack {
+                    Spacer()
+                    Button("Check Again") { model.refreshBTLink() }.disabled(model.busy)
+                }
+            }
+            if !model.btError.isEmpty {
+                Text(model.btError).font(.appNote).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+            }
+        } header: {
+            ImprovementHeader(symbol: "gamecontroller", title: "Bluetooth controller",
+                              summary: "macOS keeps a controller's Bluetooth link half asleep: rumble then costs frames, and the pad's input pauses every 3 seconds.",
+                              count: model.btState == .absent ? "Off" : "On")
+        } footer: {
+            Text("DualSense and DualSense Edge. MacGameFix needs Full Disk Access for the helper to change the name. The pad's battery may last less with the link awake.")
+                .font(.appNote).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// What to do when the helper has no Full Disk Access, and why: the pads' names are in a file macOS
+/// protects even from an administrator, and the helper gets to it through MacGameFix's access
+/// (BTLink.installed). Said in steps, with MacGameFix's icon to drag into the list; while it
+/// shows, the helper's status is read again every few seconds, so the steps go away by themselves
+/// once the helper has the access (it looks again every minute).
+struct BTLinkAccessSteps: View {
+    @ObservedObject var model: Model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("One more step: Full Disk Access for MacGameFix", systemImage: "lock.shield")
+                .font(.appHeadline).foregroundStyle(.orange)
+            Text("Why: macOS keeps the list of Bluetooth devices, where the pad's name is, in a protected file that "
+                 + "not even an administrator can change without Full Disk Access. The helper changes only that file, "
+                 + "and keeps a copy of it first. It uses MacGameFix's access, because macOS does not list a helper of "
+                 + "its own. You can take the access away at any time in the same list; the pad's link then sleeps again.")
+                .font(.appNote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("1. Click Open Full Disk Access. System Settings opens at Privacy & Security › Full Disk Access.")
+                Text("2. Drag the MacGameFix icon below into the list. Or click + under the list, choose MacGameFix "
+                     + "in Applications and click Open. macOS asks for your password or Touch ID.")
+                Text("3. Check that the switch beside MacGameFix is on. If MacGameFix is already in the list, just turn it on.")
+                Text("4. If macOS offers to quit and reopen MacGameFix, Later is fine: the helper needs the access, not this window.")
+                Text("5. Come back here. This message goes away within a minute, when the helper sees the access.")
+            }
+            .font(.appNote).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 12) {
+                VStack(spacing: 2) {
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
+                        .resizable().frame(width: 48, height: 48)
+                    Text("MacGameFix").font(.appNote)
+                }
+                .onDrag { NSItemProvider(object: Bundle.main.bundleURL as NSURL) }
+                .help("Drag this into the Full Disk Access list.")
+                Spacer()
+                Button("Show in Finder") { BTLink.revealHelper() }
+                Button("Open Full Disk Access…") { BTLink.openFullDiskAccess() }
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.08)))
+        .task {
+            while !Task.isCancelled, model.btStatus?.state == "no-access" {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                model.refreshBTStatus()
+            }
         }
     }
 }
@@ -4437,6 +4641,14 @@ struct NotProtonPluginsSection: View {
                                     .controlSize(.small).disabled(model.busy).frame(width: 64)
                                     .help("Puts this plugin into NotProton. Quit Steam and NotProton first.")
                             case .inPlace, .behind:
+                                // Installing is not activating (RowsByGame.active): one plugin at a time.
+                                if model.activatablePlugins.contains(plugin.id) {
+                                    let on = model.activePlugins.contains(plugin.id)
+                                    Button(on ? "Deactivate" : "Activate") { model.setPluginActive(plugin.id, label: plugin.label, !on) }
+                                        .controlSize(.small).disabled(model.busy).frame(width: 84)
+                                        .help(on ? "Takes this plugin's row out of the games MacGameFix put it in, as they were. Quit Steam first."
+                                                 : "Switches this plugin's row on in the games it is for, and in the ones Steam installs later. Quit Steam first.")
+                                }
                                 Button("Remove") { model.installPlugins(only: plugin.id, remove: true) }
                                     .controlSize(.small).disabled(model.busy).frame(width: 64)
                                     .help("Takes this plugin out of NotProton, and it stays out. Quit Steam and NotProton first.")
@@ -4488,8 +4700,9 @@ struct NotProtonPluginsSection: View {
                  + "One you remove, here or in NotProton, stays out until you install it again. "
                  + "Each one is off until you turn it on for a game, in NotProton's options for that game, under "
                  + "MacGameFix: Game fixes, Graphics, Controllers or Performance. "
-                 + "DualSense controllers, Video codecs and Audio at any output rate go on by themselves for every game they are for, "
-                 + "once Steam is closed; Game Feel turns DualSense controllers off for one. "
+                 + "Installing one is not turning it on: Activate turns a plugin on for every game it is for, now and "
+                 + "for games Steam installs later, once Steam is closed, and Deactivate takes it out of them again. "
+                 + "Game Feel turns DualSense controllers on or off for one game. "
                  + "Game fixes installs the fix of every game MacGameFix has one for, and keeps each up to date: of the games "
                  + "found here at once, of those Steam does not have yet ahead, turned on for its game once Steam has it and is closed. "
                  + (ControlsChecks.summary().map { "Its checks passed on CrossOver \($0); it is for the NotProton tools of those builds. " } ?? "")
@@ -4917,6 +5130,21 @@ struct PadOptionRows: View {
         }
     }
 
+    /// The input rate's choice: anything but "max" is a cable's 250 (PadOptions.bluetoothInputRate).
+    private var inputRate: Binding<String> {
+        let rate = choice(\.bluetoothInputRate)
+        return Binding(get: { rate.wrappedValue == "max" ? "max" : "250" }, set: { rate.wrappedValue = $0 })
+    }
+
+    private var inputRateAbout: String {
+        inputRate.wrappedValue == "max"
+            ? "Experimental: every report reaches the game. A pad whose Bluetooth link is kept awake sends some 600 a "
+              + "second, and Wine can fall behind with them: in Phantom Blade Zero the controls lagged more and more."
+            : "A pad whose Bluetooth link is kept awake sends some 600 reports a second; the game gets 250 of them, "
+              + "as on a cable, and a button press at once. With all of them, Phantom Blade Zero's controls lagged "
+              + "more and more. A pad left to sleep sends about 64, which this leaves as they are. On NotProton."
+    }
+
     var body: some View {
         Toggle(isOn: asDualShock4 ? .constant(true) : flag(\.bluetoothAsCable)) {
             label("Bluetooth as a cable", \.bluetoothAsCable,
@@ -4925,6 +5153,10 @@ struct PadOptionRows: View {
                   + "give it haptics and adaptive triggers as wired.")
         }
         .disabled(asDualShock4)
+        Picker(selection: inputRate) {
+            Text("250 a second, as on a cable").tag("250")
+            Text("As often as the pad sends it (experimental)").tag("max")
+        } label: { label("Bluetooth input rate", \PadOptions.bluetoothInputRate, inputRateAbout) }
         Toggle(isOn: flag(\.fullMotorPower)) {
             label("Full motor power on the Edge", \.fullMotorPower,
                   asDualShock4 ? "Shown as a DualShock 4, the game cannot set the motor power: a DualShock 4 has "
@@ -6294,6 +6526,14 @@ enum Entry {
             print(lines.isEmpty ? "rows: nothing to do" : lines.joined(separator: "\n"))
             exit(0)
         }
+        if let i = args.firstIndex(of: "--plugins-activate"), i + 2 < args.count, ["on", "off"].contains(args[i + 2]) {
+            // One NotProton plugin activated or deactivated, by its id, as the window's Activate and
+            // Deactivate do (RowsByGame.setActive).
+            guard RowsByGame.activatable().contains(args[i + 1]) else { print("\(args[i + 1]) has no Activate."); exit(1) }
+            let said = RowsByGame.setActive(args[i + 1], args[i + 2] == "on")
+            print(said.isEmpty ? "plugins: nothing to do" : said.joined(separator: "\n"))
+            exit(0)
+        }
         if let i = args.firstIndex(of: "--plugins-remove"), i + 1 < args.count {
             // One NotProton plugin taken out, by its id, as the window's Remove does.
             let (said, refused) = NotProtonPlugins.remove(args[i + 1])
@@ -6478,10 +6718,16 @@ enum Entry {
             let symptom = i + 3 < args.count ? ProbeSymptom.allCases.first { "\($0)" == args[i + 3] } ?? .other : .other
             let fix = Catalog.games(in: Catalog.active().dir).first { $0.isRooted(at: game.folder) }?.name
             let log = (try? String(contentsOf: PadStore.log, encoding: .utf8)) ?? ""
-            let text = Probe.report(game, symptom: symptom.rawValue, findings: Probe.look(game), fix: fix, engines: [],
-                                    padLines: log.split(separator: "\n").map(String.init).filter { $0.contains(" game=\(appid) ") })
-            try? text.write(to: URL(fileURLWithPath: path), atomically: true, encoding: .utf8)
-            exit(0)
+            // The fix's state as Games shows it: each installer asked (--status), as the window asks it.
+            wait {
+                let hits = fix == nil ? [] : await probedRows(AutoSettings.load(), catalog: Catalog.active().dir)
+                let hit = hits.first { gameKey($0.folder, $0.game.name) == gameKey(game.folder, $0.game.name) }
+                let text = Probe.report(game, symptom: symptom.rawValue, findings: Probe.look(game), fix: fix, engines: [],
+                                        padLines: log.split(separator: "\n").map(String.init).filter { $0.contains(" game=\(appid) ") },
+                                        fixState: Probe.fixState(hit))
+                try? text.write(to: URL(fileURLWithPath: path), atomically: true, encoding: .utf8)
+                return 0
+            }
         }
         if args.contains("--probe-games") {
             // The Report tab's games, for the tests.

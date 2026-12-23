@@ -67,7 +67,7 @@ release of both at once (source from GitHub, components from that release's zip)
 in `/Applications` or `~/Downloads` is still picked up — point it elsewhere (or at the release
 zip) with `./build.sh --notproton-app PATH`. A different version is accepted rather than fatal;
 if the app and the components disagree the build says so. The bundled parts are NotProton
-1.3.1, and its signature database plus ntdll detours are what carry Steam and CrossOver
+1.3.2, and its signature database plus ntdll detours are what carry Steam and CrossOver
 support.
 The result is `dist/macSteam.app`.
 

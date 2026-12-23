@@ -296,6 +296,23 @@ printf '"UserLocalConfigStore"\n{\n\t"Software" { "Valve" { "Steam" { } } }\n}\n
 ! slo install 2651280 "$cj" --create NOTPROTON_MGF_GAME_FIX=1 > /dev/null 2>&1 && [ "$(cat "$cvdf")" = "$cvdf0" ] && [ ! -e "$cj" ] \
   && printf '{\n' > "$cvdf" && ! slo install 2651280 "$cj" --create NOTPROTON_MGF_GAME_FIX=1 > /dev/null 2>&1 && [ "$(cat "$cvdf")" = '{' ] \
   && say ok "launch options: --create still refuses settings with no list of games, or a malformed file" || say FAIL "launch options: --create with no list"
+# A quoted string in localconfig.vdf longer than 65534 repeats of one regular expression, as
+# Steam keeps for some people (issue 419: "Complex regular subexpression recursion limit"):
+# both scripts read past it, by length and by escapes, and the file comes back byte for byte.
+lh="$W/slolong"; lvdf="$lh/Library/Application Support/Steam/userdata/1/config/localconfig.vdf"; lj="$W/slolong.json"
+mkdir -p "$(dirname "$lvdf")" "$W/slolong-pfx"
+/usr/bin/perl -e 'my $e = q{x\"} x 70000; my $p = "a" x 100000; print qq{"UserLocalConfigStore"\n{\n\t"WebStorage"\n\t{\n\t\t"escaped"\t\t"$e"\n\t\t"plain"\t\t"$p"\n\t}\n\t"Software"\n\t{\n\t\t"Valve"\n\t\t{\n\t\t\t"Steam"\n\t\t\t{\n\t\t\t\t"apps"\n\t\t\t\t{\n\t\t\t\t\t"2483190"\n\t\t\t\t\t{\n\t\t\t\t\t\t"LaunchOptions"\t\t"NOTPROTON_ROSETTA_TRAP_BOOST=1 %command%"\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n}' > "$lvdf"
+cp "$lvdf" "$W/slolong.before"
+cp "$FIX/fh6-launch-options.pl" "$rfix/fh6-launch-options.pl"; sed -i '' 's|/bin/ps -axo comm=|/usr/bin/true|' "$rfix/fh6-launch-options.pl"
+lslo() { HOME="$lh" /usr/bin/perl "$rfix/steam-launch-options.pl" "$@"; }
+lout="$(lslo vars 2483190 2>&1)"
+[ "$lout" = "2483190 NOTPROTON_ROSETTA_TRAP_BOOST=1" ] && lslo install 2483190 "$lj" NOTPROTON_MGF_GAME_FIX=1 > /dev/null 2>&1 \
+  && [ "$(lslo status 2483190 "$lj" NOTPROTON_MGF_GAME_FIX=1 2>&1)" = installed ] \
+  && lslo restore 2483190 "$lj" NOTPROTON_MGF_GAME_FIX=1 > /dev/null 2>&1 && cmp -s "$lvdf" "$W/slolong.before" \
+  && say ok "launch options: a string longer than 65534 repeats, plain or escaped, is read past, and install and restore give the file back byte for byte" || say FAIL "launch options: long string ($lout)"
+lout="$(HOME="$lh" /usr/bin/perl "$rfix/fh6-launch-options.pl" preflight "$W/slolong-pfx" 2>&1)"
+case "$lout" in *recursion*|*"Ambiguous or malformed"*) false ;; *) true ;; esac && cmp -s "$lvdf" "$W/slolong.before" \
+  && say ok "fh6 launch options: the same file is read, not refused as malformed" || say FAIL "fh6 launch options: long string ($lout)"
 rdo --restore > /dev/null 2>&1 && [ "$(rdost)" = absent ] && [ "$(cat "$rvdf")" = "$rvdf0" ] && [ ! -e "$rvar" ] && [ ! -e "$rwin" ] \
   && say ok "rdo: restore gives the launch options back as they were, and takes the variant out" || say FAIL "rdo: restore ($(rdost))"
 mv "$rw32" "$rw32.away"
@@ -386,6 +403,7 @@ printf '"UserLocalConfigStore"\n{\n\t"Software" { "Valve" { "Steam" { "apps" {\n
 nvdf0="$(cat "$nvdf")"
 nplug="$nhome/Library/Application Support/notproton/plugins"
 npst() { HOME="$nhome" MGVF_BOTTLE="$npfx" /bin/bash "$npc/fixes/install-pbz-fix.sh" "$npc/game" --status 2>/dev/null | tail -1; }
+# Steam closed unless a case says otherwise: the test must not see the Steam of the Mac it runs on.
 npbz() { HOME="$nhome" MGVF_BOTTLE="$npfx" MGVF_STEAM_RUNNING="${MGVF_STEAM_RUNNING:-0}" /bin/bash "$npc/fixes/install-pbz-fix.sh" "$npc/game" "$@"; }
 mkdir -p "$npc/game"
 npjournal="$npfx/.mgf-pbz-launch-options.json"; nplib=notproton-rosetta-pipeline-cache.dylib
@@ -2692,8 +2710,10 @@ if git -C "$FIX/.." show 5ac1817:fixes/mgf-engine.dylib > "$f6rplug/mgf-engine.d
     || say FAIL "fh6 rows: earlier library ($(tail -2 "$f6r/install3.log" | tr '\n' ' '))"
 else say ok "fh6 on 41303: skipped, #156's engine library is not in this checkout's history"; fi
 printf 'not ours\n' > "$f6rplug/mgf-engine.dylib"
-! f6rdo --install > "$f6r/install4.log" 2>&1 && /usr/bin/grep -q 'is a different library' "$f6r/install4.log" \
-  && say ok "fh6 on 41303: an engine library that is not ours is refused" || say FAIL "fh6 rows: other library ($(tail -2 "$f6r/install4.log" | tr '\n' ' '))"
+! f6rdo --install > "$f6r/install4.log" 2>&1 && /usr/bin/grep -q 'is not a build these fixes know; nothing was changed' "$f6r/install4.log" \
+  && /usr/bin/grep -q 'Check for Updates' "$f6r/install4.log" \
+  && /usr/bin/grep -qx "sha256 of the file found: $(printf 'not ours\n' | /usr/bin/shasum -a 256 | cut -d' ' -f1)" "$f6r/install4.log" \
+  && say ok "fh6 on 41303: an engine library that is not ours is refused, pointing at the update first, with its sha256" || say FAIL "fh6 rows: other library ($(tail -2 "$f6r/install4.log" | tr '\n' ' '))"
 cp "$FIX/mgf-engine.dylib" "$f6rplug/mgf-engine.dylib"
 # No release of NotProton has the plugin host yet (1.2.9). Without it the row's library arms
 # nothing, and on this runner nothing else carries its fixes (no online, freezes ending in "nested

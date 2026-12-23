@@ -9,7 +9,8 @@ conf=$(awk '/^np_conf_normalise\(\) \(/ { f = 1 }
             f { print }
             /^np_conf_log\(\) \{/ { g = 1 }
             g && /^}$/ { exit }' "$SRC")
-block=$(sed -n '/^shortcut_game_id() {/,/^}$/p; /^np_feat_dir=/,/^np_feat_list=/p; /^np_env_reserved() {/,/^}$/p
+block=$(sed -n '/^shortcut_game_id() {/,/^}$/p; /^np_env_reserved() {/,/^np_feat_list=/p
+                /^np_clone() {/,/^# A variant can bring/p
                 /^stage_step="plugins"$/,/^game_cwd=/p' "$SRC")
 case "$conf$block" in
   *np_conf_normalise*np_env_reserved*np_feat_stage*np_feat_over*np_plugin_host*) ;;
@@ -31,7 +32,9 @@ printf 'ours\n' > "$work/stage/dxgi.dll"
 fat_dylib "$work/lib/feat.dylib"
 # shellcheck disable=SC2016 # expanded by the inner shell
 stub='np_variant_read() { case " ${NP_TEST_VARIANTS:-} " in (*" $1 "*) return 0 ;; esac; return 1; }
-np_variant_for_tool() { return 0; }'
+np_variant_for_tool() { return 0; }
+same_volume() { [ -z "${NP_TEST_OTHER_VOLUME:-}" ]; }
+volume_clones() { [ -n "${NP_TEST_OTHER_VOLUME:-}" ]; }'
 printf '%s\n%s\n%s\n' "$stub" "$conf" "$block" > "$work/block.sh"
 
 conf() {
@@ -217,6 +220,123 @@ run NOTPROTON_TESTFEAT=1 "$game" > /dev/null
 mv "$work/stage/D3D11.dll" "$work/stage/d3d11.dll"
 ok "a DLL renamed to other capitals stays while the plugin is on" "$(cat "$sys32/d3d11.dll")" "ours"
 
+wow="$work/pfx/drive_c/windows/syswow64"
+reset
+rm -rf "$keep" "$wow"
+mkdir -p "$work/stage32"
+printf 'ours32\n' > "$work/stage32/d3d11.dll"
+conf 50-test.conf <<EOF
+[NOTPROTON_TESTFEAT]
+label = Test
+on = 1
+stage32 = $work/stage32
+EOF
+: > "$work/log"
+run NOTPROTON_TESTFEAT=1 "$game" > /dev/null
+ok "stage32 without syswow64 copies nothing" "$(grep -c "prefix has no syswow64" "$work/log")|$(cat "$sys32/d3d11.dll")" "1|shipped"
+mkdir -p "$wow"
+printf 'shipped32\n' > "$wow/d3d11.dll"
+conf 50-test.conf <<EOF
+[NOTPROTON_TESTFEAT]
+label = Test
+on = 1
+stage = $work/stage
+stage32 = $work/stage32
+EOF
+run NOTPROTON_TESTFEAT=1 "$game" > /dev/null
+ok "stage32 goes to syswow64 and stage to system32" "$(cat "$wow/d3d11.dll")|$(cat "$sys32/d3d11.dll")" "ours32|ours"
+ok "each keeps its own original" "$(cat "$keep/syswow64/original/d3d11.dll")|$(cat "$keep/original/d3d11.dll")" "shipped32|shipped"
+ok "each folder gets only its own files" "$([ -e "$sys32/dxgi.dll" ] && cat "$sys32/dxgi.dll")|$([ -e "$wow/dxgi.dll" ] || echo gone)" "ours|gone"
+conf 50-test.conf <<EOF
+[NOTPROTON_TESTFEAT]
+label = Test
+on = 1
+stage = $work/stage
+EOF
+: > "$work/log"
+run NOTPROTON_TESTFEAT=1 "$game" > /dev/null
+ok "a name staged into system32 doesn't hold syswow64's" "$(cat "$wow/d3d11.dll")|$(cat "$sys32/d3d11.dll")" "shipped32|ours"
+ok "logged" "$(grep -c "d3d11.dll in syswow64 is put back" "$work/log")" "1"
+conf 50-test.conf <<EOF
+[NOTPROTON_TESTFEAT]
+label = Test
+on = 1
+stage32 = $work/stage32
+EOF
+run NOTPROTON_TESTFEAT=1 "$game" > /dev/null
+ok "and the other way around" "$(cat "$wow/d3d11.dll")|$(cat "$sys32/d3d11.dll")" "ours32|shipped"
+run NOTPROTON_TESTFEAT=0 "$game" > /dev/null
+ok "switched off, syswow64 has its DLL back" "$(cat "$wow/d3d11.dll")|$(find "$keep" -type f | wc -l | tr -d ' ')" "shipped32|0"
+rm -f "$wow/d3d11.dll"
+mkdir -p "$work/i386-windows"
+printf '%064d%s %s\n' 0 "Wine builtin DLL" i386 > "$work/i386-windows/d3d11.dll"
+run NOTPROTON_TESTFEAT=1 "$game" > /dev/null
+run NOTPROTON_TESTFEAT=0 "$game" > /dev/null
+ok "a DLL syswow64 never had comes back as the runner's i386 one" "$(grep -c "builtin DLL i386" "$wow/d3d11.dll")" "1"
+rm -rf "$work/i386-windows" "$wow" "$work/stage32"
+conf 50-test.conf <<EOF
+[NOTPROTON_TESTFEAT]
+label = Test
+on = 1
+stage = $work/stage
+EOF
+
+restore
+rm -rf "$keep"
+plugins="$work/compatdata/notproton-template/plugins"
+cache="$plugins/NOTPROTON_TESTFEAT/system32"
+run_other() { run STEAM_COMPAT_DATA_PATH="$work/compatdata/1" NP_TEST_OTHER_VOLUME=1 "$@"; }
+mkdir -p "$work/compatdata/1"
+run_other NOTPROTON_TESTFEAT=1 "$game" > /dev/null
+ok "a plugin on another drive is kept beside that drive's templates" \
+  "$(cat "$cache/d3d11.dll")|$(cat "$sys32/d3d11.dll")|$(cat "$keep/from-plugins/d3d11.dll")" "ours|ours|ours"
+printf 'newer\n' > "$work/stage/d3d11.dll"
+run_other NOTPROTON_TESTFEAT=1 "$game" > /dev/null
+ok "a changed plugin DLL refreshes the drive's copy" "$(cat "$cache/d3d11.dll")|$(cat "$sys32/d3d11.dll")" "newer|newer"
+printf 'ours\n' > "$work/stage/d3d11.dll"
+run_other NOTPROTON_TESTFEAT=1 "$game" > /dev/null
+touch -t 202001010000 "$cache/d3d11.dll"
+run_other NOTPROTON_TESTFEAT=1 "$game" > /dev/null
+ok "a plugin still in use keeps the drive's copy fresh" "$(find "$cache" -name d3d11.dll -mtime +30)|$(cat "$cache/d3d11.dll")" "|ours"
+mkdir -p "$plugins/NOTPROTON_GONE/syswow64" "$plugins/not-ours/system32" "$work/elsewhere"
+printf 'old\n' > "$plugins/NOTPROTON_GONE/syswow64/d3d9.dll"
+printf 'old\n' > "$plugins/not-ours/system32/d3d9.dll"
+printf 'old\n' > "$work/elsewhere/d3d9.dll"
+ln -s "$work/elsewhere" "$plugins/NOTPROTON_LINKED"
+touch -t 202001010000 "$plugins/NOTPROTON_GONE/syswow64/d3d9.dll" "$plugins/not-ours/system32/d3d9.dll" \
+  "$work/elsewhere/d3d9.dll"
+mkdir -p "$work/elsewhere/system32" && cp -p "$work/elsewhere/d3d9.dll" "$work/elsewhere/system32/"
+variants="$work/compatdata/notproton-template/variants"
+mkdir -p "$variants/crossover-27.0.0.41303-fex/lib/dxmt/aarch64-windows" "$variants/crossover-27.0.0.41428-fex/lib/dxmt/aarch64-windows"
+printf 'old\n' > "$variants/crossover-27.0.0.41303-fex/lib/dxmt/aarch64-windows/d3d11.dll"
+printf 'new\n' > "$variants/crossover-27.0.0.41428-fex/lib/dxmt/aarch64-windows/d3d11.dll"
+touch -t 202001010000 "$variants/crossover-27.0.0.41303-fex/lib/dxmt/aarch64-windows/d3d11.dll"
+run STEAM_COMPAT_DATA_PATH="$work/compatdata/1" NOTPROTON_TESTFEAT=0 "$game" > /dev/null
+ok "an old runner's variant DLLs no prefix used for 30 days go with their folders" \
+  "$([ -e "$variants/crossover-27.0.0.41303-fex" ] && echo kept)|$(cat "$variants/crossover-27.0.0.41428-fex/lib/dxmt/aarch64-windows/d3d11.dll")" "|new"
+ok "a DLL no prefix used for 30 days is removed with its folders" \
+  "$([ -e "$plugins/NOTPROTON_GONE" ] && echo kept)|$(grep -c 'removed unused cached DLLs from plugins/NOTPROTON_GONE/syswow64 (1)' "$work/log")" "|1"
+ok "a folder that isn't a plugin's is left alone" "$(cat "$plugins/not-ours/system32/d3d9.dll")" "old"
+ok "a linked folder is not swept" "$(cat "$work/elsewhere/system32/d3d9.dll")" "old"
+ok "the cache in use stays" "$(cat "$cache/d3d11.dll")" "ours"
+touch -t 202001010000 "$cache/d3d11.dll" "$cache/dxgi.dll"
+run STEAM_COMPAT_DATA_PATH="$work/compatdata/1" NOTPROTON_TESTFEAT=1 "$game" > /dev/null
+ok "removing the drive's copy leaves the prefix's alone" \
+  "$([ -e "$cache" ] && echo kept)|$(cat "$sys32/d3d11.dll")|$(cat "$keep/from-plugins/d3d11.dll")" "|ours|ours"
+restore
+rm -rf "$keep" "$work/compatdata/notproton-template" "$work/elsewhere"
+mkdir -p "$work/elsewhere" "$work/compatdata/notproton-template"
+ln -s "$work/elsewhere" "$work/compatdata/notproton-template/plugins"
+run_other NOTPROTON_TESTFEAT=1 "$game" > /dev/null
+ok "a linked cache folder is not written through" "$(ls "$work/elsewhere")|$(cat "$sys32/d3d11.dll")" "|ours"
+restore
+rm -rf "$keep" "$work/compatdata/notproton-template" "$work/elsewhere"
+run STEAM_COMPAT_DATA_PATH="$work/compatdata/1" NOTPROTON_TESTFEAT=1 "$game" > /dev/null
+ok "a plugin on the prefix's drive needs no copy there" \
+  "$([ -e "$work/compatdata/notproton-template" ] && echo made)|$(cat "$sys32/d3d11.dll")" "|ours"
+restore
+rm -rf "$keep" "$work/compatdata"
+
 builtin_dll() { printf '%064d%s %s\n' 0 "Wine builtin DLL" "$1"; }
 mkdir -p "$work/x86_64-windows"
 builtin_dll new > "$work/x86_64-windows/d3d11.dll"
@@ -341,6 +461,32 @@ rm -f "$work/lib/feat.dylib"
 out=$(run NOTPROTON_PARENT=1 NOTPROTON_CHILD=1)
 ok "nor does a child of a parent not installed" "$(line "$out" 1)|$(line "$out" 2)" "steamclient=n;lsteamclient=b|"
 fat_dylib "$work/lib/feat.dylib"
+
+reset
+conf 10-toggle.conf <<EOF
+[NOTPROTON_TOP]
+label = Top
+overrides = top=n
+EOF
+conf 20-button.conf <<EOF
+[NOTPROTON_TOP_FILES]
+label = Files
+type = button
+open = Documents
+depends = NOTPROTON_TOP
+EOF
+conf 30-under.conf <<EOF
+[NOTPROTON_UNDER_BUTTON]
+label = Under
+depends = NOTPROTON_TOP_FILES
+overrides = under=n
+EOF
+out=$(run NOTPROTON_TOP=1 NOTPROTON_UNDER_BUTTON=1)
+ok "a row under a button row applies while the toggle above it is on" "$(line "$out" 1)" "steamclient=n;lsteamclient=b;top=n;under=n"
+out=$(run NOTPROTON_UNDER_BUTTON=1)
+ok "and not while it's off" "$(line "$out" 1)" "steamclient=n;lsteamclient=b"
+out=$(run NOTPROTON_TOP=1 NOTPROTON_TOP_FILES=1)
+ok "a button row does nothing set on its own" "$(line "$out" 1)" "steamclient=n;lsteamclient=b;top=n"
 
 reset
 # A value is as long as a line allows now; only the line and the caps still bind.
@@ -957,6 +1103,109 @@ out=$(game_exe="/games/G/a,b.exe" run_game NOTPROTON_DLL=1)
 ok "but the processes the plugin names still get it" \
    "$(printf '%s\n' "$out" | grep '^NOTPROTON_PLUGIN_DLLS=' | cut -f2)" "Real Game.exe,other.exe"
 rm -f "$host"
+
+echo "== plugins on by default"
+reset
+pd="$work/Library/Application Support/notproton/plugin-defaults"
+conf 10-dflt.conf <<EOF
+[NOTPROTON_DFLT]
+label = Default
+requires = $work/lib/feat.dylib
+inject = 1
+env = DFLT_SET=1
+EOF
+conf 20-dflt-child.conf <<EOF
+[NOTPROTON_DFLT_CHILD]
+label = Child
+depends = NOTPROTON_DFLT
+overrides = dchild=n
+EOF
+conf 30-dflt-off.conf <<EOF
+[NOTPROTON_DFLT_OFF]
+label = Off value
+off = no
+overrides = doff=n
+EOF
+conf 40-dflt-app.conf <<EOF
+[NOTPROTON_DFLT_APP]
+label = For one game
+apps = 220
+overrides = dapp=n
+EOF
+printf 'windows NOTPROTON_DFLT\nwindows NOTPROTON_DFLT_CHILD\nwindows NOTPROTON_DFLT_APP\n' > "$pd"
+: > "$work/log"
+out=$(run app_id=10)
+ok "a row on by default for Windows games is on without a launch option" "$(line "$out" 2)|$(line "$out" 3)" \
+   "$work/lib/feat.dylib|DFLT_SET=1"
+ok "which the log says" "$(grep -c 'NOTPROTON_DFLT is on by default' "$work/log")" "1"
+ok "a sub-option on by default goes in with its parent" "$(line "$out" 1)" "steamclient=n;lsteamclient=b;dchild=n"
+out=$(run app_id=220)
+ok "a row for some games is on by default for those" "$(line "$out" 1)" "steamclient=n;lsteamclient=b;dchild=n;dapp=n"
+out=$(run app_id=10 NOTPROTON_DFLT=0)
+ok "a game turns it off with the row's key set to 0" "$(line "$out" 2)|$(line "$out" 3)" "|"
+ok "which keeps its sub-option out as well" "$(line "$out" 1)" "steamclient=n;lsteamclient=b"
+ok "which the log says" "$(grep -c 'NOTPROTON_DFLT is turned off for this game' "$work/log")" "1"
+out=$(run app_id=10 NOTPROTON_DFLT_CHILD=0)
+ok "a game can turn the sub-option off on its own" "$(line "$out" 1)|$(line "$out" 2)" \
+   "steamclient=n;lsteamclient=b|$work/lib/feat.dylib"
+printf 'windows NOTPROTON_DFLT_OFF\n' > "$pd"
+out=$(run app_id=10)
+ok "a row with an off value is on by default too" "$(line "$out" 1)" "steamclient=n;lsteamclient=b;doff=n"
+out=$(run app_id=10 NOTPROTON_DFLT_OFF=no)
+ok "and the off value turns it off" "$(line "$out" 1)" "steamclient=n;lsteamclient=b"
+printf 'macos NOTPROTON_DFLT_OFF\n' > "$pd"
+out=$(run app_id=10)
+ok "a macOS line doesn't turn a row on for Windows games" "$(line "$out" 1)" "steamclient=n;lsteamclient=b"
+conf 50-dflt-gone.conf <<EOF
+[NOTPROTON_DFLT_GONE]
+label = Missing for another tool
+compatible_with = fex
+requires = $work/lib/gone.dylib
+inject = 1
+EOF
+conf 60-dflt-launch.conf <<EOF
+[NOTPROTON_DFLT_LAUNCH]
+label = Launch choices
+launch = Launcher = launcher.exe =
+overrides = dlaunch=n
+EOF
+printf 'windows NOTPROTON_DFLT_GONE\nwindows NOTPROTON_DFLT_LAUNCH\n' > "$pd"
+: > "$work/log"
+out=$(run app_id=10)
+ok "a row with launch choices isn't on by default" "$(line "$out" 1)" "steamclient=n;lsteamclient=b"
+ok "a row for another tool says nothing about its missing files" "$(grep -c 'NOTPROTON_DFLT_GONE' "$work/log")" "0"
+rm -f "$pd"
+
+echo "== plugins in the config folder"
+cfg="$work/cfg/plugins"
+mkdir -p "$cfg" "$work/stage-mine"
+printf 'mine\n' > "$work/stage-mine/d3d11.dll"
+reset
+rm -rf "$keep"
+cat > "$cfg/50-mine.conf" <<EOF
+[NOTPROTON_MINE]
+label = Mine
+on = 1
+stage = $work/stage-mine
+overrides = d3d11=n
+EOF
+out=$(run np_config="$work/cfg" NOTPROTON_MINE=1 verb=waitforexitandrun)
+ok "a plugin there stages like one in Application Support" "$(cat "$sys32/d3d11.dll")|$(line "$out" 1)" \
+  "mine|steamclient=n;lsteamclient=b;d3d11=n"
+restore
+rm -rf "$keep"
+conf 50-mine.conf <<EOF
+[NOTPROTON_MINE]
+label = Mine
+on = 1
+stage = $work/stage
+EOF
+: > "$work/log"
+run np_config="$work/cfg" NOTPROTON_MINE=1 verb=waitforexitandrun > /dev/null
+ok "and replaces the file of its name in Application Support" "$(cat "$sys32/d3d11.dll")" "mine"
+ok "which the log says" "$(grep -c "plugin 50-mine.conf is read from $cfg, not $feats" "$work/log")" "1"
+reset
+rm -rf "$keep" "$work/cfg" "$work/stage-mine"
 
 [ "$fail" -eq 0 ] || exit 1
 echo "==> featstagecheck: plugins stage into the prefix and extend the overrides"

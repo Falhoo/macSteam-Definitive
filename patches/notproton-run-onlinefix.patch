@@ -1,6 +1,25 @@
 --- a/run
 +++ b/run
-@@ -3473,6 +3473,56 @@
+@@ -9,6 +9,18 @@
+ # Linux Steam. A NAME=value option placed ahead of %command% is an environment variable,
+ # and anything after %command% is a launch argument passed to the game.
+ launch_args="$*"
++# The first argument is the game executable. Keep it whole: joining the arguments
++# with "$*" loses where a path with spaces ends, and the OnlineFix scan below then
++# reads only "How to Fish" from "/…/How to Fish/How to Fish.exe" and finds no
++# loader beside it.
++np_launch_exe=""
++for np_arg in "$@"; do
++  case "$np_arg" in
++    *=*) continue ;;
++    *.[eE][xX][eE]) np_launch_exe="$np_arg"; break ;;
++  esac
++done
++[ -n "$np_launch_exe" ] || np_launch_exe="${1:-}"
+ 
+ case "$verb" in
+   getcompatpath)
+@@ -3707,6 +3719,56 @@
    # If the same DLL appears twice in WINEDLLOVERRIDES, the last entry wins.
    vc_overrides=$(native_vc_runtime)
    export WINEDLLOVERRIDES="${vc_overrides}${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES;}steamclient=n;steamclient64=n;lsteamclient=b"

@@ -12,6 +12,8 @@ enum AppLog {
 
     private nonisolated(unsafe) static var isOn = false
 
+    nonisolated(unsafe) static var echo: FileHandle?
+
     static func start() {
         queue.async {
             isOn = true
@@ -22,13 +24,14 @@ enum AppLog {
 
     static func note(_ message: String) {
         let line = "\(Date().ISO8601Format()) \(message)\n"
+        try? echo?.write(contentsOf: Data(line.utf8))
         queue.async { append(line) }
     }
 
     static func note(_ snapshot: StatusSnapshot) {
         var lines = [
             "state steam=\(describe(snapshot.steam))",
-            "state steamRunning=\(snapshot.steamRunning) updatesBlocked=\(snapshot.updateBlocked) rumble=\(snapshot.rumbleEnabled)",
+            "state steamRunning=\(snapshot.steamRunning) updatesBlocked=\(snapshot.updateBlocked) rumble=\(snapshot.rumbleEnabled) inputgen=\(snapshot.inputgenEnabled)",
             "state runner=\(describe(snapshot.runner))",
             "state installContent=\(snapshot.installContent)",
         ]
