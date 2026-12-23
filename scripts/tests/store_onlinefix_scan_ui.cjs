@@ -114,11 +114,21 @@ function page(name = 'Portal 2', status = { inList: true, fixInstalled: false, g
         assert.match(text(node), /Checking online-fix\.me/,
             'the scan shows that it is checking while the request is pending');
         if (name === 'Portal 2') {
+            const beforeMutation = p.requests('onlinefix-status').length;
+            p.update();
+            assert.equal(p.requests('onlinefix-status').length, beforeMutation,
+                'a DOM mutation on the same app does not refetch the OnlineFix card');
             await p.answer('onlinefix-probe', { state: 'available', available: true, gdk: false,
                 folder: 'Portal 2', message: '' });
             assert.equal(p.verdict(), node, 'the answer updates in place without replacing the card');
             assert.match(text(p.verdict()), /OnlineFix is available on online-fix\.me/);
             assert.doesNotMatch(text(p.verdict()), /No OnlineFix/);
+            assert.equal(p.requests('onlinefix-status').length, 1,
+                'an available probe refreshes status once, not in a loop');
+            await p.answer('onlinefix-status', { inList: true, fixInstalled: true, gameInstalled: false,
+                nativeMacBuild: true });
+            assert.equal(p.requests('onlinefix-status').length, 0,
+                'rendering a cached available verdict does not ask for status again');
         } else {
             await p.answer('onlinefix-probe', { state: 'unavailable', available: false, gdk: false,
                 folder: '', message: 'No OnlineFix archive was found on online-fix.me for this game.' });

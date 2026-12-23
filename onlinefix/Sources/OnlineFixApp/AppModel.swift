@@ -317,6 +317,17 @@ final class AppModel: ObservableObject {
     private var removedGames: Set<Int> = []
     private var removedFixes: Set<Int> = []
 
+    /// The Store card runs in another process and the windowed app performs installs.
+    /// Pick up a games.json/fix record written there before reporting status or acting
+    /// on a game, so the card sees an install or removal immediately.
+    private func reloadStoreFromDisk() {
+        guard !busy else { return }
+        let file = Store.load()
+        if file.games != games { games = file.games }
+        if file.fixes != fixes { fixes = file.fixes }
+        if file.lastAddedID != lastAddedID { lastAddedID = file.lastAddedID }
+    }
+
     func persist() {
         // Merge with what is on disk: another process may have added a game or an
         // installed fix since this one last read it.
@@ -984,6 +995,7 @@ final class AppModel: ObservableObject {
     // MARK: - Steam store page
 
     func storeStatus(appID: Int) async -> OnlineFixStoreStatus {
+        reloadStoreFromDisk()
         let game = games.first { $0.id == appID }
         let fix = fixes.first { $0.id == appID }
         let inList = game != nil
@@ -1035,6 +1047,7 @@ final class AppModel: ObservableObject {
     /// writes no game files, which is all a native build can use.
     @discardableResult
     func storeRouteAsSpacewar(_ on: Bool, appID: Int, name: String) async -> OnlineFixStoreStatus {
+        reloadStoreFromDisk()
         addGameIfNeeded(id: appID, name: name)
         if let index = games.firstIndex(where: { $0.id == appID }) {
             games[index].keepRealAppID = !on
@@ -1400,6 +1413,7 @@ final class AppModel: ObservableObject {
     @discardableResult
     func storeSetKeepRealAppID(_ keep: Bool, appID: Int, name: String = "") -> Bool {
         guard appID > 0, appID != 480 else { return false }
+        reloadStoreFromDisk()
         if !games.contains(where: { $0.id == appID }) {
             addGameIfNeeded(id: appID, name: name.isEmpty ? "App \(appID)" : name)
         }
@@ -1420,6 +1434,7 @@ final class AppModel: ObservableObject {
             return OnlineFixStoreOutcome(message: nil, error: "Another OnlineFix operation is already running.",
                                          needsGame: false, installed: false)
         }
+        reloadStoreFromDisk()
         busy = true
         status = "Preparing OnlineFix install…"
         defer { finishBusyOperation() }
@@ -1594,6 +1609,7 @@ final class AppModel: ObservableObject {
             return OnlineFixStoreOutcome(message: nil, error: "Another OnlineFix operation is already running.",
                                          needsGame: false, installed: true)
         }
+        reloadStoreFromDisk()
         busy = true
         status = "Removing OnlineFix…"
         await waitForRefreshToFinish()

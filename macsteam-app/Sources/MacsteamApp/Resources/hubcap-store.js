@@ -39,6 +39,9 @@
     let onlineNative = false;
     // Whether the native Mac bundle can take the Photon app-id / game patch.
     let onlineMacPatchable = false;
+    // Only poll while the player asked to switch to the Windows build; a Mac card
+    // left open otherwise must not fetch status every few seconds.
+    let onlineWaitingForWindows = false;
     // A Mac build whose only fix is the AppID 480 routing, and that routing is on.
     let onlineRouteInstalled = false;
     // What online-fix.me has for this page's game, checked on page load for
@@ -714,6 +717,7 @@
     // Windows build. The callback means the tool is saved before the install starts.
     async function switchToWindowsBuild() {
         const requestedApp = appID;
+        onlineWaitingForWindows = true;
         if (onlineStatus) {
             onlineStatus.hidden = false;
             onlineStatus.style.color = '#acb2b8';
@@ -775,7 +779,8 @@
     function scheduleWindowsPoll() {
         if (onlineNativeTimer) clearTimeout(onlineNativeTimer);
         onlineNativeTimer = null;
-        if (!onlineNative || onlineWindows || onlineNativePoll >= 120) return;
+        if (!onlineWaitingForWindows || !onlineNative || onlineWindows
+            || onlineNativePoll >= 120) return;
         onlineNativePoll += 1;
         const requestedApp = appID;
         onlineNativeTimer = setTimeout(() => {
@@ -913,9 +918,12 @@
         // Native installs write the Photon patch into the game itself and record a
         // real FixRecord, so installed state comes from fixInstalled, not routing alone.
         onlineRouteInstalled = false;
-        if (onlineWindows && onlineNativeTimer) {
-            clearTimeout(onlineNativeTimer);
-            onlineNativeTimer = null;
+        if (onlineWindows) {
+            onlineWaitingForWindows = false;
+            if (onlineNativeTimer) {
+                clearTimeout(onlineNativeTimer);
+                onlineNativeTimer = null;
+            }
         }
         // A GDK game has no usable LuaTools patch either: its card would only offer
         // something that cannot work, so it stays down until the tick brings it back.
@@ -1173,7 +1181,6 @@
             onlineProbeName = lookupKey;
             if (onlineScan.state === 'available' || onlineScan.state === 'gdk_only') {
                 onlineGdk = onlineGdk || onlineScan.gdk;
-                void loadOnlineFix();
             }
             paintOnlineVerdict();
             return;
@@ -1826,6 +1833,7 @@
             onlineOverlay = false;
             onlineNative = false;
             onlineMacPatchable = false;
+            onlineWaitingForWindows = false;
             onlineNativeTool = '';
             onlineRouteInstalled = false;
             onlineProbeCache.clear();
@@ -1873,13 +1881,9 @@
             if (!settled) {
                 if (after) host.after(root); else host.prepend(root);
             }
-            // Steam can navigate between apps without replacing the host. The
-            // existing card is already mounted, but it still belongs to the new
-            // app, and it needs its own initial status and online-fix.me scan.
-            if (!busy) void refresh();
-            void loadFixes();
-            void loadOnlineFix();
-            void loadMacGameFix();
+            // A different app is handled above by resetting the card, which
+            // mounts it anew below. The same app's card is already loaded; DOM
+            // mutations from Steam (or from our own updates) must not refetch it.
             return;
         }
         root = document.createElement('div');
@@ -1972,6 +1976,8 @@
         void loadMacGameFix();
     }
     new MutationObserver(() => {
+        // mount() only repositions an existing card for the same app; it must not
+        // refetch status/fixes/probe on every DOM mutation or the card loops.
         mount();
         if (!appID || !root?.isConnected) return;
         // The store may replace the title after the card first mounted. Check

@@ -186,6 +186,10 @@ enum PhotonPatch {
                 continue
             }
             if name.hasSuffix(backupSuffix) || skipNames.contains(name) { continue }
+            // Untouched copies kept beside a patched file (`.onlinefix-*backup`,
+            // `.onlinefix-backup`) still carry the stock id. Scanning them would
+            // report the game as needing a patch it already has.
+            if name.contains(".onlinefix-") || name.hasSuffix(".onlinefix-backup") { continue }
             // A proxy exports OnlineFix; its strings are the fix's own, not the
             // game's. A package can name its proxy d3d9.dll or anything else, so the
             // export table is a safer marker than a list of names.

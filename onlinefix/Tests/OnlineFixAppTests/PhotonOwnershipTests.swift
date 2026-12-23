@@ -18,6 +18,16 @@ import Testing
         #expect(PhotonLog.ownership(inClientLog: log, appID: 480) == true)
     }
 
+    @Test func currentUnlockingLogFormatIsRead() {
+        let current = """
+            00:37:05 [macsteam] INF CheckAppOwnership: UNLOCKING appid 3241660 (orig=0, acctId=1)
+            00:37:06 [macsteam] INF CheckAppOwnership: UNLOCKING appid 480 (orig=1, acctId=1)
+            """
+        #expect(PhotonLog.ownership(inClientLog: current, appID: 3241660) == false)
+        #expect(PhotonLog.ownership(inClientLog: current, appID: 480) == true)
+        #expect(PhotonLog.ownership(inClientLog: current, appID: 324166) == nil)
+    }
+
     @Test func unmentionedIsUnknown() {
         // An app the client never spoofed was owned: the hook only logs a spoof.
         #expect(PhotonLog.ownership(inClientLog: log, appID: 4001890) == nil)

@@ -75,6 +75,28 @@ import Testing
         #expect(FixInstaller.windowsExecutables(in: root).map(\.lastPathComponent) == ["Game.exe"])
     }
 
+    /// A game patched on the Mac leaves its renamed program backup in the bundle.
+    /// After Steam swaps in the Windows build, that backup must not make the empty
+    /// bundle look like a working Mac build again.
+    @Test func aBundleWithOnlyABackupProgramIsNotAMacBuild() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("backup-app-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let macos = root.appendingPathComponent("Game.app/Contents/MacOS", isDirectory: true)
+        try FileManager.default.createDirectory(at: macos, withIntermediateDirectories: true)
+        try TestBundle.writeBinary(to: macos.appendingPathComponent("Game.onlinefix-backup"))
+        try FixFixture.peExecutable().write(to: root.appendingPathComponent("Game.exe"))
+        #expect(FixInstaller.nativeMacBundle(in: root) == nil)
+        #expect(GameBuildInUse.resolve(appID: 1, folder: root) == .windows)
+
+        let plist: [String: Any] = ["CFBundleIdentifier": "com.example.game",
+                                    "CFBundleExecutable": "Game"]
+        try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+            .write(to: root.appendingPathComponent("Game.app/Contents/Info.plist"))
+        #expect(FixInstaller.nativeMacBundle(in: root) == nil)
+        #expect(GameBuildInUse.resolve(appID: 1, folder: root) == .windows)
+    }
+
     @Test func noBuildAtAll() throws {
         let empty = FakeFolder()
         try empty.make(mac: false, windows: false)

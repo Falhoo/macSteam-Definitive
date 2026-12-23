@@ -50,7 +50,8 @@ struct NativeMacInstallTests {
         data.append(contentsOf: PicoPark2Patch.stockCode)
         data.append(contentsOf: PicoPark2Patch.codeAfter)
         try data.write(to: binary)
-        let plist: [String: Any] = ["CFBundleIdentifier": PicoPark2Patch.bundleID]
+        let plist: [String: Any] = ["CFBundleIdentifier": PicoPark2Patch.bundleID,
+                                    "CFBundleExecutable": "Game"]
         try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
             .write(to: app.appendingPathComponent("Contents/Info.plist"))
         return app

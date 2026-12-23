@@ -149,16 +149,39 @@ enum FixInstaller {
         return marker[0] == 0x50 && marker[1] == 0x45
     }
 
+    /// A file a patch renamed while it kept the original beside the game. It is
+    /// not the game's program, even when it is a non-empty Mach-O file.
+    private static func isPatchBackupFile(_ url: URL) -> Bool {
+        let name = url.lastPathComponent.lowercased()
+        return name.contains(".onlinefix") || name.hasSuffix(".original")
+    }
+
     /// A macOS app bundle that still has its program in it. Steam leaves an empty
     /// `Game.app/Contents/MacOS` behind when it installs the Windows build beside it,
     /// and counting that skeleton made the store card call a Windows folder a Mac one.
+    /// A patch's renamed backup (`Game.onlinefix-backup`) is not the program either.
     static func isMacAppBundle(_ url: URL) -> Bool {
         let macos = url.appendingPathComponent("Contents/MacOS", isDirectory: true)
+        let plist = url.appendingPathComponent("Contents/Info.plist")
+        if let data = try? Data(contentsOf: plist) {
+            guard let object = try? PropertyListSerialization.propertyList(
+                from: data, options: [], format: nil) as? [String: Any],
+                let executable = object["CFBundleExecutable"] as? String,
+                !executable.isEmpty else { return false }
+            let program = macos.appendingPathComponent(executable)
+            guard let values = try? program.resourceValues(
+                forKeys: [.isRegularFileKey, .fileSizeKey]),
+                values.isRegularFile == true, (values.fileSize ?? 0) > 0,
+                !isPatchBackupFile(program) else { return false }
+            return true
+        }
         let entries = (try? Paths.fm.contentsOfDirectory(
             at: macos, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
             options: [.skipsHiddenFiles])) ?? []
         return entries.contains { entry in
-            guard let values = try? entry.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+            guard !isPatchBackupFile(entry),
+                  let values = try? entry.resourceValues(
+                    forKeys: [.isRegularFileKey, .fileSizeKey]),
                   values.isRegularFile == true, (values.fileSize ?? 0) > 0 else { return false }
             return true
         }

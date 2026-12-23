@@ -290,11 +290,23 @@ enum PhotonLog {
     /// The last verdict the client logged about owning `appID`, from a log's text.
     /// Nil when the client never mentioned it.
     static func ownership(inClientLog text: String, appID: Int) -> Bool? {
-        let marker = "CheckAppOwnership: SPOOFING appid \(appID) (orig="
+        let markers = [
+            "CheckAppOwnership: SPOOFING appid \(appID) (orig=",
+            "CheckAppOwnership: UNLOCKING appid \(appID) (orig=",
+        ]
         var answer: Bool?
         for line in text.components(separatedBy: .newlines) {
-            guard let range = line.range(of: marker) else { continue }
-            let digits = line[range.upperBound...].prefix { $0.isNumber }
+            var found: String.Index?
+            for marker in markers {
+                if let range = line.range(of: marker) { found = range.upperBound; break }
+            }
+            // Older builds also logged the raw result as `appid N orig=1 ...`.
+            if found == nil, line.contains("CheckAppOwnership: appid \(appID) "),
+               let range = line.range(of: " orig=") {
+                found = range.upperBound
+            }
+            guard let start = found else { continue }
+            let digits = line[start...].prefix { $0.isNumber }
             if let orig = Int(digits) { answer = orig != 0 }
         }
         return answer

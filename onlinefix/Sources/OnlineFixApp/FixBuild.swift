@@ -198,6 +198,12 @@ struct FixPlan: Sendable {
                                                        prefix: scan.prefix),
             log: log ?? PhotonLog.read(gameFolder: scan.folder, prefix: scan.prefix))
         let steamAuthPhoton = route.isSteamAuth
+        let unlicensedAuthMode = route.kind == .customUnlicensed
+            ? PhotonAuth.unlicensedMode(in: scan.folder) : nil
+        // An IL2CPP game has no managed Photon assembly for the auth patch; its
+        // auth is changed in memory by OnlineFix's Custom.dll, so the chain has to
+        // stay in the plan for that route too.
+        let keepsVendorChain = route.kind == .customUnlicensed && unlicensedAuthMode == nil
 
         // The Steam API DLL, where the game loads it.
         let apiFolder = scan.apiFolder ?? scan.launchFolder
@@ -209,7 +215,7 @@ struct FixPlan: Sendable {
         // Everything the loader needs, and nothing of Steam's own DLL again. A tree
         // such as `BepInEx/core` keeps its shape: the preloader is only found there.
         let keepsOwnPhoton = steamAuthPhoton || route.kind == .nativeCustom
-            || route.kind == .customUnlicensed
+            || (route.kind == .customUnlicensed && !keepsVendorChain)
         for item in package.items where !FixPackage.apiNames.contains(item.name)
             && fits(item, scan: scan) {
             if keepsOwnPhoton, isPhotonChainItem(item, package: package) { continue }
@@ -223,7 +229,7 @@ struct FixPlan: Sendable {
             plan.copies.append(copy(item, to: destination, scan: scan))
         }
 
-        let photonWanted = route.installsOnlineFix
+        let photonWanted = route.installsOnlineFix || keepsVendorChain
 
         // A Photon package can ship the plugin and no chain, or a doorway the game
         // never imports. The app carries the whole chain, so fill what the package
@@ -325,7 +331,7 @@ struct FixPlan: Sendable {
             plan.photonSwap = true
             // OnlineFix's own apps are registered for Steam auth against Spacewar (480);
             // custom auth is the fallback for a build whose enum has no Steam member.
-            plan.photonAuth = PhotonAuth.unlicensedMode(in: scan.folder)
+            plan.photonAuth = unlicensedAuthMode
             // The ticket Photon has Steam check has to be the app's own. OnlineFix's
             // apps are registered for 480, so the game must run as 480 for the ticket to
             // be one Steam will vouch for — and every other fixed copy is 480 too. This
