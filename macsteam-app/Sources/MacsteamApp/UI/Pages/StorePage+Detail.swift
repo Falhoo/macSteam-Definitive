@@ -566,11 +566,6 @@ struct StoreDetailView: View {
                     if model.onlineBusy {
                         ProgressView().controlSize(.small)
                     }
-                    Spacer(minLength: 8)
-                    Button("Open in OnlineFix Manager…") {
-                        model.openOnlineFixManager(appID: appID, name: model.detailName)
-                    }
-                    .buttonStyle(.glass)
                 }
 
                 if let progress = model.onlineProgress {
@@ -861,21 +856,20 @@ struct StoreImageViewerSheet: View {
         .task(id: item.urlString) {
             image = nil
             failed = false
-            var source = item.urlString
-            var usedCache = false
-            if let appID = item.appID, appID > 0,
-               let cached = await SteamStoreClient.shared.cachedHeaderURL(for: appID) {
-                source = cached
-                usedCache = true
-            }
-            var data = await SteamStoreClient.shared.imageData(for: source)
+            var data = await SteamStoreClient.shared.imageData(for: item.urlString)
             if data == nil, let appID = item.appID, appID > 0 {
-                let resolved = usedCache
-                    ? await SteamStoreClient.shared.refreshHeaderURL(for: appID)
-                    : await SteamStoreClient.shared.resolvedHeaderURL(for: appID, fallback: nil)
-                if let resolved, resolved != source {
-                    source = resolved
-                    data = await SteamStoreClient.shared.imageData(for: source)
+                if let cached = await SteamStoreClient.shared.cachedHeaderURL(for: appID) {
+                    if cached != item.urlString {
+                        data = await SteamStoreClient.shared.imageData(for: cached)
+                    }
+                    if data == nil,
+                       let refreshed = await SteamStoreClient.shared.refreshHeaderURL(for: appID) {
+                        data = await SteamStoreClient.shared.imageData(for: refreshed)
+                    }
+                } else if let resolved = await SteamStoreClient.shared.resolvedHeaderURL(
+                    for: appID, fallback: nil),
+                    resolved != item.urlString {
+                    data = await SteamStoreClient.shared.imageData(for: resolved)
                 }
             }
             guard !Task.isCancelled else { return }

@@ -356,6 +356,8 @@ final class SteamLibraryModel: ObservableObject {
     private var task: Task<Void, Never>?
     private var asked = false
     private var loadedFromCache = false
+    /// Filtered once per snapshot/exclusion change, not on every SwiftUI body pass.
+    private var visibleGames: [SteamLibraryGame] = []
 
     init(client: SteamLibraryClient = .shared) {
         self.client = client
@@ -363,6 +365,7 @@ final class SteamLibraryModel: ObservableObject {
         if let cached = client.cachedSnapshot(matching: usernameInput) {
             snapshot = cached
             loadedFromCache = true
+            rebuildVisibleGames()
             setLoadedStatus(cached, cached: true)
         }
     }
@@ -375,8 +378,10 @@ final class SteamLibraryModel: ObservableObject {
 
     /// `Your Games` is only real, owned Steam games; family-shared copies and
     /// games added/unlocked by macSteam are filtered out.
-    var games: [SteamLibraryGame] {
-        (snapshot?.games ?? []).filter { game in
+    var games: [SteamLibraryGame] { visibleGames }
+
+    private func rebuildVisibleGames() {
+        visibleGames = (snapshot?.games ?? []).filter { game in
             !game.isFamilyShared && !excludedAppIDs.contains(game.appID)
         }
     }
@@ -384,6 +389,7 @@ final class SteamLibraryModel: ObservableObject {
     func updateExcludedAppIDs(_ ids: Set<Int>) {
         guard excludedAppIDs != ids else { return }
         excludedAppIDs = ids
+        rebuildVisibleGames()
         if let snapshot, errorMessage == nil, !isLoading {
             setLoadedStatus(snapshot, cached: loadedFromCache)
         }
@@ -422,6 +428,7 @@ final class SteamLibraryModel: ObservableObject {
                 guard !Task.isCancelled else { return }
                 self.snapshot = loaded
                 self.loadedFromCache = false
+                self.rebuildVisibleGames()
                 self.setLoadedStatus(loaded, cached: false)
                 self.isLoading = false
             } catch {

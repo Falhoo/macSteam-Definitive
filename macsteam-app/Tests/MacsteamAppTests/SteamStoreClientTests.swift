@@ -51,4 +51,34 @@ final class SteamStoreClientTests: XCTestCase {
         """
         XCTAssertNil(SteamStoreClient.appDetailsHeaderURL(Data(disallowed.utf8), appID: 2215200))
     }
+
+    func testArtworkGateBoundsConcurrentDecodeWork() async {
+        actor Probe {
+            private var active = 0
+            private var peak = 0
+            func enter() {
+                active += 1
+                peak = max(peak, active)
+            }
+            func leave() { active -= 1 }
+            func maximum() -> Int { peak }
+        }
+
+        let gate = StoreArtworkGate(limit: 2)
+        let probe = Probe()
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<6 {
+                group.addTask {
+                    guard await gate.acquire() else { return }
+                    await probe.enter()
+                    try? await Task.sleep(for: .milliseconds(15))
+                    await probe.leave()
+                    await gate.release()
+                }
+            }
+        }
+        let peak = await probe.maximum()
+        XCTAssertGreaterThan(peak, 0)
+        XCTAssertLessThanOrEqual(peak, 2)
+    }
 }

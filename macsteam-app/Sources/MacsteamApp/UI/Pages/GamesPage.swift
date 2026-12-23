@@ -374,9 +374,6 @@ struct GamesPage: View {
         })
         .contextMenu {
             Button("Properties…") { apps.openProperties(appID: gameID) }
-            if apps.canOpenOnlineFix(gameID) {
-                Button("OnlineFix…") { apps.openInOnlineFixManager(appID: gameID) }
-            }
             Divider()
             Button(apps.removeTitle(for: [gameID]), role: .destructive) {
                 apps.remove([gameID])
@@ -684,12 +681,6 @@ struct GamesPage: View {
                         apps.openProperties(appID: appID)
                     }
                     .buttonStyle(.glass)
-                    if apps.canOpenOnlineFix(appID) {
-                        Button("OnlineFix…", systemImage: "network") {
-                            apps.openInOnlineFixManager(appID: appID)
-                        }
-                        .buttonStyle(.glass)
-                    }
                     Spacer(minLength: 8)
                     Button("Remove from Library…", systemImage: "trash", role: .destructive) {
                         apps.remove([appID])
@@ -802,13 +793,6 @@ private struct OnlineFixLibraryCard: View {
                     }
                     .buttonStyle(.glass)
                     .disabled(status?.fixInstalled != true || busy)
-                    Button("Open in OnlineFix Manager…") {
-                        OnlineFixEmbed.prepareGame(appID: appID, name: name)
-                        NotificationCenter.default.post(name: OnlineFixHandoff.notification, object: nil,
-                                                        userInfo: [OnlineFixHandoff.appIDKey: appID])
-                        NSApp.activate(ignoringOtherApps: true)
-                    }
-                    .buttonStyle(.glass)
                     if busy { ProgressView().controlSize(.small) }
                     Spacer(minLength: 8)
                 }

@@ -802,14 +802,6 @@ final class StoreModel: ObservableObject {
         }
     }
 
-    func openOnlineFixManager(appID: Int, name: String) {
-        OnlineFixEmbed.prepareGame(appID: appID, name: name)
-        NotificationCenter.default.post(
-            name: OnlineFixHandoff.notification, object: nil,
-            userInfo: [OnlineFixHandoff.appIDKey: appID])
-        NSApp.activate(ignoringOtherApps: true)
-    }
-
     // MARK: LuaTools fixes
 
     func refreshLuaFixes(appID: Int) {
@@ -1498,10 +1490,11 @@ struct StoreArtImage: View {
     @State private var loadedKey: String?
 
     var body: some View {
+        let shown = image ?? cachedImage
         ZStack {
             Rectangle().fill(.primary.opacity(0.07))
-            if let image {
-                Image(nsImage: image)
+            if let shown {
+                Image(nsImage: shown)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
                     .transition(.opacity)
@@ -1521,31 +1514,43 @@ struct StoreArtImage: View {
         .task(id: urlString) { await load() }
     }
 
+    private var cachedImage: NSImage? {
+        guard let key = urlString, !key.isEmpty else { return nil }
+        return StoreArtLoader.cachedImage(for: key, targetWidth: targetWidth)
+    }
+
     private func load() async {
         let key = urlString
         if loadedKey == key, image != nil { return }
+        if loadedKey != key { image = nil }
         loadedKey = key
-        image = nil
         guard let key, !key.isEmpty else { return }
-        var source = key
-        var usedCache = false
-        if let appID, appID > 0,
-           let cached = await SteamStoreClient.shared.cachedHeaderURL(for: appID) {
-            source = cached
-            usedCache = true
+        if let cached = StoreArtLoader.cachedImage(for: key, targetWidth: targetWidth) {
+            image = cached
+            return
         }
-        var data = await SteamStoreClient.shared.imageData(for: source)
+
+        // Try the URL the caller already has first. For most cards it is final,
+        // so a scroll costs one cache lookup instead of an extra metadata hop.
+        // Only a missing legacy `/header.jpg` falls through to hashed art.
+        var data = await SteamStoreClient.shared.imageData(for: key)
         if data == nil, let appID, appID > 0 {
-            let resolved = usedCache
-                ? await SteamStoreClient.shared.refreshHeaderURL(for: appID)
-                : await SteamStoreClient.shared.resolvedHeaderURL(for: appID, fallback: nil)
-            if let resolved, resolved != source {
-                source = resolved
-                data = await SteamStoreClient.shared.imageData(for: source)
+            if let cached = await SteamStoreClient.shared.cachedHeaderURL(for: appID) {
+                if cached != key {
+                    data = await SteamStoreClient.shared.imageData(for: cached)
+                }
+                if data == nil,
+                   let refreshed = await SteamStoreClient.shared.refreshHeaderURL(for: appID) {
+                    data = await SteamStoreClient.shared.imageData(for: refreshed)
+                }
+            } else if let resolved = await SteamStoreClient.shared.resolvedHeaderURL(
+                for: appID, fallback: nil),
+                resolved != key {
+                data = await SteamStoreClient.shared.imageData(for: resolved)
             }
         }
         guard !Task.isCancelled, loadedKey == key, let data else { return }
-        let decoded = await StoreArtLoader.decodeAsync(data, targetWidth: targetWidth)
+        let decoded = await StoreArtLoader.decodeAsync(data, targetWidth: targetWidth, cacheKey: key)
         guard !Task.isCancelled, loadedKey == key else { return }
         image = decoded
     }

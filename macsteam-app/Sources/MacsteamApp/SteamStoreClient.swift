@@ -26,8 +26,21 @@ actor SteamStoreClient {
     private var metaCache: [Int: MetaRecord] = [:]
     private var metaLoaded = false
     private var headerMisses: Set<Int> = []
+    private var headerResolutions: [Int: Task<String?, Never>] = [:]
+    private var metaDirty = false
+    private var metaSaveTask: Task<Void, Never>?
 
-    private var inFlightImages: [String: Task<Data?, Never>] = [:]
+    private enum ImageFetchResult: Sendable {
+        case success(Data)
+        case notFound
+        case transientFailure
+    }
+
+    private var inFlightImages: [String: Task<ImageFetchResult, Never>] = [:]
+    /// Missing URLs stay out of the queue briefly so scrolling grids do not retry
+    /// the same 404 header over and over while their resolved hashed URL loads.
+    private var failedImageURLs: [String: Date] = [:]
+    private static let imageFailureTTL: TimeInterval = 10 * 60
     // Scroll-time lookups must stay in memory. Disk reads are moved off the
     // main actor, and the cache keeps recently shown Store artwork hot.
     private var memoryImages: [String: Data] = [:]
@@ -74,6 +87,25 @@ actor SteamStoreClient {
         Self.writeAtomically(data, to: metaFile)
     }
 
+    /// Coalesces metadata writes when many cards resolve one header each while
+    /// scrolling; encoding and writing the whole cache per card blocked the actor.
+    private func scheduleMetaSave() {
+        metaDirty = true
+        guard metaSaveTask == nil else { return }
+        metaSaveTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard let self, !Task.isCancelled else { return }
+            await self.flushMetaSave()
+        }
+    }
+
+    private func flushMetaSave() {
+        metaSaveTask = nil
+        guard metaDirty else { return }
+        metaDirty = false
+        saveMetaCache()
+    }
+
     // MARK: - Name + header resolution
 
     func resolve(appIDs: [Int]) async -> [Int: StoreAppInfo] {
@@ -106,7 +138,7 @@ actor SteamStoreClient {
                 continue
             }
         }
-        saveMetaCache()
+        scheduleMetaSave()
         return result
     }
 
@@ -174,22 +206,41 @@ actor SteamStoreClient {
         if let cached = cachedHeaderURL(for: appID) { return cached }
         loadMetaCacheIfNeeded()
         if headerMisses.contains(appID) { return fallback }
+        if let running = headerResolutions[appID] {
+            return await running.value ?? fallback
+        }
 
+        let task = Task<String?, Never> { [weak self] in
+            guard let self else { return nil }
+            return await self.resolveHeaderURLOverNetwork(for: appID)
+        }
+        headerResolutions[appID] = task
+        let resolved = await task.value
+        headerResolutions[appID] = nil
+        return resolved ?? fallback
+    }
+
+    private func resolveHeaderURLOverNetwork(for appID: Int) async -> String? {
+        guard await StoreArtworkGate.metadata.acquire() else { return nil }
         let infos = await resolve(appIDs: [appID])
-        if let header = infos[appID]?.headerURL, !header.isEmpty { return header }
-
-        if let header = await detailsHeaderURL(appID) {
+        let getItemsHeader = infos[appID]?.headerURL
+        var result: String?
+        if let getItemsHeader, !getItemsHeader.isEmpty {
+            result = getItemsHeader
+        } else if let header = await detailsHeaderURL(appID) {
             let base = infos[appID] ?? metaCache[appID]?.info
             metaCache[appID] = MetaRecord(
                 info: StoreAppInfo(name: base?.name ?? "", headerURL: header,
                                    isDLC: base?.isDLC ?? false,
                                    parentAppID: base?.parentAppID),
                 fetchedAt: Date())
-            saveMetaCache()
-            return header
+            scheduleMetaSave()
+            result = header
+        } else {
+            headerMisses.insert(appID)
         }
-        headerMisses.insert(appID)
-        return fallback
+        await StoreArtworkGate.metadata.release()
+        return result
     }
 
     /// Drops a cached header that failed to download and asks Steam again.
@@ -235,32 +286,50 @@ actor SteamStoreClient {
             touchMemoryImage(headerURL)
             return cached
         }
+        if let failed = failedImageURLs[headerURL],
+           Date().timeIntervalSince(failed) < Self.imageFailureTTL {
+            return nil
+        }
 
-        if let existing = inFlightImages[headerURL] { return await existing.value }
+        if let existing = inFlightImages[headerURL] {
+            switch await existing.value {
+            case .success(let data): return data
+            case .notFound, .transientFailure: return nil
+            }
+        }
 
         let cacheFile = artworkDir.appendingPathComponent(Self.cacheKey(headerURL) + ".jpg")
-        let task = Task<Data?, Never> { [session] in
+        let task = Task<ImageFetchResult, Never> { [session] in
             // Disk cache reads run inside this task, never on the UI actor.
             if let data = try? Data(contentsOf: cacheFile) {
                 try? FileManager.default.setAttributes([.modificationDate: Date()],
                                                        ofItemAtPath: cacheFile.path)
-                return data
+                return .success(data)
             }
             do {
                 let (data, response) = try await session.data(from: remote)
-                guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-                      !data.isEmpty else { return nil }
+                guard let http = response as? HTTPURLResponse else { return .transientFailure }
+                guard http.statusCode == 200, !data.isEmpty else { return .notFound }
                 Self.writeAtomically(data, to: cacheFile)
-                return data
+                return .success(data)
             } catch {
-                return nil
+                return .transientFailure
             }
         }
         inFlightImages[headerURL] = task
-        let data = await task.value
+        let result = await task.value
         inFlightImages[headerURL] = nil
-        if let data { storeMemoryImage(data, for: headerURL) }
-        return data
+        switch result {
+        case .success(let data):
+            failedImageURLs.removeValue(forKey: headerURL)
+            storeMemoryImage(data, for: headerURL)
+            return data
+        case .notFound:
+            failedImageURLs[headerURL] = Date()
+            return nil
+        case .transientFailure:
+            return nil
+        }
     }
 
     private func storeMemoryImage(_ data: Data, for url: String) {
@@ -338,6 +407,56 @@ actor SteamStoreClient {
     }
 }
 
+/// Bounds concurrent background work started by scrolling grids so a burst of
+/// visible cards cannot swamp the main thread or the metadata endpoint.
+actor StoreArtworkGate {
+    static let metadata = StoreArtworkGate(limit: 4)
+    static let decode = StoreArtworkGate(limit: 6)
+
+    private let limit: Int
+    private var active = 0
+    private var waiters: [(id: UUID, continuation: CheckedContinuation<Bool, Never>)] = []
+
+    init(limit: Int) {
+        self.limit = max(1, limit)
+    }
+
+    func acquire() async -> Bool {
+        if Task.isCancelled { return false }
+        if active < limit {
+            active += 1
+            return true
+        }
+        let id = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume(returning: false)
+                } else {
+                    waiters.append((id, continuation))
+                }
+            }
+        } onCancel: {
+            Task { await self.cancelWaiter(id) }
+        }
+    }
+
+    private func cancelWaiter(_ id: UUID) {
+        guard let index = waiters.firstIndex(where: { $0.id == id }) else { return }
+        let waiter = waiters.remove(at: index)
+        waiter.continuation.resume(returning: false)
+    }
+
+    func release() {
+        active = max(0, active - 1)
+        while active < limit, !waiters.isEmpty {
+            let waiter = waiters.removeFirst()
+            active += 1
+            waiter.continuation.resume(returning: true)
+        }
+    }
+}
+
 @MainActor
 final class StoreArtLoader {
     private struct ImageJob {
@@ -382,7 +501,8 @@ final class StoreArtLoader {
                 let image: NSImage?
                 if let data {
                     image = job.targetWidth > 0
-                        ? await StoreArtLoader.decodeAsync(data, targetWidth: job.targetWidth)
+                        ? await StoreArtLoader.decodeAsync(data, targetWidth: job.targetWidth,
+                                                           cacheKey: job.headerURL)
                         : NSImage(data: data)
                 } else {
                     image = nil
@@ -457,21 +577,53 @@ final class StoreArtLoader {
         }
     }
 
+    /// Synchronous cache hit for a scroll or a returning card, before any task
+    /// or network work is started.
+    static func cachedImage(for url: String, targetWidth: CGFloat) -> NSImage? {
+        decodedCache.object(forKey: urlCacheKey(url, targetWidth: targetWidth))
+    }
+
+    private static func urlCacheKey(_ url: String, targetWidth: CGFloat) -> NSString {
+        "w\(Int(targetWidth.rounded())):\(url)" as NSString
+    }
+
+    private static func cacheCost(_ image: NSImage) -> Int {
+        Int(max(1, image.size.width * image.size.height * 4))
+    }
+
     /// Decodes and downsamples on a background thread and caches by exact
     /// URL + width (the Store grid and detail view both ask for the same art).
+    /// Simultaneous decodes are bounded and identical cards share one task.
     @MainActor
-    static func decodeAsync(_ data: Data, targetWidth: CGFloat) async -> NSImage? {
-        let cacheKey = "\(targetWidth):\(SteamStoreClient.artworkCacheKey(data))"
-        if let cached = decodedCache.object(forKey: cacheKey as NSString) { return cached }
-        let image = await Task.detached(priority: .userInitiated) {
-            decode(data, targetWidth: targetWidth) ?? NSImage(data: data)
-        }.value
+    static func decodeAsync(_ data: Data, targetWidth: CGFloat,
+                            cacheKey urlKey: String? = nil) async -> NSImage? {
+        if let urlKey, let cached = cachedImage(for: urlKey, targetWidth: targetWidth) {
+            return cached
+        }
+        let dataKey = "\(targetWidth):\(SteamStoreClient.artworkCacheKey(data))"
+        let cacheKey: NSString = urlKey.map { urlCacheKey($0, targetWidth: targetWidth) }
+            ?? (dataKey as NSString)
+        if let cached = decodedCache.object(forKey: cacheKey) { return cached }
+        if let running = decodingImages[cacheKey as String] { return await running.value }
+
+        let task = Task<NSImage?, Never> {
+            guard await StoreArtworkGate.decode.acquire() else { return nil }
+            let image = await Task.detached(priority: .userInitiated) {
+                decode(data, targetWidth: targetWidth) ?? NSImage(data: data)
+            }.value
+            await StoreArtworkGate.decode.release()
+            return image
+        }
+        decodingImages[cacheKey as String] = task
+        let image = await task.value
+        decodingImages[cacheKey as String] = nil
         if let image {
-            let cost = Int(max(1, image.size.width * image.size.height * 4))
-            decodedCache.setObject(image, forKey: cacheKey as NSString, cost: cost)
+            decodedCache.setObject(image, forKey: cacheKey, cost: cacheCost(image))
         }
         return image
     }
+
+    private static var decodingImages: [String: Task<NSImage?, Never>] = [:]
 
     private static let decodedCache: NSCache<NSString, NSImage> = {
         let cache = NSCache<NSString, NSImage>()

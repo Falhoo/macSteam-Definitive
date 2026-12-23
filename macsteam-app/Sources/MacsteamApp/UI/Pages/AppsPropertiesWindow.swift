@@ -259,14 +259,6 @@ final class AppsPropertiesModel: ObservableObject {
         }
     }
 
-    func openInManager() {
-        OnlineFixEmbed.prepareGame(appID: appID, name: gameName)
-        NotificationCenter.default.post(
-            name: OnlineFixHandoff.notification, object: nil,
-            userInfo: [OnlineFixHandoff.appIDKey: appID])
-        NSApp.activate(ignoringOtherApps: true)
-    }
-
     // MARK: LuaTools fixes
 
     func refreshLuaFixes() {
@@ -547,8 +539,6 @@ struct AppsPropertiesView: View {
                     ProgressView().controlSize(.small)
                 }
                 Spacer()
-                Button("Open in OnlineFix Manager…") { model.openInManager() }
-                    .buttonStyle(.glass)
             }
 
             if let progress = model.onlineInstallProgress {

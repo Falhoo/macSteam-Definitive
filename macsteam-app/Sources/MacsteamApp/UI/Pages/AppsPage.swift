@@ -4,7 +4,6 @@
 // double-click for Properties, the OnlineFix hand-off and the art size slider.
 import AppKit
 import Combine
-import OnlineFixApp
 import GlassUI
 import SwiftUI
 
@@ -345,22 +344,6 @@ final class AppsModel: ObservableObject {
         propertiesWindows[appID] = controller
         controller.showWindow(nil)
         controller.window?.makeKeyAndOrderFront(nil)
-    }
-
-    /// OnlineFix… is offered for a listed game (not a nested DLC), and never for
-    /// Spacewar (480) itself.
-    func canOpenOnlineFix(_ appID: Int) -> Bool {
-        game(appID) != nil && (1...0xffffff).contains(appID) && appID != 480
-    }
-
-    /// Opens the game in the merged OnlineFix Manager, which owns the list, the
-    /// game-file fixes and the per-game routing settings.
-    func openInOnlineFixManager(appID: Int) {
-        OnlineFixEmbed.prepareGame(appID: appID, name: displayName(for: appID))
-        NotificationCenter.default.post(
-            name: OnlineFixHandoff.notification, object: nil,
-            userInfo: [OnlineFixHandoff.appIDKey: appID])
-        NSApp.activate(ignoringOtherApps: true)
     }
 
     // MARK: Row size
