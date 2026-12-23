@@ -91,4 +91,19 @@ final class NotProtonCompatibilityTests: XCTestCase {
         XCTAssertEqual(options,
                        "D3DM_MAX_FPS=60 WINEDLLOVERRIDES=\"d3d9=n,b;custom=n;OnlineFix64=n;SteamOverlay64=n;winmm=n,b;dnet=n;steam_api64=n;winhttp=n,b\" %command% -windowed --custom \"some arg\"")
     }
+
+    func testOnlineFixLaunchOptionsClearLeavesNoBareCommandAndKeepsOtherSettings() {
+        let entries = ["OnlineFix64=n", "SteamOverlay64=n", "winmm=n,b", "dnet=n",
+                       "steam_api64=n", "winhttp=n,b"]
+        XCTAssertEqual(
+            LaunchOptions.clearingEnvironment(
+                "WINEDLLOVERRIDES", entries: entries,
+                from: "WINEDLLOVERRIDES=\"OnlineFix64=n;SteamOverlay64=n;winmm=n,b;dnet=n;steam_api64=n;winhttp=n,b\" %command%"),
+            "")
+        XCTAssertEqual(
+            LaunchOptions.clearingEnvironment(
+                "WINEDLLOVERRIDES", entries: entries,
+                from: "NOTPROTON_MGF_GAME_FIX=1 WINEDLLOVERRIDES=\"OnlineFix64=n;SteamOverlay64=n;winmm=n,b;dnet=n;steam_api64=n;winhttp=n,b\" %command% -windowed"),
+            "NOTPROTON_MGF_GAME_FIX=1 %command% -windowed")
+    }
 }

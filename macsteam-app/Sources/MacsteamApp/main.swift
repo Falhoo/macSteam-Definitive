@@ -87,6 +87,7 @@ if let index = CommandLine.arguments.firstIndex(of: "--onlinefix-uninstall"),
        CommandLine.arguments.count > nameIndex + 1 {
         name = CommandLine.arguments[nameIndex + 1]
     }
+    OnlineFixLaunchOptions.installBridge()
     Task { @MainActor in
         let removed = await OnlineFixCommand.uninstallGame(appID: appID, name: name)
         guard removed == 0 else { exit(removed) }
@@ -272,6 +273,7 @@ if CommandLine.arguments.contains("--mgf-agent") {
 if CommandLine.arguments.contains("--hubcap-store-bridge") {
     // Do not create NSApplication here: registering the invisible helper with
     // Launch Services makes it look like the config window is already open.
+    OnlineFixLaunchOptions.installBridge()
     let bridge = HubcapStoreBridge()
     Task { await bridge.run(); exit(EXIT_SUCCESS) }
     dispatchMain()

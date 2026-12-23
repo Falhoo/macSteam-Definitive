@@ -82,6 +82,11 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
     await flush();
     let button = p.host.children[0].querySelector('button');
     assert.equal(button.querySelector('span').textContent, 'Add to library');
+    const initialLibrary = p.host.children[0].querySelectorAll('button')
+        .find(b => b.children[0].textContent === 'Open in Library');
+    assert.ok(initialLibrary, 'the card carries the library action once built');
+    assert.equal(initialLibrary.style.display, 'none',
+        'Open in Library is hidden before the game has been added');
     assert.equal(p.host.children.length, 2, 'macSteam card is added above the untouched Steam purchase card');
     assert.equal(p.host.children[1].children[0], p.title, 'original game title retained');
     assert.equal(p.host.children[1].children[1], p.platforms, 'original platform icons retained');
@@ -108,6 +113,10 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
     const closed = page('https://store.steampowered.com/app/621/');
     closed.reply({ configured: false, ready: false }); await flush();
     button = closed.host.children[0].querySelector('button');
+    const closedBeforeAdd = closed.host.children[0].querySelectorAll('button')
+        .find(b => b.children[0].textContent === 'Open in Library');
+    assert.equal(closedBeforeAdd.style.display, 'none',
+        'a game that has not been added does not offer Open in Library');
     const closedAdd = button.listeners.click({ preventDefault() {}, stopImmediatePropagation() {} });
     closed.reply({ configured: true, ready: false }); await closedAdd; await flush();
     assert.equal(button.style.display, 'none', 'configured-only game hides Add/Install');
@@ -138,8 +147,10 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
     assert.equal(library.listeners.mousedown({ stopPropagation() {} }), undefined,
         'the library action keeps its click from reaching the purchase container');
     const restartStyles = p.context.document.head.children.find(e => e.id === 'macsteam-restart-btn-style')?.textContent || '';
-    assert.match(restartStyles, /\.macsteam-library-action\{display:inline-block!important;padding:1px!important;vertical-align:top!important;\}/,
+    assert.match(restartStyles, /\.macsteam-library-action\{display:inline-block;padding:1px!important;vertical-align:top!important;\}/,
         'the library button uses the same top-aligned outer box as Steam’s green action');
+    assert.equal(/\.macsteam-library-action\{[^}]*display\s*:\s*inline-block\s*!important/.test(restartStyles), false,
+        'the stylesheet never overrides the button’s inline display:none when it is hidden');
     assert.match(restartStyles, /\.macsteam-library-action>span\{box-sizing:border-box!important;padding:0 22px!important;\}/,
         'extra horizontal padding makes room for the longer label while keeping its height');
     assert.equal(/\.btn_green_steamui[^}]*\{[^}]*background/.test(restartStyles), false,
@@ -158,6 +169,11 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
         .find(b => b.children[0].textContent === 'Remove from Steam');
     assert.ok(remove, 'the card offers “Remove from Steam”');
     assert.notEqual(remove.style.display, 'none', 'the remove button is shown for a game macSteam added');
+    const beforeRemoveRestart = p.host.children[0].querySelectorAll('button')
+        .find(b => b.children[0].textContent === 'Restart Steam');
+    assert.ok(beforeRemoveRestart, 'the card carries a restart action');
+    assert.equal(beforeRemoveRestart.style.display, 'none',
+        'the restart action is hidden before a removal');
     const removing = remove.listeners.click({ preventDefault() {}, stopImmediatePropagation() {} });
     await flush();
     assert.equal(p.requests.at(-1).action, 'remove', 'the button asks macSteam to remove the game');
@@ -167,6 +183,18 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
         && c.textContent.startsWith('Removed from macSteam')), 'the card says the game was removed');
 
     assert.equal(library.style.display, 'none', 'the library button hides after removal');
+
+    const restartSteam = p.host.children[0].querySelectorAll('button')
+        .find(b => b.children[0].textContent === 'Restart Steam');
+    assert.ok(restartSteam, 'the card offers Restart Steam after a removal');
+    assert.notEqual(restartSteam.style.display, 'none',
+        'the restart button is shown after removing the game');
+    const restarting = restartSteam.listeners.click({ preventDefault() {}, stopImmediatePropagation() {} });
+    assert.equal(p.requests.at(-1).action, 'restart-plain',
+        'the restart button asks for a plain Steam restart');
+    assert.equal(restartSteam.disabled, true, 'a second click cannot ask for another restart');
+    p.reply({ restarting: true }); await restarting; await flush();
+    assert.equal(restartSteam.querySelector('span').textContent, 'Restart Steam');
 
     // A game that was already in the library when the page opened gets the same
     // Open in Library button as one added on this page.
@@ -222,5 +250,5 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
     home.location.pathname = '/app/1234567/'; home.mutation();
     assert.equal(home.requests[0].appID, 1234567);
     home.reply({ ready: false }); await flush();
-    console.log('Store UI: passed (Add → Install, installed card keeps its hub, native install URL, duplicate clicks, errors, reinjection, navigation, origin, Open in Library)');
+    console.log('Store UI: passed (Add → Install, installed card keeps its hub, native install URL, duplicate clicks, errors, reinjection, navigation, origin, Open in Library, Restart after remove)');
 })().catch(error => { console.error(error); process.exit(1); });

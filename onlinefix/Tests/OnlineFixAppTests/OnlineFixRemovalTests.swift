@@ -189,6 +189,7 @@ struct OnlineFixRemovalTests {
         report.environmentKeys = ["ONLINEFIX_SIG"]
         report.clearedConfig = true
         report.clearedOverrides = [2644470]
+        report.clearedLaunchOptions = [2644470]
         report.restoredPhoton = ["/game/metadata"]
 
         let summary = report.summary
@@ -196,6 +197,48 @@ struct OnlineFixRemovalTests {
         #expect(summary.contains("onlinefix.dylib"))
         #expect(summary.contains("ONLINEFIX_SIG"))
         #expect(summary.contains("2644470"))
+        #expect(summary.contains("Steam launch options cleared"))
         #expect(summary.contains("left alone"))
+    }
+
+    @Test
+    func theOnlineFixLaunchOptionsAreClearedAndOtherArgumentsStay() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("removal-launch-options-\(UUID().uuidString)",
+                                    isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let config = root.appendingPathComponent("userdata/123456/config/localconfig.vdf")
+        try FileManager.default.createDirectory(at: config.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        let text = """
+        "UserLocalConfigStore"
+        {
+        \t"Software"
+        \t{
+        \t\t"Valve"
+        \t\t{
+        \t\t\t"Steam"
+        \t\t\t{
+        \t\t\t\t"apps"
+        \t\t\t\t{
+        \t\t\t\t\t"2644470"
+        \t\t\t\t\t{
+        \t\t\t\t\t\t"LaunchOptions"\t\t"%command% -windowed"
+        \t\t\t\t\t}
+        \t\t\t\t}
+        \t\t\t}
+        \t\t}
+        \t}
+        }
+        """
+        try Data(text.utf8).write(to: config)
+        _ = LaunchOptionsStore.apply(appID: 2644470,
+                                     assignments: WineOverride.launchAssignments,
+                                     steamRoot: root)
+        #expect(OnlineFixRemoval.clearLaunchOptions(appID: 2644470, steamRoot: root))
+        #expect(LaunchOptionsStore.current(appID: 2644470, steamRoot: root)
+                == "%command% -windowed")
+        // A second pass changes nothing and says so.
+        #expect(!OnlineFixRemoval.clearLaunchOptions(appID: 2644470, steamRoot: root))
     }
 }

@@ -142,6 +142,9 @@ enum LaunchOptionsStore {
             words[index] = prefix + shellValue(
                 list.map { "\($0.0)=\($0.1)" }.joined(separator: ";"))
         }
+        // A bare `%command%` is Steam's placeholder, not a startup parameter.
+        // When taking the fix out leaves nothing else, leave the field empty.
+        if words == ["%command%"] { return "" }
         return words.joined(separator: " ")
     }
 
@@ -230,6 +233,14 @@ enum LaunchOptionsStore {
         let dirs = (try? Paths.fm.contentsOfDirectory(at: userdata,
                                                        includingPropertiesForKeys: nil)) ?? []
         return dirs.map { $0.appendingPathComponent("config/localconfig.vdf") }
+    }
+
+    static func current(appID: Int, steamRoot: URL = Paths.steamSupport) -> String? {
+        for file in configFiles(in: steamRoot) {
+            guard let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
+            if let value = current(appID: appID, in: text) { return value }
+        }
+        return nil
     }
 
     static func current(appID: Int, in text: String) -> String? {

@@ -638,17 +638,28 @@ enum FixService {
 
     // MARK: - Uninstall and diagnosis
 
-    /// Puts the game's own files back from the pack, and removes it.
-    static func uninstall(appID: Int, name: String) throws -> Int {
+    /// Puts the game's own files back from the pack, removes it, and clears the
+    /// launch options the fix added.
+    static func uninstall(appID: Int, name: String) async throws -> Int {
         guard let folder = Store.gameFolder(for: appID, name: name) else {
             throw ManagerError("Install \(name) in Steam first.")
         }
-        let recipe = FixPack.read(in: folder)
-        let assignments = recipe.map { launchAssignments(recipe: $0, folder: folder) } ?? []
+        let assignments = launchAssignmentsForRemoval(appID: appID, name: name)
         let removed = try FixPack.undo(in: folder)
-        clearLaunchOverrides(appID: appID, assignments: assignments)
+        _ = await clearLaunchOverrides(appID: appID, assignments: assignments)
         PluginOverrides.clear(appID: appID)
         return removed
+    }
+
+    /// The DLL override assignments a fix wrote, including the standard list for
+    /// an older fix record whose pack recipe is gone. A native Mac pack wrote no
+    /// Wine launch options, so there is nothing to clear for it.
+    static func launchAssignmentsForRemoval(appID: Int, name: String) -> [String] {
+        guard let folder = Store.gameFolder(for: appID, name: name),
+              let recipe = FixPack.read(in: folder) else {
+            return WineOverride.launchAssignments
+        }
+        return launchAssignments(recipe: recipe, folder: folder)
     }
 
     /// Re-applies the launch options for a fix that is already installed, so a
@@ -1031,17 +1042,16 @@ enum FixService {
         try? FixPack.write(recipe, in: folder)
     }
 
-    private static func clearLaunchOverrides(appID: Int, assignments: [String]) {
-        guard !assignments.isEmpty else { return }
-        guard let clearer = OnlineFixLaunchBridge.clearer else {
-            _ = LaunchOptionsStore.clear(appID: appID, assignments: assignments)
-            return
-        }
-        Task.detached(priority: .utility) {
+    /// Removes the fix's DLL names from Steam's launch options and waits for the
+    /// live client when the host bridge is available, so the old line cannot be
+    /// written back on quit. The config file is always updated too.
+    @discardableResult
+    static func clearLaunchOverrides(appID: Int, assignments: [String]) async -> Bool {
+        guard !assignments.isEmpty else { return true }
+        if let clearer = OnlineFixLaunchBridge.clearer {
             let cleared = await clearer(appID, assignments)
-            if !cleared {
-                _ = LaunchOptionsStore.clear(appID: appID, assignments: assignments)
-            }
+            if cleared { return true }
         }
+        return LaunchOptionsStore.clear(appID: appID, assignments: assignments)
     }
 }

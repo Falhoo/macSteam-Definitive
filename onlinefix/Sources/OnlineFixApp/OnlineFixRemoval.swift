@@ -11,12 +11,14 @@
 //     own install wrote,
 //   * the files each fix put in a game folder, with the game's own files put back,
 //   * the Photon patches it applied to a game's own files,
-//   * the DLL overrides it wrote into each game's Wine prefix.
+//   * the DLL overrides it wrote into each game's Wine prefix,
+//   * the OnlineFix DLL overrides in Steam's per-game launch options.
 //
 // What it deliberately leaves alone: macsteam.dylib, cloud_redirect.dylib,
 // notproton.dylib, the injection list, the Steam update block, the signatures, the
-// notproton runners, launchers and prefixes, and Steam's own compatibility and
-// launch settings. Steam runs exactly as it did, just with no game routed.
+// notproton runners, launchers and prefixes, and each game's own compatibility,
+// launch arguments and unrelated launch-option overrides. Steam runs exactly as it
+// did, just with no game routed.
 import Foundation
 
 enum OnlineFixRemoval {
@@ -46,6 +48,8 @@ enum OnlineFixRemoval {
         var movedFiles: [String] = []
         /// The games whose Wine prefix had OnlineFix's DLL overrides taken out.
         var clearedOverrides: [Int] = []
+        /// The games whose Steam launch options had OnlineFix's overrides taken out.
+        var clearedLaunchOptions: [Int] = []
         /// Things that could not be done, in words.
         var failures: [String] = []
 
@@ -77,6 +81,10 @@ enum OnlineFixRemoval {
             if !clearedOverrides.isEmpty {
                 lines.append("Wine DLL overrides cleared for "
                     + clearedOverrides.map(String.init).joined(separator: ", ") + ".")
+            }
+            if !clearedLaunchOptions.isEmpty {
+                lines.append("Steam launch options cleared for "
+                    + clearedLaunchOptions.map(String.init).joined(separator: ", ") + ".")
             }
             lines.append("macSteam, NotProton, the runners, the launchers and the Wine "
                 + "prefixes were left alone.")
@@ -162,6 +170,14 @@ enum OnlineFixRemoval {
             if !cleared.isEmpty { report.clearedOverrides.append(game.id) }
         }
 
+        // Take the OnlineFix DLL overrides out of Steam's own launch options for
+        // every game the manager routed, including old records whose fix files
+        // are already gone. Unrelated overrides and arguments stay.
+        let appIDs = Set(file.games.map(\.id)).union(file.fixes.map(\.id)).sorted()
+        for appID in appIDs where clearLaunchOptions(appID: appID) {
+            report.clearedLaunchOptions.append(appID)
+        }
+
         if options.restoreGameFiles {
             // A fix installed twice keeps files its record does not name, and a game
             // removed from My Games keeps them too, so the whole library is looked at.
@@ -171,6 +187,20 @@ enum OnlineFixRemoval {
             }
         }
         return report
+    }
+
+    /// Removes OnlineFix's DLL names from one app's Steam launch options. Returns
+    /// true only when the stored value actually changed, so the report lists the
+    /// games that had something to clear.
+    @discardableResult
+    static func clearLaunchOptions(appID: Int,
+                                   assignments: [String] = WineOverride.launchAssignments,
+                                   steamRoot: URL = Paths.steamSupport) -> Bool {
+        let before = LaunchOptionsStore.current(appID: appID, steamRoot: steamRoot)
+        guard before != nil else { return false }
+        _ = LaunchOptionsStore.clear(appID: appID, assignments: assignments,
+                                      steamRoot: steamRoot)
+        return LaunchOptionsStore.current(appID: appID, steamRoot: steamRoot) != before
     }
 
     // MARK: - State

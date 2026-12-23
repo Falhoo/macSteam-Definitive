@@ -99,6 +99,9 @@ enum LaunchOptions {
             words[index] = prefix + shellValue(
                 list.map { "\($0.0)=\($0.1)" }.joined(separator: ";"))
         }
+        // A bare `%command%` is Steam's placeholder, not a startup parameter.
+        // When taking the fix out leaves nothing else, leave the field empty.
+        if words == ["%command%"] { return "" }
         return words.joined(separator: " ")
     }
 

@@ -97,6 +97,50 @@ struct LaunchOptionsStoreTests {
     }
 
     @Test
+    func clearLeavesNoBareCommandPlaceholderWhenOnlineFixWasItsOnlyOption() throws {
+        let root = try steamRoot()
+        let file = root.appendingPathComponent("userdata/123456/config/localconfig.vdf")
+        var text = try String(contentsOf: file, encoding: .utf8)
+        text = LaunchOptionsStore.setting("%command%", appID: 4001890, in: text)
+        try text.write(to: file, atomically: true, encoding: .utf8)
+
+        _ = LaunchOptionsStore.apply(appID: 4001890,
+                                     assignments: WineOverride.launchAssignments,
+                                     steamRoot: root)
+        #expect(LaunchOptionsStore.clear(appID: 4001890,
+                                        assignments: WineOverride.launchAssignments,
+                                        steamRoot: root))
+        let cleared = try String(contentsOf: file, encoding: .utf8)
+        #expect(LaunchOptionsStore.current(appID: 4001890, in: cleared) == "")
+        #expect(!LaunchOptionsStore.has(appID: 4001890,
+                                        assignments: WineOverride.launchAssignments,
+                                        steamRoot: root))
+    }
+
+    @Test
+    func clearKeepsOtherFixesAndArgumentsAfterOnlineFixOverride() throws {
+        let root = try steamRoot()
+        let file = root.appendingPathComponent("userdata/123456/config/localconfig.vdf")
+        var text = try String(contentsOf: file, encoding: .utf8)
+        let initial = "NOTPROTON_MGF_GAME_FIX=1 D3DM_MAX_FPS=60 "
+            + "WINEDLLOVERRIDES=\"d3d9=n,b;winmm=n,b;custom=n\" "
+            + "%command% -windowed"
+        text = LaunchOptionsStore.setting(initial, appID: 4001890, in: text)
+        try text.write(to: file, atomically: true, encoding: .utf8)
+
+        _ = LaunchOptionsStore.apply(appID: 4001890,
+                                     assignments: WineOverride.launchAssignments,
+                                     steamRoot: root)
+        #expect(LaunchOptionsStore.clear(appID: 4001890,
+                                        assignments: WineOverride.launchAssignments,
+                                        steamRoot: root))
+        let cleared = try String(contentsOf: file, encoding: .utf8)
+        #expect(LaunchOptionsStore.current(appID: 4001890, in: cleared)
+                == "NOTPROTON_MGF_GAME_FIX=1 D3DM_MAX_FPS=60 "
+                + "WINEDLLOVERRIDES=\"d3d9=n,b;custom=n\" %command% -windowed")
+    }
+
+    @Test
     func applyAddsAMissingLaunchOptionsKey() throws {
         let root = try steamRoot()
         let file = root.appendingPathComponent("userdata/123456/config/localconfig.vdf")

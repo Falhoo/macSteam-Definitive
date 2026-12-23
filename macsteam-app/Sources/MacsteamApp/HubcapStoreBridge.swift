@@ -337,6 +337,7 @@ private final class HubcapStorePage {
         // out of the way; the reply goes first, so the card says what is about to
         // happen before the page goes with Steam.
         var mgfAfter: (@Sendable () async -> Void)?
+        var restartAfter: (@Sendable () async -> Void)?
         do {
             // Revalidate the live top frame, including AppID, before any mutation.
             let location = try await call("Runtime.evaluate", ["expression": "location.href", "contextId": context])
@@ -504,6 +505,12 @@ private final class HubcapStorePage {
                     at: Paths.configDir.appendingPathComponent("hubcap-lua")
                         .appendingPathComponent("\(request.appID).lua"))
                 response = installer.status(appID: request.appID, name: request.name ?? "")
+            case "restart-plain":
+                // A plain quit and start, with no page loaded and no achievement
+                // wait: this is what makes Steam drop a removed game. Answer first
+                // so the card can show it before this page goes with Steam.
+                response = ["restarting": true]
+                restartAfter = { await SteamRestarter.restartOnly() }
             case "open-library":
                 let opened = await SteamRestarter.openLibrary(
                     appID: request.appID, name: request.name ?? "")
@@ -530,6 +537,9 @@ private final class HubcapStorePage {
             "expression": "window.__macsteamHubcap?.reply(...\(arguments))"])
         if let mgfAfter {
             Task { await mgfAfter() }
+        }
+        if let restartAfter {
+            Task.detached(priority: .userInitiated) { await restartAfter() }
         }
     }
 
@@ -648,7 +658,7 @@ private final class HubcapStorePage {
         /// True when the player said to install a fix that may not work.
         let confirmed: Bool?
 
-        static let actions: Set<String> = ["status", "add", "remove", "open-library", "fixes", "fix-manifest",
+        static let actions: Set<String> = ["status", "add", "remove", "restart-plain", "open-library", "fixes", "fix-manifest",
                                            "fix-install", "fix-undo", "fix-open",
                                            "fix-permissions",
                                            "onlinefix-probe",

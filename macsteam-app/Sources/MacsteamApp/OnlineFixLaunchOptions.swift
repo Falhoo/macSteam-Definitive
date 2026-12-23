@@ -6,8 +6,25 @@
 // process that starts Wine.
 import AppKit
 import Foundation
+import OnlineFixApp
 
 enum OnlineFixLaunchOptions {
+
+    /// Wires the OnlineFix package's launch-option callbacks to this app. The
+    /// store bridge is a separate headless process and needs the same callbacks
+    /// so a removal there clears Steam's live copy too, not only the file.
+    static func installBridge() {
+        OnlineFixLaunchBridge.writer = { appID, assignments in
+            await OnlineFixLaunchOptions.apply(appID: appID, assignments: assignments)
+        }
+        OnlineFixLaunchBridge.ensurer = { appID, assignments in
+            await OnlineFixLaunchOptions.ensure(appID: appID, assignments: assignments)
+        }
+        OnlineFixLaunchBridge.clearer = { appID, assignments in
+            await OnlineFixLaunchOptions.clear(appID: appID, assignments: assignments)
+        }
+        NSLog("OnlineFixLaunch bridge writer=%d", OnlineFixLaunchBridge.writer == nil ? 0 : 1)
+    }
 
     /// Merges the fix's DLL names into the app's launch options, through Steam
     /// itself so the change survives the client's own config write. Returns true
@@ -79,21 +96,42 @@ enum OnlineFixLaunchOptions {
     }
 
     /// Takes these names back out when the fix is removed, leaving any other
-    /// overrides the player had on the same line.
+    /// overrides the player had on the same line. The live client is updated
+    /// first so its in-memory copy does not write the old line back on quit;
+    /// if Steam refuses, the client is restarted around the file write unless a
+    /// game is running.
     static func clear(appID: Int, assignments: [String]) async -> Bool {
         guard !assignments.isEmpty else { return true }
-        let current = LaunchOptions.current(appID: appID) ?? "%command%"
+        guard let current = LaunchOptions.current(appID: appID), !current.isEmpty else {
+            return true
+        }
         let updated = LaunchOptions.clearingEnvironment(
             "WINEDLLOVERRIDES", entries: assignments, from: current)
+        if updated == current { return true }
         if !steamIsRunning { return LaunchOptions.set(updated, appID: appID) }
-        let ok = await SteamUICompat.setLaunchOptions(appID: appID, options: updated)
-        if !ok { _ = LaunchOptions.set(updated, appID: appID) }
-        return ok
+        if await SteamUICompat.setLaunchOptions(appID: appID, options: updated) {
+            _ = LaunchOptions.set(updated, appID: appID)
+            return true
+        }
+        // Steam's own copy is what its next launch reads, and the file is only
+        // safe to write while the client is down. Do not quit over a running game.
+        guard !aGameIsRunning() else {
+            _ = LaunchOptions.set(updated, appID: appID)
+            return false
+        }
+        _ = Subprocess.run("/usr/bin/open", ["steam://exit"])
+        if !(await waitForExit(seconds: 25)) {
+            Subprocess.killSteam()
+            _ = await waitForExit(seconds: 10)
+        }
+        let written = LaunchOptions.set(updated, appID: appID)
+        _ = Subprocess.run("/usr/bin/open", [Paths.steamApp.path])
+        _ = await waitForStart(seconds: 120)
+        return written && LaunchOptions.current(appID: appID) == updated
     }
 
     private static var steamIsRunning: Bool {
-        !NSRunningApplication.runningApplications(
-            withBundleIdentifier: "com.valvesoftware.steam").isEmpty
+        SteamRestarter.steamIsRunning()
     }
 
     /// A game runs out of `steamapps/common`, so anything started from there means

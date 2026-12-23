@@ -1613,7 +1613,9 @@ final class AppModel: ObservableObject {
         await waitForRefreshToFinish()
         let name = games.first { $0.id == appID }?.name ?? "App \(appID)"
         let record = fixes.first { $0.id == appID }
+        let assignments = FixService.launchAssignmentsForRemoval(appID: appID, name: name)
         let (restored, failure) = await Task.detached(priority: .userInitiated) {
+            () async -> (Int, Optional<String>) in
             var restored = 0
             let folder = Store.gameFolder(for: appID, name: name)
             do {
@@ -1628,9 +1630,15 @@ final class AppModel: ObservableObject {
                 if let folder, FixPack.hasPack(in: folder) {
                     // The pack holds every file the fix wrote and what each one
                     // replaced, so it puts the game back exactly; the old sweep guessed.
-                    restored = try FixService.uninstall(appID: appID, name: name)
-                } else if let record {
-                    restored = try FixInstaller.uninstall(record)
+                    restored = try await FixService.uninstall(appID: appID, name: name)
+                } else {
+                    if let record {
+                        restored = try FixInstaller.uninstall(record)
+                    }
+                    // Older records, and games with only routing left, still need
+                    // the OnlineFix launch options taken out.
+                    _ = await FixService.clearLaunchOverrides(
+                        appID: appID, assignments: assignments)
                 }
                 return (restored, Optional<String>.none)
             } catch {

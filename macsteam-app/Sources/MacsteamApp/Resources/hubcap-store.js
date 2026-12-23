@@ -7,7 +7,7 @@
     let state = 'checking';
     let busy = false;
     let fixBusy = false;
-    let root, button, restartButton, removeButton, message, titlePrefix, fixesRoot, buttonHost, brandSpan;
+    let root, button, libraryButton, restartSteamButton, removeButton, message, titlePrefix, fixesRoot, buttonHost, brandSpan;
     // The player's own Steam licence for the page's app, from the store session.
     let owned = false;
     const ownershipCache = new Map();
@@ -64,6 +64,9 @@
     let onlineReroute = null;
     let onlineBusy = false;
     let openingLibrary = false;
+    let restarting = false;
+    // After a Remove, a plain restart is what makes Steam drop the title.
+    let removedNow = false;
     let resultReady = false;
     // A re-check that finds the same data must not rebuild a card: that would
     // replace the button under the pointer between mousedown and click, and the
@@ -267,7 +270,8 @@
             if (brandSpan) brandSpan.style.display = 'none';
             message.hidden = true;
             if (removeButton) removeButton.style.display = 'none';
-            if (restartButton) restartButton.style.display = 'none';
+            if (libraryButton) libraryButton.style.display = 'none';
+            if (restartSteamButton) restartSteamButton.style.display = 'none';
             return;
         }
         if (brandSpan) brandSpan.style.display = '';
@@ -281,12 +285,19 @@
                 ? 'In your library, added with '
                 : 'Already installed in your library';
             if (brandSpan) brandSpan.style.display = configured ? '' : 'none';
-            message.hidden = true;
+            message.hidden = !message.textContent;
             if (removeButton) removeButton.style.display = configured ? '' : 'none';
-            if (restartButton) {
-                restartButton.style.display = configured ? '' : 'none';
-                const label = restartButton.querySelector('span');
+            // Open in Library belongs only to a game macSteam added, never to
+            // one that was already installed in the player's own library.
+            if (libraryButton) {
+                libraryButton.style.display = configured ? '' : 'none';
+                const label = libraryButton.querySelector('span');
                 if (label && !openingLibrary) label.textContent = 'Open in Library';
+            }
+            if (restartSteamButton) {
+                restartSteamButton.style.display = removedNow ? '' : 'none';
+                const label = restartSteamButton.querySelector('span');
+                if (label && !restarting) label.textContent = 'Restart Steam';
             }
             return;
         }
@@ -298,10 +309,15 @@
         titlePrefix.textContent = state === 'ready' ? 'Ready to install with ' :
             state === 'checking' ? 'Checking Steam library for ' :
             added ? 'Added to your library with ' : 'Add to library with ';
-        if (restartButton) {
-            restartButton.style.display = configured ? '' : 'none';
-            const label = restartButton.querySelector('span');
+        if (libraryButton) {
+            libraryButton.style.display = configured ? '' : 'none';
+            const label = libraryButton.querySelector('span');
             if (label && !openingLibrary) label.textContent = 'Open in Library';
+        }
+        if (restartSteamButton) {
+            restartSteamButton.style.display = removedNow ? '' : 'none';
+            const label = restartSteamButton.querySelector('span');
+            if (label && !restarting) label.textContent = 'Restart Steam';
         }
         if (removeButton) removeButton.style.display = configured ? '' : 'none';
         if (button) button.style.display = added ? 'none' : '';
@@ -314,9 +330,11 @@
         const requestedApp = appID;
         const result = await request('status', null, gameName());
         if (requestedApp !== appID) return;
-        // Keep the "Added to your library" prompt up: a plain status refresh must
-        // not wipe it.
-        const keepPrompt = (message.textContent || '').startsWith('Added to your library');
+        // Keep the "Added to your library" / "Removed from macSteam" prompt up: a
+        // plain status refresh must not wipe it.
+        const prompt = message.textContent || '';
+        const keepPrompt = prompt.startsWith('Added to your library')
+            || prompt.startsWith('Removed from macSteam');
         if (result.error) {
             state = 'add';
             message.textContent = result.error;
@@ -1610,14 +1628,14 @@
     async function openLibrary(label) {
         if (openingLibrary) return;
         openingLibrary = true;
-        if (restartButton) restartButton.disabled = true;
+        if (libraryButton) libraryButton.disabled = true;
         if (label) label.textContent = 'Opening in Library…';
         message.hidden = false;
         message.style.color = '#acb2b8';
         message.textContent = "Opening this game's library page in Steam…";
         const reply = await request('open-library', null, gameName());
         openingLibrary = false;
-        if (restartButton) restartButton.disabled = false;
+        if (libraryButton) libraryButton.disabled = false;
         if (label) label.textContent = 'Open in Library';
         if (reply && reply.error) {
             message.style.color = '#e8a54b';
@@ -1625,6 +1643,24 @@
         } else {
             message.style.color = '#acb2b8';
             message.textContent = "Opened this game's library page in Steam.";
+        }
+    }
+    async function restartSteam(label) {
+        if (restarting) return;
+        restarting = true;
+        if (restartSteamButton) restartSteamButton.disabled = true;
+        if (label) label.textContent = 'Restarting Steam…';
+        message.hidden = false;
+        message.style.color = '#acb2b8';
+        message.textContent = 'Restarting Steam. It drops the removed game from your library when it comes back.';
+        const reply = await request('restart-plain', null, gameName());
+        // The page normally goes away with Steam; if it did not, undo the state.
+        restarting = false;
+        if (restartSteamButton) restartSteamButton.disabled = false;
+        if (label) label.textContent = 'Restart Steam';
+        if (reply && reply.error) {
+            message.style.color = '#e8a54b';
+            message.textContent = `Could not restart Steam — ${reply.error}`;
         }
     }
     // Takes the game out of macSteam's config, so Steam stops showing it as
@@ -1652,10 +1688,11 @@
             message.textContent = 'Could not remove it — ' + result.error;
         } else {
             configured = false;
+            removedNow = true;
             resultReady = !!result.ready;
             state = result.installed ? 'installed' : result.ready ? 'ready' : 'add';
             message.style.color = '#acb2b8';
-            message.textContent = 'Removed from macSteam.';
+            message.textContent = 'Removed from macSteam. Restart Steam so it drops from your library.';
         }
         render();
     }
@@ -1704,11 +1741,13 @@
             // without a download; show that instead of asking to try again.
             state = 'installed';
             configured = !!(result.configured || result.ready);
+            removedNow = false;
             message.textContent = '';
         } else if (result.ready || result.configured) {
             state = result.ready ? 'ready' : 'add';
             resultReady = !!result.ready;
             configured = !!(result.configured || result.ready);
+            removedNow = false;
             message.textContent = "Added to your library. Open in Library when you are ready to play.";
             message.style.color = '#a4d007';
         } else {
@@ -1732,7 +1771,7 @@
             'color:#dcdedf!important;text-shadow:none!important}' +
             '.macsteam-restart-btn:hover{background:#5c7080!important;color:#fff!important}' +
             '#macsteam-hubcap-purchase .btn_addtocart>button.macsteam-library-action{' +
-                'display:inline-block!important;padding:1px!important;vertical-align:top!important;}' +
+                'display:inline-block;padding:1px!important;vertical-align:top!important;}' +
             '#macsteam-hubcap-purchase .btn_addtocart>button.macsteam-library-action>span{' +
                 'box-sizing:border-box!important;padding:0 22px!important;}';
         document.head.appendChild(style);
@@ -1745,11 +1784,14 @@
             root?.remove();
             root = null;
             buttonHost = null;
-            restartButton = null;
+            libraryButton = null;
+            restartSteamButton = null;
             removeButton = null;
             configured = false;
             resultReady = false;
             openingLibrary = false;
+            restarting = false;
+            removedNow = false;
             removeFixes();
             removeOnlineFix();
             removeMacGameFix();
@@ -1855,35 +1897,54 @@
         // button. Give it wider side padding in Steam's span styling so its
         // longer label fits at the same height without a custom fixed width.
         ensureRestartButtonStyle();
-        restartButton = document.createElement('button');
-        restartButton.type = 'button';
-        restartButton.className = button.className + ' macsteam-library-action';
-        restartButton.style.cssText = button.style.cssText
+        libraryButton = document.createElement('button');
+        libraryButton.type = 'button';
+        libraryButton.className = button.className + ' macsteam-library-action';
+        libraryButton.style.cssText = button.style.cssText
             + ';margin-left:2px;overflow:visible;max-width:none;';
         const libraryLabel = document.createElement('span');
         libraryLabel.textContent = 'Open in Library';
-        restartButton.appendChild(libraryLabel);
-        const openLibraryButton = restartButton;
+        libraryButton.appendChild(libraryLabel);
         const clickLibrary = event => {
             event.preventDefault();
             event.stopImmediatePropagation();
             void openLibrary(libraryLabel);
         };
-        restartButton.addEventListener('click', clickLibrary);
-        restartButton.addEventListener('mousedown', event => event.stopPropagation());
-        restartButton.style.display = 'none';
-        restartButton.title = "Open this game's library page in Steam";
-        buttonContainer.appendChild(restartButton);
+        libraryButton.addEventListener('click', clickLibrary);
+        libraryButton.addEventListener('mousedown', event => event.stopPropagation());
+        libraryButton.style.display = 'none';
+        libraryButton.title = "Open this game's library page in Steam";
+        buttonContainer.appendChild(libraryButton);
         // A game macSteam put in the library can be taken back out here, the same
         // way the macSteam app's own Remove does it.
         removeButton = actionButton('Remove from Steam', () => { void removeGame(); });
         removeButton.style.marginLeft = '0';
-        removeButton.style.marginTop = '8px';
-        removeButton.style.alignSelf = 'flex-start';
+        removeButton.style.marginTop = '0';
         removeButton.style.display = 'none';
+        // After a removal, Steam keeps showing the title until its client starts
+        // again. This button does that plain restart.
+        restartSteamButton = document.createElement('button');
+        restartSteamButton.type = 'button';
+        restartSteamButton.className = button.className + ' macsteam-restart-btn';
+        restartSteamButton.style.cssText =
+            'border:0;cursor:pointer;font:inherit;margin-left:0;margin-top:0';
+        const restartLabel = document.createElement('span');
+        restartLabel.textContent = 'Restart Steam';
+        restartSteamButton.appendChild(restartLabel);
+        restartSteamButton.style.display = 'none';
+        restartSteamButton.title = 'Restart Steam so it drops the removed game from your library';
+        restartSteamButton.addEventListener('mousedown', event => event.stopPropagation());
+        restartSteamButton.addEventListener('click', event => {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            void restartSteam(restartLabel);
+        });
+        const footer = document.createElement('div');
+        footer.style.cssText = 'display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap';
+        footer.append(removeButton, restartSteamButton);
         background.appendChild(buttonContainer);
         actions.appendChild(background);
-        root.append(title, message, actions, removeButton);
+        root.append(title, message, actions, footer);
         if (after) host.after(root); else host.prepend(root);
         render();
         if (!busy) void refresh();
