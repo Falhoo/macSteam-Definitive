@@ -5,6 +5,25 @@
     <description>Combined macSteam + NotProton releases. Add each one with scripts/appcast-add.sh.</description>
     <language>en</language>
     <item>
+      <title>Version 0.8.57</title>
+      <pubDate>Wed, 23 Dec 2026 15:26:06 GMT</pubDate>
+      <sparkle:version>0.8.57</sparkle:version>
+      <sparkle:shortVersionString>0.8.57</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<div style="white-space: pre-wrap">macSteam 0.8.57 is focused on making the app responsive again and improving game artwork and Steam library integration.
+
+- Performance: stopped the continuous full-window SwiftUI re-render caused by pulsing status indicators, removed expensive repeating animations and per-card material blur, and avoided redundant library refreshes.
+- Artwork: game header art now loads from Steam&#x27;s local cache when available and keeps a larger decoded cache, so pictures appear faster.
+- Games: added local Steam install detection with Play/Install buttons and removed the non-working OnlineFix Manager button.
+- PICO PARK 2: native macOS routing now follows the OnlineFix reference recipe.
+- Photon: fixed patch routing and application for supported builds.
+- Store: reduced lag in Store loading and OnlineFix/Photon checks.</div>]]></description>
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.57/macSteam-0.8.57.dmg"
+                 type="application/octet-stream"
+                 sparkle:edSignature="tezjqeQ6cbrpaKcDj/OmfjRJtNQ5n1Ts9MHDHI7NQFesgClaPss4WyEAxbFggcus50SiPkSiNi5hkC05QVofCQ=="
+                 length="105842553" />
+    </item>
+    <item>
       <title>Version 0.8.56</title>
       <pubDate>Wed, 23 Dec 2026 12:40:16 GMT</pubDate>
       <sparkle:version>0.8.56</sparkle:version>
