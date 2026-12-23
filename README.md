@@ -4,7 +4,7 @@
 
 **Steam, very _Definitive_.**
 
-macSteam Definitive works with the native steam app for mac. use luagames and add games directly to your lirbary (we even have onlinefix, wink wink)
+macSteam Definitive works with the native steam app for mac. use lua games and add games directly to your library (we even have a complete onlinefix, wink wink)
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 alr the rest is kinda boring heres some quick steps
