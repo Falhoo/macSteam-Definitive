@@ -164,10 +164,10 @@ struct StoreDetailView: View {
                 HStack(alignment: .top, spacing: 18) {
                     Button {
                         openViewer(urlString: model.detailArtURL,
-                                   title: model.detailName)
+                                   title: model.detailName, appID: appID)
                     } label: {
-                        StoreArtImage(urlString: model.detailArtURL, targetWidth: 560,
-                                      cornerRadius: 12)
+                        StoreArtImage(urlString: model.detailArtURL, appID: appID,
+                                      targetWidth: 560, cornerRadius: 12)
                             .frame(width: 252)
                     }
                     .buttonStyle(.plain)
@@ -402,9 +402,9 @@ struct StoreDetailView: View {
         }
     }
 
-    private func openViewer(urlString: String?, title: String) {
+    private func openViewer(urlString: String?, title: String, appID: Int? = nil) {
         guard let urlString, !urlString.isEmpty else { return }
-        viewer = StoreViewerItem(urlString: urlString, title: title)
+        viewer = StoreViewerItem(urlString: urlString, title: title, appID: appID)
     }
 
     // MARK: Add / remove / library
@@ -811,6 +811,7 @@ struct StoreViewerItem: Identifiable {
     let id = UUID()
     let urlString: String
     let title: String
+    var appID: Int? = nil
 }
 
 struct StoreImageViewerSheet: View {
@@ -860,7 +861,23 @@ struct StoreImageViewerSheet: View {
         .task(id: item.urlString) {
             image = nil
             failed = false
-            let data = await SteamStoreClient.shared.imageData(for: item.urlString)
+            var source = item.urlString
+            var usedCache = false
+            if let appID = item.appID, appID > 0,
+               let cached = await SteamStoreClient.shared.cachedHeaderURL(for: appID) {
+                source = cached
+                usedCache = true
+            }
+            var data = await SteamStoreClient.shared.imageData(for: source)
+            if data == nil, let appID = item.appID, appID > 0 {
+                let resolved = usedCache
+                    ? await SteamStoreClient.shared.refreshHeaderURL(for: appID)
+                    : await SteamStoreClient.shared.resolvedHeaderURL(for: appID, fallback: nil)
+                if let resolved, resolved != source {
+                    source = resolved
+                    data = await SteamStoreClient.shared.imageData(for: source)
+                }
+            }
             guard !Task.isCancelled else { return }
             if let data, let loaded = NSImage(data: data) {
                 image = loaded

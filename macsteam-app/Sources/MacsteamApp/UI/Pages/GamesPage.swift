@@ -325,7 +325,7 @@ struct GamesPage: View {
         } label: {
             VStack(alignment: .leading, spacing: 9) {
                 ZStack(alignment: .topTrailing) {
-                    StoreArtImage(urlString: apps.artURL(for: gameID), targetWidth: 560)
+                    StoreArtImage(urlString: apps.artURL(for: gameID), appID: gameID, targetWidth: 560)
                     if dlcCount > 0 {
                         StorePill(text: dlcCount == 1 ? "1 DLC" : "\(dlcCount) DLC",
                                   symbol: "square.stack.3d.up.fill")
@@ -394,7 +394,7 @@ struct GamesPage: View {
             VStack(alignment: .leading, spacing: 9) {
                 ZStack(alignment: .topTrailing) {
                     StoreArtImage(urlString: SteamLibraryGame.headerURL(for: entry.appID),
-                                  targetWidth: 560)
+                                  appID: entry.appID, targetWidth: 560)
                     if entry.isFamilyShared {
                         StorePill(text: "Family", symbol: "person.2.fill", tint: .orange)
                             .padding(8)
@@ -500,10 +500,10 @@ struct GamesPage: View {
                 HStack(alignment: .top, spacing: 18) {
                     Button {
                         if let header, !header.isEmpty {
-                            viewer = StoreViewerItem(urlString: header, title: name)
+                            viewer = StoreViewerItem(urlString: header, title: name, appID: appID)
                         }
                     } label: {
-                        StoreArtImage(urlString: header, targetWidth: 504, cornerRadius: 12)
+                        StoreArtImage(urlString: header, appID: appID, targetWidth: 504, cornerRadius: 12)
                             .frame(width: 252)
                     }
                     .buttonStyle(.plain)
@@ -550,9 +550,9 @@ struct GamesPage: View {
                     VStack(alignment: .leading, spacing: 16) {
                         HStack(alignment: .top, spacing: 18) {
                             Button {
-                                viewer = StoreViewerItem(urlString: game.headerURL, title: game.name)
+                                viewer = StoreViewerItem(urlString: game.headerURL, title: game.name, appID: game.appID)
                             } label: {
-                                StoreArtImage(urlString: game.headerURL, targetWidth: 504, cornerRadius: 12)
+                                StoreArtImage(urlString: game.headerURL, appID: game.appID, targetWidth: 504, cornerRadius: 12)
                                     .frame(width: 252)
                             }
                             .buttonStyle(.plain)

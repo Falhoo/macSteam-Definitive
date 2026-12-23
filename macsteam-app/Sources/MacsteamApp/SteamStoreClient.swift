@@ -25,6 +25,7 @@ actor SteamStoreClient {
 
     private var metaCache: [Int: MetaRecord] = [:]
     private var metaLoaded = false
+    private var headerMisses: Set<Int> = []
 
     private var inFlightImages: [String: Task<Data?, Never>] = [:]
     // Scroll-time lookups must stay in memory. Disk reads are moved off the
@@ -130,7 +131,7 @@ actor SteamStoreClient {
         return comps?.url
     }
 
-    private static func parseGetItems(_ data: Data) -> [Int: StoreAppInfo] {
+    static func parseGetItems(_ data: Data) -> [Int: StoreAppInfo] {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let response = root["response"] as? [String: Any],
               let items = response["store_items"] as? [[String: Any]] else { return [:] }
@@ -153,6 +154,74 @@ actor SteamStoreClient {
             out[appid] = StoreAppInfo(name: name, headerURL: header, isDLC: isDLC, parentAppID: parent)
         }
         return out
+    }
+
+    /// A fresh header URL already learned from GetItems, if one is cached.
+    func cachedHeaderURL(for appID: Int) -> String? {
+        guard appID > 0 else { return nil }
+        loadMetaCacheIfNeeded()
+        guard let rec = metaCache[appID],
+              Date().timeIntervalSince(rec.fetchedAt) < Self.metadataTTL,
+              let header = rec.info.headerURL, !header.isEmpty else { return nil }
+        return header
+    }
+
+    /// Resolves the hashed Steam header URL for an app when the legacy
+    /// `/steam/apps/<id>/header.jpg` path no longer exists. Cached metadata is
+    /// used first, then GetItems, then the store page's `header_image`.
+    func resolvedHeaderURL(for appID: Int, fallback: String? = nil) async -> String? {
+        guard appID > 0 else { return fallback }
+        if let cached = cachedHeaderURL(for: appID) { return cached }
+        loadMetaCacheIfNeeded()
+        if headerMisses.contains(appID) { return fallback }
+
+        let infos = await resolve(appIDs: [appID])
+        if let header = infos[appID]?.headerURL, !header.isEmpty { return header }
+
+        if let header = await detailsHeaderURL(appID) {
+            let base = infos[appID] ?? metaCache[appID]?.info
+            metaCache[appID] = MetaRecord(
+                info: StoreAppInfo(name: base?.name ?? "", headerURL: header,
+                                   isDLC: base?.isDLC ?? false,
+                                   parentAppID: base?.parentAppID),
+                fetchedAt: Date())
+            saveMetaCache()
+            return header
+        }
+        headerMisses.insert(appID)
+        return fallback
+    }
+
+    /// Drops a cached header that failed to download and asks Steam again.
+    func refreshHeaderURL(for appID: Int) async -> String? {
+        guard appID > 0 else { return nil }
+        loadMetaCacheIfNeeded()
+        metaCache.removeValue(forKey: appID)
+        headerMisses.remove(appID)
+        return await resolvedHeaderURL(for: appID, fallback: nil)
+    }
+
+    private func detailsHeaderURL(_ appID: Int) async -> String? {
+        guard let url = URL(string: "https://store.steampowered.com/api/appdetails?appids=\(appID)&l=english&cc=US") else {
+            return nil
+        }
+        do {
+            let (data, response) = try await session.data(from: url)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { return nil }
+            return Self.appDetailsHeaderURL(data, appID: appID)
+        } catch {
+            return nil
+        }
+    }
+
+    static func appDetailsHeaderURL(_ data: Data, appID: Int) -> String? {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let entry = root[String(appID)] as? [String: Any],
+              entry["success"] as? Bool == true,
+              let app = entry["data"] as? [String: Any],
+              let header = app["header_image"] as? String,
+              !header.isEmpty, isAllowed(header) else { return nil }
+        return header
     }
 
     // MARK: - Header images

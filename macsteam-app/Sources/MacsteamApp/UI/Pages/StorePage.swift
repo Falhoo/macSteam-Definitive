@@ -1309,7 +1309,7 @@ struct StoreCardView: View {
         Button(action: onOpen) {
             VStack(alignment: .leading, spacing: 9) {
                 ZStack(alignment: .topTrailing) {
-                    StoreArtImage(urlString: item.artURL, targetWidth: 560)
+                    StoreArtImage(urlString: item.artURL, appID: item.appID, targetWidth: 560)
                     if isConfigured {
                         Label("In Library", systemImage: "checkmark")
                             .font(.caption2.weight(.semibold))
@@ -1488,6 +1488,7 @@ struct StorePricePill: View {
 /// shared Steam image cache, with a placeholder until it arrives.
 struct StoreArtImage: View {
     let urlString: String?
+    var appID: Int? = nil
     var targetWidth: CGFloat = 520
     var aspectRatio: CGFloat = 460.0 / 215.0
     var cornerRadius: CGFloat = 14
@@ -1526,7 +1527,23 @@ struct StoreArtImage: View {
         loadedKey = key
         image = nil
         guard let key, !key.isEmpty else { return }
-        let data = await SteamStoreClient.shared.imageData(for: key)
+        var source = key
+        var usedCache = false
+        if let appID, appID > 0,
+           let cached = await SteamStoreClient.shared.cachedHeaderURL(for: appID) {
+            source = cached
+            usedCache = true
+        }
+        var data = await SteamStoreClient.shared.imageData(for: source)
+        if data == nil, let appID, appID > 0 {
+            let resolved = usedCache
+                ? await SteamStoreClient.shared.refreshHeaderURL(for: appID)
+                : await SteamStoreClient.shared.resolvedHeaderURL(for: appID, fallback: nil)
+            if let resolved, resolved != source {
+                source = resolved
+                data = await SteamStoreClient.shared.imageData(for: source)
+            }
+        }
         guard !Task.isCancelled, loadedKey == key, let data else { return }
         let decoded = await StoreArtLoader.decodeAsync(data, targetWidth: targetWidth)
         guard !Task.isCancelled, loadedKey == key else { return }
