@@ -30,7 +30,7 @@ jobs:
         run: python3 scripts/tests/steam_compat.py
 
       - name: Build the app
-        # build.sh takes NotProton 1.2.6 from /Applications or ~/Downloads on this Mac;
+        # build.sh takes NotProton 1.3.2 from /Applications or ~/Downloads on this Mac;
         # pass --notproton-app PATH to use another copy or the release zip.
         run: ./build.sh
 

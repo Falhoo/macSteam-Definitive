@@ -20,9 +20,6 @@ enum Paths {
     static var luaToolsAuthFile: URL {
         configDir.appendingPathComponent("lua-tools-auth.json")
     }
-    static var luaToolsLog: URL {
-        configDir.appendingPathComponent("lua-tools.log")
-    }
 
     static var configBackupDir: URL {
         configDir.appendingPathComponent("backups", isDirectory: true)

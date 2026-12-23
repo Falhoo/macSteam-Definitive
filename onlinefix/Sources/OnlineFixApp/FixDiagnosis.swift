@@ -778,24 +778,6 @@ struct FixDiagnosis: Sendable {
         return diagnosis
     }
 
-    /// True when one of the fix's hashes is of one of the game's own files.
-    static func hashesMatch(_ hashes: [String], scan: GameScan) -> Bool {
-        var candidates: [URL] = []
-        let entries = (try? Paths.fm.contentsOfDirectory(
-            at: scan.launchFolder, includingPropertiesForKeys: [.isRegularFileKey],
-            options: [.skipsHiddenFiles])) ?? []
-        for url in entries where url.pathExtension.lowercased() == "exe" {
-            candidates.append(url)
-        }
-        candidates.append(contentsOf: scan.apiDLLs)
-        if let original = scan.originalSteamAPI { candidates.append(original) }
-        for url in candidates {
-            guard let hash = Hash.sha512(url) else { continue }
-            if hashes.contains(hash.lowercased()) { return true }
-        }
-        return false
-    }
-
     /// True when the bundle the app ships carries this doorway.
     private static func bundleHas(_ doorway: String) -> Bool {
         guard let bundle = PhotonChain.bundle() else { return false }

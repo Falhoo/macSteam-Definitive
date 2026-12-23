@@ -71,44 +71,38 @@ extension MainViewController: NSWindowDelegate {
 /// NotProton's and OnlineFix's pages come from their packages' Embed APIs.
 @MainActor
 final class PageControllers {
-    let storeModel: StoreModel
-    let fixesModel: FixesModel
-    let importModel: ImportModel
-    let appsModel: AppsModel
-    let gamesModel: GamesModel
-    let installModel = InstallModel()
-    let repairModel = RepairModel()
-    let settingsModel: SettingsModel
-    let cloudSavesModel = CloudSavesModel()
+    private let store: ConfigStore
+
+    // Built when a page first needs them, so launch does not start the Store page's
+    // neighbours (art lookups, account checks) before the window is up.
+    lazy var storeModel: StoreModel = StoreModel(store: store, onConfigChanged: { [weak self] in
+        guard let self else { return }
+        self.reloadConfig()
+        self.storeModel.reloadFromStore()
+    })
+    lazy var fixesModel: FixesModel = FixesModel(store: store, onConfigChanged: { [weak self] in
+        guard let self else { return }
+        self.reloadConfig()
+        self.fixesModel.refreshAfterInstall()
+    })
+    lazy var importModel: ImportModel = ImportModel(store: store, onConfigChanged: { [weak self] in
+        self?.reloadConfig()
+    })
+    lazy var appsModel: AppsModel = AppsModel(store: store)
+    lazy var gamesModel: GamesModel = GamesModel(store: store)
+    lazy var installModel = InstallModel()
+    lazy var repairModel = RepairModel()
+    lazy var settingsModel: SettingsModel = SettingsModel(store: store)
+    lazy var cloudSavesModel = CloudSavesModel()
 
     init(store: ConfigStore) {
-        let appsModel = AppsModel(store: store)
-        let settingsModel = SettingsModel(store: store)
-        self.appsModel = appsModel
-        self.gamesModel = GamesModel(store: store)
-        self.settingsModel = settingsModel
+        self.store = store
+    }
 
-        // Pages that show config.yaml re-read it when another page changes it.
-        let reloadConfig: @MainActor () -> Void = {
-            appsModel.reloadFromStore()
-            settingsModel.reload()
-        }
-
-        var storeRef: StoreModel?
-        var fixesRef: FixesModel?
-        importModel = ImportModel(store: store, onConfigChanged: reloadConfig)
-        let storeModel = StoreModel(store: store, onConfigChanged: {
-            reloadConfig()
-            storeRef?.reloadFromStore()
-        })
-        let fixesModel = FixesModel(store: store, onConfigChanged: {
-            reloadConfig()
-            fixesRef?.refreshAfterInstall()
-        })
-        self.storeModel = storeModel
-        self.fixesModel = fixesModel
-        storeRef = storeModel
-        fixesRef = fixesModel
+    /// Pages that show config.yaml re-read it when another page changes it.
+    private func reloadConfig() {
+        appsModel.reloadFromStore()
+        settingsModel.reload()
     }
 
     func content(for page: Page) -> PageContent {

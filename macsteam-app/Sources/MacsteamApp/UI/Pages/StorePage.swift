@@ -117,6 +117,8 @@ final class StoreModel: ObservableObject {
     private var tagsTask: Task<Void, Never>?
     private var toolsTask: Task<Void, Never>?
     private var usageTask: Task<Void, Never>?
+    private var usageFetchedAt: Date?
+    private static let usageTTL: TimeInterval = 60
     private var searchGeneration = 0
     private var toolsGeneration = 0
     private var onlineProbes: [Int: OnlineProbe] = [:]
@@ -132,8 +134,6 @@ final class StoreModel: ObservableObject {
             .sink { [weak self] _ in self?.providerDidChange() }
             .store(in: &subscriptions)
     }
-
-    var showsActivity: Bool { trendingLoading || searchLoading || addingAppID != nil }
 
     // MARK: Lifecycle
 
@@ -177,7 +177,7 @@ final class StoreModel: ObservableObject {
 
     private func providerDidChange() {
         provider = LuaProvider.current
-        refreshUsage()
+        refreshUsage(force: true)
     }
 
     private func refreshConfigured() {
@@ -527,7 +527,7 @@ final class StoreModel: ObservableObject {
                 }
                 self.store.load()
                 self.refreshConfigured()
-                self.refreshUsage()
+                self.refreshUsage(force: true)
                 self.addingAppID = nil
                 self.addStatus = "Added \(title)"
                 self.addStatusTone = .ok
@@ -898,14 +898,18 @@ final class StoreModel: ObservableObject {
 
     // MARK: Usage / source
 
-    private func refreshUsage() {
-        usageTask?.cancel()
+    private func refreshUsage(force: Bool = false) {
         if provider == .hubcap {
+            usageTask?.cancel()
             usageRemaining = nil
             usageText = "Source: Hubcap"
             usageIsWarning = false
             return
         }
+        if !force, let fetched = usageFetchedAt,
+           Date().timeIntervalSince(fetched) < Self.usageTTL { return }
+        usageTask?.cancel()
+        usageFetchedAt = Date()
         usageText = "Source: LuaTools"
         usageIsWarning = false
         usageTask = Task { [weak self] in

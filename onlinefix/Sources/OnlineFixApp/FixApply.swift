@@ -317,17 +317,6 @@ enum FixApply {
         return write(text, to: url)
     }
 
-    /// True for `Key=value` in any spelling OnlineFix writes.
-    static func hasKey(_ key: String, in text: String) -> Bool {
-        for raw in text.components(separatedBy: "\n") {
-            let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let equals = line.firstIndex(of: "=") else { continue }
-            let name = line[..<equals].trimmingCharacters(in: .whitespaces)
-            if name.caseInsensitiveCompare(key) == .orderedSame { return true }
-        }
-        return false
-    }
-
     static func hasPhotonIntegration(_ text: String) -> Bool {
         let wanted = ["true", "yes", "1"]
         for raw in text.components(separatedBy: "\n") {

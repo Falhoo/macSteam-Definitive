@@ -194,11 +194,6 @@ enum FixInstaller {
         return nil
     }
 
-    struct ImportResult {
-        var files: [String]
-        var targetDirectory: String
-    }
-
     // MARK: - Extracting
 
     /// Unpacks a fix archive and returns the folder it unpacked into, which the caller
@@ -433,37 +428,5 @@ enum FixInstaller {
         return names.contains("gdk_helper.bat")
             || names.contains("wdapp.exe")
             || names.contains("xsapi.dll")
-    }
-
-    /// True when the game's Windows prefix already has the Xbox GDK runtime.
-    private static func gdkRuntimeAvailable(in folder: URL, appID: Int?) -> Bool {
-        let names = ["xgameruntime.dll", "gamingservices.dll", "gamingservicesnet.dll"]
-        if names.contains(where: {
-            Paths.fm.fileExists(atPath: folder.appendingPathComponent($0).path)
-        }) { return true }
-        guard let appID else { return false }
-        let system32 = Paths.steamSupport
-            .appendingPathComponent("steamapps/compatdata/\(appID)/pfx/drive_c/windows/system32",
-                                    isDirectory: true)
-        return names.contains {
-            Paths.fm.fileExists(atPath: system32.appendingPathComponent($0).path)
-        }
-    }
-
-    private static func overlayFolder(under folder: URL) -> URL? {
-        guard let enumerator = Paths.fm.enumerator(
-            at: folder,
-            includingPropertiesForKeys: [.isRegularFileKey],
-            options: [.skipsHiddenFiles]) else { return nil }
-        for case let url as URL in enumerator {
-            if enumerator.level > 4 {
-                enumerator.skipDescendants()
-                continue
-            }
-            if url.lastPathComponent == "SteamOverlay64.dll" {
-                return url.deletingLastPathComponent()
-            }
-        }
-        return nil
     }
 }

@@ -10,6 +10,11 @@ final class ConfigStore {
     private let backupDir: URL
 
     private var lastKnownHash: String?
+    private struct FileStamp: Equatable {
+        let modified: Date
+        let size: UInt64
+    }
+    private var loadedStamp: FileStamp?
 
     init(configFile: URL = Paths.configFile, backupDir: URL = Paths.configBackupDir) {
         self.configFile = configFile
@@ -20,14 +25,25 @@ final class ConfigStore {
 
     private static let backupsToKeep = 10
 
+    private func fileStamp() -> FileStamp? {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: configFile.path),
+              let modified = attributes[.modificationDate] as? Date,
+              let size = attributes[.size] as? NSNumber else { return nil }
+        return FileStamp(modified: modified, size: size.uint64Value)
+    }
+
     func load() {
+        let stamp = fileStamp()
+        if let stamp, stamp == loadedStamp, lastKnownHash != nil { return }
         if let text = try? String(contentsOf: configFile, encoding: .utf8) {
             config = MacsteamConfig.parse(text)
             lastKnownHash = Self.hash(text)
+            loadedStamp = stamp
         } else {
             config = MacsteamConfig()
             config.packageIds = [Paths.defaultInjectionPackage]
             lastKnownHash = nil
+            loadedStamp = nil
         }
     }
 
@@ -83,9 +99,13 @@ final class ConfigStore {
     private func reconcileWithDiskIfChanged() {
         guard let text = try? String(contentsOf: configFile, encoding: .utf8) else { return }
         let onDisk = Self.hash(text)
-        if onDisk == lastKnownHash { return }
+        if onDisk == lastKnownHash {
+            loadedStamp = fileStamp()
+            return
+        }
         config = MacsteamConfig.parse(text)
         lastKnownHash = onDisk
+        loadedStamp = fileStamp()
     }
 
     private func writeAtomically() throws {
@@ -95,6 +115,7 @@ final class ConfigStore {
         let text = config.serialize(header: Self.headerText)
         try text.write(to: configFile, atomically: true, encoding: .utf8)
         lastKnownHash = Self.hash(text)
+        loadedStamp = fileStamp()
     }
 
     private func backupCurrentFile() {

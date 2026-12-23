@@ -273,6 +273,7 @@ final class StoreArtLoader {
     private var resolved: [Int: StoreAppInfo] = [:]
     private var images: [Int: NSImage] = [:]
     private var loadingImages: Set<Int> = []
+    private var resolving: Set<Int> = []
 
     func name(for appID: Int) -> String? {
         let n = resolved[appID]?.name
@@ -311,11 +312,14 @@ final class StoreArtLoader {
                           targetWidth: artWidth, onImage: onArt)
             }
         }
-        let need = ids.filter { resolved[$0] == nil }
+        // Skip ids already resolved or in flight: two reloads on the same turn
+        // (AppsModel.init and GamesPage.onAppear) must not fetch the same list twice.
+        let need = ids.filter { resolved[$0] == nil && resolving.insert($0).inserted }
         guard !need.isEmpty else { return }
         Task { [weak self] in
             let infos = await SteamStoreClient.shared.resolve(appIDs: need)
             guard let self else { return }
+            for id in need { self.resolving.remove(id) }
             for (id, info) in infos {
                 self.resolved[id] = info
                 if !info.name.isEmpty { onName(id, info.name) }

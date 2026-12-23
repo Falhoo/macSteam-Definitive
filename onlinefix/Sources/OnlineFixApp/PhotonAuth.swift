@@ -222,7 +222,7 @@ enum PhotonAuth {
     private static func apply(to gameFolder: URL, mode: Mode) throws -> [String] {
         var written: [String] = []
         for info in inspect(gameFolder: gameFolder) where info.canPatch {
-            guard let custom = info.custom, let assembly = ManagedAssembly(info.file) else {
+            guard info.custom != nil, let assembly = ManagedAssembly(info.file) else {
                 continue
             }
             guard let type = assembly.type(named: "AuthenticationValues",

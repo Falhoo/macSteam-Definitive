@@ -667,19 +667,6 @@ actor SteamStorefrontClient {
         return details
     }
 
-    /// The third-party DRM already fetched for `appID` and still fresh, else nil.
-    /// Nil also means "none declared"; use `drm(appID:)` to look it up.
-    func cachedDRM(appID: Int) -> ExternalDRM? {
-        let now = Date()
-        if let hit = detailsCache[appID], now.timeIntervalSince(hit.fetchedAt) < Self.detailsTTL {
-            return hit.details.drm
-        }
-        if let hit = drmCache[appID], now.timeIntervalSince(hit.fetchedAt) < Self.detailsTTL {
-            return hit.drm
-        }
-        return nil
-    }
-
     /// The app's declared third-party DRM, from an appdetails request filtered to
     /// basic and DRM fields. Only a successful lookup is cached, so a failure is
     /// retried next time. Concurrent lookups for the same app ID share one request.

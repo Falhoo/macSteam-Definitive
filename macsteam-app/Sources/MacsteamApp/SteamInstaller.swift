@@ -249,10 +249,6 @@ enum SteamInstaller {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    static func updateBlockEnabled() -> Bool {
-        FileManager.default.fileExists(atPath: Paths.steamCfgRoot.path)
-    }
-
     // MARK: - Install
 
     static func install(sourceDylib: URL) throws {
@@ -429,10 +425,6 @@ enum SteamInstaller {
         }
     }
 
-    static func enableUpdateBlock() throws {
-        try writeUpdateBlock()
-    }
-
     static func disableUpdateBlock() throws {
         let fm = FileManager.default
         for url in [Paths.steamCfgRoot, Paths.steamCfgInner] where fm.fileExists(atPath: url.path) {
@@ -508,11 +500,6 @@ enum SteamInstaller {
     /// Bundled by scripts/build-onlinefix.sh; absent in builds that skip it.
     static func bundledOnlineFixDylib() -> URL? {
         Bundle.main.resourceURL?.appendingPathComponent("onlinefix.dylib")
-    }
-
-    private static func onlineFixInjected() -> Bool {
-        FileManager.default.fileExists(atPath: Paths.steamAppOnlineFixDylib.path)
-            && insertedLibraries().contains(Paths.steamAppOnlineFixDylib.path)
     }
 
     /// Puts OnlineFix's dylib in Steam.app beside macSteam's. It is a separate

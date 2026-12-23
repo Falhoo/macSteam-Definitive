@@ -14,10 +14,6 @@ enum CloudRedirect {
             .appendingPathComponent("Library/Application Support/CloudRedirect/config.json")
     }
 
-    static var statusFile: URL {
-        configFile.deletingLastPathComponent().appendingPathComponent("runtime-status.json")
-    }
-
     // MARK: - Provider settings
 
     /// The runtime's provider: local, folder, gdrive, onedrive, r2 or s3.
@@ -101,16 +97,5 @@ enum CloudRedirect {
             try? settings.save()
         }
         return configFile
-    }
-
-    /// What the runtime said last time Steam started with it loaded.
-    static func lastStatus() -> String? {
-        guard let data = try? Data(contentsOf: statusFile),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return nil
-        }
-        let active = (object["active"] as? Bool) == true
-        let message = object["message"] as? String ?? ""
-        return "\(active ? "active" : "inactive")\(message.isEmpty ? "" : ": \(message)")"
     }
 }

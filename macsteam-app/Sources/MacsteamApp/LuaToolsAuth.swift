@@ -58,7 +58,6 @@ actor LuaToolsAuth {
     static let shared = LuaToolsAuth()
 
     static let supabaseURL = URL(string: "https://db.lua.tools")!
-    static let apiBaseURL = URL(string: "https://lua.tools")!
     static let anonKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
         + "eyJpYXQiOjE3NzYwMzkzNzYsImV4cCI6MTg5MzQ1NjAwMCwicm9sZSI6ImFub24iLCJpc3MiOiJzdXBhYmFzZSJ9."
         + "f_-K38u3odjltP-g_67FVmG32Vg-_-k-lNBvIaVUVBM"
@@ -90,11 +89,6 @@ actor LuaToolsAuth {
         loadIfNeeded()
         guard let cached else { return nil }
         return cached.displayName.isEmpty ? cached.email : cached.displayName
-    }
-
-    func accountEmail() -> String? {
-        loadIfNeeded()
-        return cached?.email.isEmpty == false ? cached?.email : nil
     }
 
     func signOut() {

@@ -1,9 +1,8 @@
 # OnlineFix on macOS: handover
 
-Written at the point the work was stopped. Everything below is what is on this Mac
-right now, what was tried, what each attempt showed, and what to do next. Nothing here
-is committed to git: the project folder itself is not a repository, and `macsteam-repo/`
-is a stale copy that predates most of this work.
+Written at the point the work was stopped. Everything below is what was tried, what
+each attempt showed, and what to do next. The project checkout is a Git repository; this
+document is kept as a historical handover and its build/test details may be dated.
 
 > **Latest code pass, before the live-game checks below were made:** every install now
 > runs a second scan after the package is applied. It compares the game folder, the
@@ -358,8 +357,7 @@ with the script's licence patch tail deliberately removed.
 
 Tests: `swift test --disable-sandbox` in `onlinefix/`, 183 passing in 25 suites. Use
 `--disable-sandbox` (or `/tmp/swiftshim/swift`) because the macro plugin fails under the
-sandbox, and delete `.build/.lock` after a killed run. `git checkout` in `macsteam-repo`
-fails with an index lock permission error; use `git_restore` instead.
+sandbox, and delete `.build/.lock` after a killed run.
 
 ## Known loose ends
 
@@ -369,8 +367,6 @@ fails with an index lock permission error; use `git_restore` instead.
 - ~~`--photon-swap` only writes `globalgamemanagers`; it should write
   `resources.assets` too.~~ Resolved: the Photon patch scans both assets and the
   assembly, and the test suite covers the `PhotonServerSettings` field order.
-- Nothing is committed. `macsteam-repo/` predates this work, so the merge, the ticket
-  work, the CrossOver install and the fix kit exist only in the working tree here.
 - The other OnlineFix manager's `onlinefix.dylib` is byte identical to
   `onlinefix/vendor/onlinefix.dylib` (sha256 `3b10c55658fde5864254ce37f574726c112f6379cfe26705cf778e43b83e298c`).
   It does routing only with no ownership handling, so it cannot replace ours; swapping it

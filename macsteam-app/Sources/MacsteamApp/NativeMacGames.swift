@@ -21,12 +21,6 @@ enum NativeMacGames {
         return entries.contains { $0.lowercased().hasSuffix(".app") }
     }
 
-    /// The cached answer, if this game has been looked up before.
-    static func isNative(appID: Int) -> Bool? {
-        if installedNative(appID: appID) { return true }
-        return cached()[appID]
-    }
-
     /// True when the game has a native macOS build, asking the store once if the
     /// answer is not known yet. Errors are treated as "unknown" (false).
     static func resolve(appID: Int) async -> Bool {

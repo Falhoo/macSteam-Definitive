@@ -606,10 +606,6 @@ enum FixAudit {
                             + "where OnlineFix64 loads it directly."))
                 }
             }
-            let launchList = launch.appendingPathComponent("dlllist.txt")
-            let dllList = installed?.copies.first {
-                $0.destination.lastPathComponent.lowercased() == "dlllist.txt"
-            }?.destination ?? (exists(launchList) ? launchList : nil) ?? launchList
             let launchINI = launch.appendingPathComponent("OnlineFix.ini")
             if let ini = installed?.copies.first(where: {
                 $0.destination.lastPathComponent.lowercased() == "onlinefix.ini"

@@ -142,11 +142,6 @@ enum Steam {
         return deployed
     }
 
-    static func runtimeProfiles() -> [String] {
-        guard let items = try? Paths.fm.contentsOfDirectory(atPath: Paths.runtimeDir.path) else { return [] }
-        return items.filter { $0.hasSuffix(".json") }.sorted()
-    }
-
     static func profileStatus() -> ProfileStatus {
         let (build, _) = detectBuild()
         var runtimeHas = false

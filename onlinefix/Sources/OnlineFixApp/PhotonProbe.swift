@@ -17,7 +17,6 @@ enum PhotonProbe {
         var regions: [String]
         var host: String
 
-        var isKnownApp: Bool { code == 0 }
         var summary: String {
             if code == 0 {
                 return "Photon knows \(appID)"

@@ -35,7 +35,7 @@ struct PluginsView: View {
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) { strip }
         }
-        .task { await model.load() }
+        .task { if !model.hasLoaded { await model.load() } }
         .onChange(of: model.plugins) { _, kept in
             if model.row(selection) == nil { selection = nil }
         }

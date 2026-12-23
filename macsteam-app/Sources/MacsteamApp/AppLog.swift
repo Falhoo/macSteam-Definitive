@@ -28,12 +28,4 @@ enum AppLog {
             }
         }
     }
-
-    static func revealInFinder() {
-        try? Paths.ensureDir(Paths.configDir)
-        if !FileManager.default.fileExists(atPath: Paths.appLog.path) {
-            write("Log created.", category: "app")
-        }
-        NSWorkspace.shared.activateFileViewerSelecting([Paths.appLog])
-    }
 }

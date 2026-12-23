@@ -70,14 +70,17 @@ public enum OnlineFixEmbed {
     }
 
     // Re-sends the list and toggles to whoever is writing config.yaml.
+    // Read games.json directly: touching `model` here ran a full repair audit of
+    // every installed fix on app launch.
     @MainActor
     public static func pushRouting() {
-        model.emitRouting()
+        OnlineFixRouting.emit(routingEntries())
     }
 
     @MainActor
     public static func routingEntries() -> [RoutingEntry] {
-        model.routingEntries
+        let file = Store.load()
+        return AppModel.routingEntries(games: file.games, fixes: file.fixes)
     }
 
 

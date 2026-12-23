@@ -852,7 +852,7 @@ private struct ImportArtTile: View {
 }
 
 /// Row-size slider under the list. Option-click puts it back to the default size, and it
-/// snaps to the default when dragged close, like the old ResettableSlider.
+/// snaps to the default when dragged close.
 private struct ImportSizeSlider: View {
     @ObservedObject var model: ImportModel
     @State private var resettingWithOption = false

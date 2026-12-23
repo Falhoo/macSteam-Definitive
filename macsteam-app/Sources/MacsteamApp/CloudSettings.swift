@@ -141,24 +141,6 @@ struct CloudSettings {
         KeychainStore.read(account: remoteKeychainAccount, service: remoteKeychainService) ?? ""
     }
 
-    static func saveRemotePassword(_ value: String) throws {
-        if value.isEmpty {
-            try KeychainStore.delete(account: remoteKeychainAccount, service: remoteKeychainService)
-        } else {
-            try KeychainStore.write(value, account: remoteKeychainAccount, service: remoteKeychainService)
-        }
-    }
-
-    func folderIsWritable() -> Bool {
-        let manager = FileManager.default
-        let root = storeRoot
-        if manager.fileExists(atPath: root.path) {
-            return manager.isWritableFile(atPath: root.path)
-        }
-        let parent = root.deletingLastPathComponent()
-        return manager.isWritableFile(atPath: parent.path)
-    }
-
     // MARK: - Disk
 
     static func load() -> CloudSettings {

@@ -11,8 +11,6 @@ struct LuaEntry {
 struct LuaManifestRef: Hashable {
     var depotID: Int
     var manifestGID: String
-
-    var fileName: String { "\(depotID)_\(manifestGID).manifest" }
 }
 
 struct LuaScript {

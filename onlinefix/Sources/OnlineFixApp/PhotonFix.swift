@@ -174,8 +174,6 @@ enum PhotonFix {
 
     /// How much of a game's code is read before giving up on finding Photon.
     static let il2cppReadLimit = 512 * 1024 * 1024
-    /// One chunk at a time, so a large binary is never held in memory.
-    static let il2cppChunk = 4 * 1024 * 1024
 
     /// A Unity build serializes its Photon settings into an assets file. When the
     /// managed assemblies are stripped or renamed, that class name is the remaining
@@ -333,20 +331,7 @@ enum PhotonFix {
         WineOverride.has(appID: appID, dll: "winmm.dll")
     }
 
-    /// Adds the DLL override the fix's loader needs, and reports whether it is in
-    /// place afterwards. Only meaningful once Steam has made the game's prefix.
-    @discardableResult
-    static func ensureLoaderOverride(appID: Int) -> Bool {
-        WineOverride.ensure(appID: appID, dll: "winmm.dll")
-    }
-
     // MARK: - Helpers
-
-    private static func dataFolder(_ url: URL) -> URL? {
-        guard url.lastPathComponent.lowercased().hasSuffix("_data") else { return nil }
-        let managed = url.appendingPathComponent("Managed", isDirectory: true)
-        return isDirectory(managed) ? managed : nil
-    }
 
     private static func directories(in folder: URL) -> [URL] {
         let entries = (try? Paths.fm.contentsOfDirectory(

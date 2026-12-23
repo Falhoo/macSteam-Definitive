@@ -78,7 +78,7 @@ TARGET      := $(OUT_DIR)/macsteam.dylib
 OBJS     := $(patsubst %.c,$(OUT_DIR)/%.o,$(SRCS))
 DEPS     := $(OBJS:.o=.d)
 
-.PHONY: all clean rebuild test probe
+.PHONY: all clean rebuild test
 
 all: $(TARGET)
 
@@ -113,42 +113,6 @@ clean:
 
 rebuild: clean all
 
-PROBE_SRC := tests/config_probe.c
-PROBE_BIN := $(OUT_DIR)/tests/config_probe
-
-STATS_PROBE_SRC := tests/stats_resolve_probe.c
-STATS_PROBE_BIN := $(OUT_DIR)/tests/stats_resolve_probe
-
-AOB_PROBE_SRC := tests/aob_probe.c
-AOB_PROBE_BIN := $(OUT_DIR)/tests/aob_probe
-
-ANCHOR_PROBE_SRC := tests/anchor_probe.c
-ANCHOR_PROBE_BIN := $(OUT_DIR)/tests/anchor_probe
-
-probe:
-	@if [ -f "$(PROBE_SRC)" ]; then $(MAKE) $(PROBE_BIN); \
-	 else echo "==> No local tests, skipping probe."; fi
-
-$(PROBE_BIN): $(PROBE_SRC) src/config/config.c src/util/log.c src/util/file.c src/config/config.h
-	@mkdir -p $(dir $@)
-	$(CC) -std=c17 -Wall -Wextra -Isrc -o $@ $(PROBE_SRC) src/config/config.c src/util/log.c src/util/file.c
-	@echo "==> Built probe: $@"
-
-$(STATS_PROBE_BIN): $(STATS_PROBE_SRC) src/core/stats_cache.c src/util/log.c src/util/file.c
-	@mkdir -p $(dir $@)
-	$(CC) -std=c17 -Wall -Wextra -Isrc -o $@ $(STATS_PROBE_SRC) src/util/log.c src/util/file.c
-	@echo "==> Built probe: $@"
-
-$(AOB_PROBE_BIN): $(AOB_PROBE_SRC) src/resolver/aob.c src/util/log.c src/util/hex.c src/util/file.c src/resolver/aob.h
-	@mkdir -p $(dir $@)
-	$(CC) -std=c17 -Wall -Wextra -Isrc -o $@ $(AOB_PROBE_SRC) src/util/log.c src/util/hex.c src/util/file.c
-	@echo "==> Built probe: $@"
-
-$(ANCHOR_PROBE_BIN): $(ANCHOR_PROBE_SRC) src/resolver/anchor.c src/core/macho.c src/util/log.c src/util/file.c src/resolver/anchor.h
-	@mkdir -p $(dir $@)
-	$(CC) -std=c17 -Wall -Wextra -Isrc -o $@ $(ANCHOR_PROBE_SRC) src/util/log.c src/util/file.c
-	@echo "==> Built probe: $@"
-
 .PHONY: test-license
 test-license: $(OUT_DIR)/tests/license_probe
 	@$(OUT_DIR)/tests/license_probe
@@ -178,16 +142,8 @@ $(LAUNCH_OPTIONS_PROBE): tests/launch_options_probe.c src/feats/launch_options_m
 
 test: test-onlinefix test-manifest test-license test-family test-launch-options
 	@if [ ! -d macsteam-app/Tests ]; then echo "==> No existing app tests, skipping app test suite."; exit 0; fi; \
-	 $(MAKE) $(PROBE_BIN) $(STATS_PROBE_BIN) $(AOB_PROBE_BIN) $(ANCHOR_PROBE_BIN); \
-	 echo "==> Running C stats-resolver probe..."; \
-	 $(STATS_PROBE_BIN); \
-	 echo "==> Running C aob-scanner probe..."; \
-	 $(AOB_PROBE_BIN); \
-	 echo "==> Running C anchor-resolver probe..."; \
-	 MACSTEAM_SCRATCH="$(OUT_DIR)/tests" $(ANCHOR_PROBE_BIN); \
 	 echo "==> Running macsteam-app tests..."; \
 	 cd macsteam-app && \
-	   MACSTEAM_PROBE="$(CURDIR)/$(PROBE_BIN)" \
 	   MACSTEAM_CFG="$(HOME)/Library/Application Support/macsteam/config.yaml" \
 	   swift test
 

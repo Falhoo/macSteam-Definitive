@@ -685,16 +685,6 @@ enum FixService {
             ? [] : assignments
     }
 
-    /// Writes the fix's DLL names into the launch options and says whether they
-    /// landed. The repair for a game Wine ran unpatched goes through here.
-    @discardableResult
-    static func applyLaunchOverrides(appID: Int, name: String) -> Bool {
-        guard let folder = Store.gameFolder(for: appID, name: name),
-              let recipe = FixPack.read(in: folder) else { return false }
-        prepareLaunchOverrides(recipe: recipe, folder: folder)
-        return missingLaunchOverrides(appID: appID, name: name).isEmpty
-    }
-
     /// Waits for the live Steam UI to accept the merged launch options before an
     /// install reports success. The synchronous file write already exists; this
     /// keeps Steam's in-memory copy in step so the next launch sees the overrides.

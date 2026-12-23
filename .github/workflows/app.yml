@@ -21,10 +21,10 @@ jobs:
         if: hashFiles('scripts/tests/steam_compat.py') != ''
         run: python3 scripts/tests/steam_compat.py
 
-      - name: NotProton 1.2.6
+      - name: NotProton 1.3.2
         # build.sh merges NotProton's prebuilt parts (CrossOver bridge, fonts, helper
-        # tools); it needs the 1.2.6 app, not a build of its sources.
-        run: curl -fL --retry 3 -o NotProton.zip https://github.com/NotProtonNot/NotProton/releases/download/v1.2.6/NotProton.zip
+        # tools); it needs the 1.3.2 app, not a build of its sources.
+        run: curl -fL --retry 3 -o NotProton.zip https://github.com/NotProtonNot/NotProton/releases/download/v1.3.2/NotProton.zip
 
       - name: Build the app
         run: ./build.sh --notproton-app NotProton.zip

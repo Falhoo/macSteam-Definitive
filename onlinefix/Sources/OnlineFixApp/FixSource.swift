@@ -130,12 +130,6 @@ enum FixSource {
         text.lowercased().filter { $0.isLetter || $0.isNumber }
     }
 
-    static func encodedPathComponent(_ text: String) -> String {
-        var allowed = CharacterSet.urlPathAllowed
-        allowed.remove(charactersIn: "/:")
-        return text.addingPercentEncoding(withAllowedCharacters: allowed) ?? text
-    }
-
     static func folderURL(named name: String) -> URL {
         indexBase.appendingPathComponent(name, isDirectory: true)
     }
@@ -183,30 +177,6 @@ enum FixSource {
                 .replacingOccurrences(of: " ", with: "."))
         }
         return variants
-    }
-
-    /// Finds the uploads folder for a game. The server's root index needs
-    /// authorization, so only name variants are tried; the message says plainly
-    /// when the game has no folder there.
-    static func resolveFolder(for gameName: String,
-                              progress: @escaping @Sendable (String) -> Void) async throws -> (url: URL, displayName: String) {
-        let trimmed = gameName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { throw ManagerError("Enter a game name first.") }
-
-        let matches = await findFolders(for: trimmed, progress: progress)
-        if let best = matches.first, best.isExact || matches.count == 1 {
-            return (best.url, best.name)
-        }
-        if matches.count > 1 {
-            throw ManagerError(
-                "Several games on online-fix.me match “\(trimmed)”: "
-                + matches.map(\.name).joined(separator: ", ")
-                + ". Pick the right one to continue.")
-        }
-        throw ManagerError(
-            "No OnlineFix upload folder for “\(trimmed)” on online-fix.me. "
-            + "Not every game has one (single-player games often do not). "
-            + "Download the fix from online-fix.me and install it with “Choose archive…”.")
     }
 
     // MARK: - Similar names

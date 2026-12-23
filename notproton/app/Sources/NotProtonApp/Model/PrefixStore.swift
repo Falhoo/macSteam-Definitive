@@ -294,14 +294,15 @@ enum PrefixStore {
     }
 
     static func usage(of prefix: WinePrefix) -> PrefixUsage {
-        let bytes = directoryBytes(prefix.pfx)
-
-        var files = 0
+        // One walk of the prefix: the old version walked it for bytes and then spawned
+        // `find` to walk the profile folders again for the file count.
         let users = prefix.pfx.appending(path: "drive_c/users").path(percentEncoded: false)
-        if let out = try? Shell.check("/usr/bin/find", [users, "-type", "f"]) {
-            files = out.split(separator: "\n").filter { !$0.isEmpty }.count
+        let usersPrefix = users.hasSuffix("/") ? users : users + "/"
+        var files = 0
+        let bytes = walkTree(prefix.pfx, metric: .privateSize) { path, info in
+            guard info.st_mode & S_IFMT == S_IFREG else { return }
+            if path == users || path.hasPrefix(usersPrefix) { files += 1 }
         }
-
         return PrefixUsage(bytes: bytes, profileFiles: files)
     }
 
@@ -310,6 +311,11 @@ enum PrefixStore {
     }
 
     static func directoryBytes(_ url: URL, metric: SizeMetric = .privateSize) -> Int64 {
+        walkTree(url, metric: metric)
+    }
+
+    private static func walkTree(_ url: URL, metric: SizeMetric,
+                                 onEntry: ((String, stat) -> Void)? = nil) -> Int64 {
         struct FileID: Hashable {
             let device: dev_t
             let inode: ino_t
@@ -325,6 +331,7 @@ enum PrefixStore {
                 seen.insert(FileID(device: info.st_dev, inode: info.st_ino)).inserted
             else { continue }
             total += metric == .allocated ? Int64(info.st_blocks) * 512 : privateBytes(path)
+            onEntry?(path, info)
             guard info.st_mode & S_IFMT == S_IFDIR,
                 let children = try? FileManager.default.contentsOfDirectory(atPath: path)
             else { continue }

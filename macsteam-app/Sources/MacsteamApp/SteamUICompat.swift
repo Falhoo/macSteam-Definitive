@@ -229,7 +229,6 @@ enum SteamUICompat {
         let url: String
         let endpoint: URL?
 
-        var isStorePage: Bool { url.contains("store.steampowered.com") }
         var isAttachablePage: Bool { url.hasPrefix("http") && endpoint != nil && !isUIRealm(self) }
     }
 

@@ -79,14 +79,6 @@ extension MacsteamConfig {
         }
     }
 
-    func children(of appID: Int) -> [Int] {
-        apps.filter { appParents[$0] == appID }
-    }
-
-    var topLevelApps: [Int] {
-        apps.filter { appParents[$0] == nil }
-    }
-
     @discardableResult
     mutating func addPackage(_ pkgID: Int) -> Bool {
         guard !packageIds.contains(pkgID) else { return false }

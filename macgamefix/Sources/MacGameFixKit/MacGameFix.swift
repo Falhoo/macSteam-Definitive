@@ -64,6 +64,16 @@ final class WindowLog: ObservableObject {
     }
 }
 
+/// One pass over the NotProton plugin state, versions and row activation. Read in parallel:
+/// the catalogs' installers ask every game fix how it stands, which takes seconds.
+private struct PluginSnapshot: @unchecked Sendable {
+    let plugins: [(id: String, label: String, state: NotProtonPlugins.State)]?
+    let active: Set<String>
+    let activatable: Set<String>
+    let versions: [String: (carried: String, installed: String?, changes: String, works: String, present: Bool)]
+    let notProtonVersion: (text: String, warns: Bool)?
+}
+
 @MainActor
 final class Model: ObservableObject {
     @Published var hits: [Hit] = [] { didSet { endReviewIfDone() } }
@@ -120,9 +130,9 @@ final class Model: ObservableObject {
     @Published var fansError = ""
     /// The Bluetooth link helper (BTLink.swift): in place or not, the pads it is on for, what it
     /// last wrote, the paired pads as System Information lists them, and the last error.
-    @Published var btState = BTLink.state()
-    @Published var btOn = BTLink.switchedOn()
-    @Published var btStatus = BTLink.status()
+    @Published var btState: BTLink.State = .absent
+    @Published var btOn: Set<BTLink.Model> = []
+    @Published var btStatus: BTLink.Status?
     @Published var btPads: [BTLink.Pad] = []
     @Published var btError = ""
     /// The NotProton plugins MacGameFix carries (NotProtonPlugins.swift): how each stands, nil
@@ -220,6 +230,31 @@ final class Model: ObservableObject {
     var modulesDir = URL(fileURLWithPath: ".")
 
     private let extraKey = Libraries.extraKey
+
+    /// The last plugin look and the one in flight, so pages that appear together share it
+    /// instead of asking every catalog installer again.
+    private var pluginRefreshTask: Task<Void, Never>?
+    private var pluginRefreshGeneration = 0
+    private var pluginsRefreshedAt: Date?
+    private static let pluginRefreshTTL: TimeInterval = 60
+
+    /// The helper state, its status and the paired pads read together off the main
+    /// thread, cached briefly: version and system_profiler are helper processes and the
+    /// Bluetooth page opens often.
+    private var btPadsTask: Task<Void, Never>?
+    private var btPadsCheckedAt: Date?
+    private var btPadsNeedsRefresh = false
+    private static let btPadsTTL: TimeInterval = 60
+
+    /// NotProton's upkeep rows are refreshed briefly, not on every scan.
+    private var upkeepCheckedAt: Date?
+    private static let upkeepTTL: TimeInterval = 60
+
+    /// The Game Feel scan reads every game folder; coalesce concurrent appearances and
+    /// reuse the result briefly unless Look Again forces it.
+    private var padScanTask: Task<Void, Never>?
+    private var padScannedAt: Date?
+    private static let padScanTTL: TimeInterval = 60
 
     /// Posted when the user has seen what the agent did; the menu bar drops its dot.
     static let seenNotification = Notification.Name("io.github.macgamefix.seen")
@@ -508,25 +543,49 @@ final class Model: ObservableObject {
             WindowLog.shared.note("Bluetooth link — helper " + (models.isEmpty ? "removed" : "installed for " + models.map(\.rawValue).sorted().joined(separator: ", ")),
                                   error ?? "Done.")
             busy = false
-            refreshBTLink()
+            refreshBTLink(forcePads: true)
         }
     }
 
     /// The helper's status alone, cheap enough to read every few seconds; the pads too once it changed.
     func refreshBTStatus() {
-        let next = BTLink.status()
-        guard next != btStatus else { return }
-        btStatus = next
-        refreshBTLink()
+        Task { [weak self] in
+            let next = await Task.detached(priority: .utility) { BTLink.status() }.value
+            guard let self, next != self.btStatus else { return }
+            self.btStatus = next
+            self.refreshBTLink(forcePads: true)
+        }
     }
 
-    func refreshBTLink() {
-        btState = BTLink.state()
-        btOn = BTLink.switchedOn()
-        btStatus = BTLink.status()
-        Task {
-            let pads = await Task.detached { BTLink.pads() }.value
-            btPads = pads
+    func refreshBTLink(forcePads: Bool = false) {
+        let now = Date()
+        let stale = btPadsCheckedAt.map { now.timeIntervalSince($0) >= Self.btPadsTTL } ?? true
+        let needPads = forcePads || stale
+        if btPadsTask != nil {
+            if needPads { btPadsNeedsRefresh = true }
+            return
+        }
+        btPadsTask = Task { [weak self] in
+            let snapshot = await Task.detached(priority: .utility) {
+                let state = BTLink.state()
+                let on = BTLink.switchedOn()
+                let status = BTLink.status()
+                let pads = (needPads && state != .absent) ? BTLink.pads() : nil
+                return (state, on, status, pads)
+            }.value
+            guard let self else { return }
+            self.btState = snapshot.0
+            self.btOn = snapshot.1
+            self.btStatus = snapshot.2
+            if let pads = snapshot.3 {
+                self.btPads = pads
+                self.btPadsCheckedAt = Date()
+            }
+            self.btPadsTask = nil
+            if self.btPadsNeedsRefresh {
+                self.btPadsNeedsRefresh = false
+                self.refreshBTLink(forcePads: true)
+            }
         }
     }
 
@@ -552,13 +611,53 @@ final class Model: ObservableObject {
         objectWillChange.send()
     }
 
-    func refreshPlugins() {
-        Task {
-            plugins = await Task.detached { NotProtonPlugins.states() }.value
-            (activePlugins, activatablePlugins) = await Task.detached { (RowsByGame.active(), RowsByGame.activatable()) }.value
-            pluginVersions = await Task.detached { NotProtonPlugins.versions() }.value
-            writePadOnce()
-            notProtonVersion = await Task.detached { NotProtonVersion.line() }.value
+    nonisolated private static func loadPluginSnapshot() async -> PluginSnapshot {
+        async let states = Task.detached(priority: .utility) { NotProtonPlugins.states() }.value
+        async let active = Task.detached(priority: .utility) { RowsByGame.active() }.value
+        async let activatable = Task.detached(priority: .utility) { RowsByGame.activatable() }.value
+        async let versions = Task.detached(priority: .utility) { NotProtonPlugins.versions() }.value
+        async let versionLine = Task.detached(priority: .utility) { NotProtonVersion.line() }.value
+        let (plugins, activePlugins, activatablePlugins, pluginVersions, notProtonVersion) =
+            await (states, active, activatable, versions, versionLine)
+        return PluginSnapshot(plugins: plugins, active: activePlugins,
+                              activatable: activatablePlugins, versions: pluginVersions,
+                              notProtonVersion: notProtonVersion)
+    }
+
+    private func applyPluginSnapshot(_ snapshot: PluginSnapshot) {
+        plugins = snapshot.plugins
+        activePlugins = snapshot.active
+        activatablePlugins = snapshot.activatable
+        pluginVersions = snapshot.versions
+        notProtonVersion = snapshot.notProtonVersion
+        writePadOnce()
+    }
+
+    private func invalidatePluginRefresh() {
+        pluginRefreshGeneration += 1
+        pluginRefreshTask = nil
+    }
+
+    /// Reads the plugins off the main actor, coalescing callers and keeping the result for a
+    /// minute. `force` bypasses the cache (catalog changes, installs).
+    func refreshPlugins(force: Bool = false) {
+        if force {
+            invalidatePluginRefresh()
+        } else {
+            if pluginRefreshTask != nil { return }
+            if let refreshed = pluginsRefreshedAt,
+               Date().timeIntervalSince(refreshed) < Self.pluginRefreshTTL {
+                return
+            }
+        }
+        pluginRefreshGeneration += 1
+        let generation = pluginRefreshGeneration
+        pluginRefreshTask = Task { [weak self] in
+            let snapshot = await Self.loadPluginSnapshot()
+            guard let self, generation == self.pluginRefreshGeneration else { return }
+            self.applyPluginSnapshot(snapshot)
+            self.pluginsRefreshedAt = Date()
+            self.pluginRefreshTask = nil
         }
     }
 
@@ -579,6 +678,7 @@ final class Model: ObservableObject {
     /// the installed ones brought up to date as the agent's next pass would.
     func installPlugins(only id: String? = nil, remove: Bool = false) {
         busy = true
+        invalidatePluginRefresh()
         // The Game fixes entry is the one place a NotProton game's fix is installed or removed
         // (the user, 2026-12-08): with it go the fixes of the games found here.
         let games = id == nil || id == GameFixesAhead.id
@@ -595,10 +695,10 @@ final class Model: ObservableObject {
             let name = id.map { id in plugins?.first { $0.id == id }?.label ?? id }
             WindowLog.shared.note("NotProton plugins — " + (name.map { (remove ? "remove " : "install ") + $0 } ?? "install all"),
                                   entry.joined(separator: "\n"))
-            plugins = await Task.detached { NotProtonPlugins.states() }.value
-            (activePlugins, activatablePlugins) = await Task.detached { (RowsByGame.active(), RowsByGame.activatable()) }.value
-            pluginVersions = await Task.detached { NotProtonPlugins.versions() }.value
-            writePadOnce()
+            let snapshot = await Self.loadPluginSnapshot()
+            applyPluginSnapshot(snapshot)
+            pluginsRefreshedAt = Date()
+            pluginRefreshTask = nil
             busy = false
             // Refused (Steam or NotProton open), nothing was changed, and no game's Keep is either:
             // a refused removal that let go of every game would have the agent take them all up
@@ -710,6 +810,7 @@ final class Model: ObservableObject {
     /// come out, now with Steam closed, else after Steam quits.
     func setPluginActive(_ id: String, label: String, _ on: Bool) {
         busy = true
+        invalidatePluginRefresh()
         Task {
             let steamOpen = NotProtonHost.open().contains("Steam")
             let said = await Task.detached { RowsByGame.setActive(id, on) }.value
@@ -863,7 +964,7 @@ final class Model: ObservableObject {
             loadCatalog()
             refreshEvents()
             // A plugins catalog just taken: the section says what it brings, and the next pass puts it in.
-            refreshPlugins()
+            refreshPlugins(force: true)
             busy = false
             updateLine = (taken + failed).isEmpty ? "Everything is up to date." : (taken + failed).joined(separator: " ")
             status = updateLine
@@ -974,15 +1075,23 @@ final class Model: ObservableObject {
         status = "Looking for games…"
         let extra = extraFolders
         let games = self.games
+        // Asking every catalog installer how its plugin stands takes seconds and does not
+        // affect the game list: refresh it alongside the scan instead of before the rows.
+        refreshPlugins()
         Task {
             // NotProton's rows for every game, for this Mac, and the fans row; quick, and only
-            // written when they differ.
-            await Task.detached { _ = NotProtonRow.keepAll(); Fans.keepNotProtonRow() }.value
-            plugins = await Task.detached { NotProtonPlugins.states() }.value
-            (activePlugins, activatablePlugins) = await Task.detached { (RowsByGame.active(), RowsByGame.activatable()) }.value
-            pluginVersions = await Task.detached { NotProtonPlugins.versions() }.value
-            writePadOnce()
-            notProtonVersion = await Task.detached { NotProtonVersion.line() }.value
+            // written when they differ. Their status checks spawn helper scripts, so keep them
+            // on a short TTL instead of repeating them for every page that appears.
+            let upkeep: Task<Void, Never>?
+            let now = Date()
+            if upkeepCheckedAt.map({ now.timeIntervalSince($0) >= Self.upkeepTTL }) ?? true {
+                upkeep = Task.detached(priority: .utility) {
+                    _ = NotProtonRow.keepAll()
+                    Fans.keepNotProtonRow()
+                }
+            } else {
+                upkeep = nil
+            }
             let chosen = Set(settings.crossOverGames)
             // The folders, their statuses (a disk not connected, not readable or read-only is said,
             // not taken for an empty library), the Remove buttons and the Games notice come from one
@@ -1004,6 +1113,10 @@ final class Model: ObservableObject {
                 }
             }
             hits = fresh
+            if let upkeep {
+                _ = await upkeep.value
+                upkeepCheckedAt = Date()
+            }
             // Ask each game once, entirely off the main actor, and publish all the
             // results together. Publishing one probed row at a time made the whole
             // table redraw for every game and left the window unresponsive while a
@@ -1964,15 +2077,25 @@ extension Model {
     }
 
     /// The Steam games on this Mac, and what the modules logged since the last look.
-    func scanPad() {
+    func scanPad(force: Bool = false) {
+        if padScanTask != nil { return }
+        if !force, !padGames.isEmpty, let at = padScannedAt,
+           Date().timeIntervalSince(at) < Self.padScanTTL { return }
         let extra = extraFolders
-        Task {
-            let games = await Task.detached { () -> [InstalledGame] in
-                // Which game each exe is, for the modules in a CrossOver bottle.
-                PadExes.keep()
-                return SteamGames.installed(extra: extra)
-            }.value
-            padGames = games
+        padScanTask = Task {
+            defer { padScanTask = nil }
+            if force || padGames.isEmpty || padScannedAt == nil {
+                let games = await Task.detached { () -> [InstalledGame] in
+                    // Which game each exe is, for the modules in a CrossOver bottle.
+                    PadExes.keep()
+                    return SteamGames.installed(extra: extra)
+                }.value
+                padGames = games
+                padScannedAt = Date()
+            }
+            let games = padGames
+            guard !games.isEmpty else { return }
+            padScannedAt = Date()
             var store = PadStore.exists ? PadStore.load() : pad
             if store.absorbLog(names: { Dictionary(games.map { ($0.appid, $0.name) }, uniquingKeysWith: { a, _ in a }) }) {
                 store.save()
@@ -2213,7 +2336,7 @@ extension Model {
             status = found.isEmpty ? "No CrossOver or NotProton runner found." : "\(found.count) CrossOver install(s) found."
             // What the Game Mode switch of an earlier version left is taken away here too, for
             // anyone who keeps the agent off (GameMode.swift).
-            await Task.detached { GameMode.remove() }.value
+            _ = await Task.detached { GameMode.remove() }.value
             // Once a launch: whether macOS lets this app change the CrossOver apps the
             // modules are kept in. A refusal shows macOS's own notification, and the
             // Improvements tab its notice; no alert of ours (one beside macOS's was
@@ -4455,7 +4578,7 @@ struct BTLinkSection: View {
                 }
                 HStack {
                     Spacer()
-                    Button("Check Again") { model.refreshBTLink() }.disabled(model.busy)
+                    Button("Check Again") { model.refreshBTLink(forcePads: true) }.disabled(model.busy)
                 }
             }
             if !model.btError.isEmpty {
@@ -5062,7 +5185,7 @@ struct ControllersView: View {
                     Text("Per game").font(.appHeadline)
                     TextField("Search", text: $search).textFieldStyle(.roundedBorder).frame(maxWidth: 240)
                     Spacer()
-                    Button("Look Again") { model.scanPad() }
+                    Button("Look Again") { model.scanPad(force: true) }
                     Button("Export…") { model.exportPad() }
                         .help("The settings and what was seen of each game, to share. No paths or accounts.")
                 }

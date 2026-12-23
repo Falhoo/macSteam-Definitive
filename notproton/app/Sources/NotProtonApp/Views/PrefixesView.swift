@@ -58,7 +58,9 @@ struct PrefixesView: View {
             .animation(.smooth, value: model.outcome)
         }
         .pageToolbar { strip } refresh: { refreshButton }
-        .task { await model.load() }
+        .task {
+            if !model.hasLoaded { await model.load() }
+        }
         .confirmationDialog(
             PrefixPrompt.deleteTitle(deleting),
             isPresented: asking(.delete),

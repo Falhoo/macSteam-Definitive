@@ -354,14 +354,6 @@ final class AppModel: ObservableObject {
         return FixInstaller.isInstalled(fix)
     }
 
-    /// Recorded fixes whose files are no longer in the game folder.
-    var missingFixFiles: [FixRecord] {
-        fixes.filter {
-            if case .missing = FixInstaller.state(of: $0) { return true }
-            return false
-        }
-    }
-
     /// The state of a game's fix, or nil when it has none.
     func fixState(_ appID: Int) -> FixState? {
         fixes.first(where: { $0.id == appID }).map(FixInstaller.state(of:))
@@ -429,21 +421,6 @@ final class AppModel: ObservableObject {
                                   candidates: candidates, log: log)
     }
 
-    /// What the game's own log says Photon made of the last connection it tried.
-    /// "Failed to connect to Photon Network" is the game's text for every reason
-    /// Photon can refuse, so the log is the only thing that says which one it was.
-    func photonConnectionIssue(_ appID: Int) -> String? {
-        guard let game = games.first(where: { $0.id == appID }),
-              let folder = Store.gameFolder(for: appID, name: game.name) else { return nil }
-        let evidence = PhotonLog.read(gameFolder: folder,
-                                      prefix: WineOverride.prefix(appID: appID))
-        if let profile = photonProfile(appID), profile.needsAttention {
-            return "\(profile.title). \(profile.detail) \(profile.remedy)"
-        }
-        guard let evidence, evidence.isFailure else { return nil }
-        return "\(evidence.title). \(evidence.detail) \(evidence.remedy)"
-    }
-
     /// The list and toggles macSteam's dylib applies at each game's launch.
     ///
     /// A game whose recorded fix is no longer on disk is left out: Steam put the
@@ -452,10 +429,19 @@ final class AppModel: ObservableObject {
     /// it, which is how a game that "worked yesterday" stops starting. Until the
     /// fix is reinstalled it starts as itself, which at least works.
     var routingEntries: [RoutingEntry] {
-        games.compactMap { game in
-            if fixes.contains(where: { $0.id == game.id }), !fixIsInstalled(game.id) {
-                return nil
-            }
+        Self.routingEntries(games: games, fixes: fixes)
+    }
+
+    /// Builds the routing list straight from games.json without constructing a model or
+    /// running the install audit. The launch-time sync and the headless store bridge only
+    /// need this projection, and the audit scans every fixed game folder.
+    nonisolated static func routingEntries(games: [ManagedGame], fixes: [FixRecord]) -> [RoutingEntry] {
+        let fixesByID = Dictionary(fixes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let installedByID = fixesByID.mapValues { FixInstaller.isInstalled($0) }
+        return games.compactMap { game in
+            let fix = fixesByID[game.id]
+            let installed = installedByID[game.id] ?? false
+            if fix != nil, !installed { return nil }
             // A Mac build loads none of the fix's files, so Spacewar (480) adds nothing
             // it can use, and PICO PARK 2's Mac build closes itself a second after
             // starting when Steam calls it Spacewar. Such a game starts as itself: what
@@ -463,7 +449,7 @@ final class AppModel: ObservableObject {
             let macBuild = Store.gameFolder(for: game.id, name: game.name)
                 .map { FixInstaller.nativeMacBundle(in: $0) != nil } ?? false
             return RoutingEntry(appID: game.id, name: game.name,
-                                hasFix: fixIsInstalled(game.id),
+                                hasFix: installed,
                                 keepRealAppID: game.keepRealAppID || macBuild,
                                 startupAppID: game.patches.startupAppID,
                                 overlayAppID: game.patches.overlayAppID,

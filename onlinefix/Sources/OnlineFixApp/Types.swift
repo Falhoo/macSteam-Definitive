@@ -23,10 +23,6 @@ struct PatchFlags: Codable, Equatable, Sendable {
         statsAppID = try c.decodeIfPresent(Bool.self, forKey: .statsAppID) ?? false
         terrariaServerEnvironment = try c.decodeIfPresent(Bool.self, forKey: .terrariaServerEnvironment) ?? false
     }
-
-    var anyEnabled: Bool {
-        inputAppID || overlayAppID || startupAppID || statsAppID || terrariaServerEnvironment
-    }
 }
 
 struct RepoPhoton: Codable, Equatable, Sendable {

@@ -126,21 +126,39 @@ final class PrefixesModel {
         (tools, records, stale, currentTools) = resolved
         selection = selection.filter { id in found.contains { $0.id == id } }
 
-        var kept: [PrefixBackup] = []
-        for prefix in found {
-            let details = await Task.detached { PrefixStore.backupDetails(of: prefix) }.value
-            guard run == loadGeneration else { return }
-            kept.append(contentsOf: details)
+        let kept = await withTaskGroup(of: [PrefixBackup].self) { group in
+            for prefix in found {
+                group.addTask {
+                    await Task.detached(priority: .utility) {
+                        PrefixStore.backupDetails(of: prefix)
+                    }.value
+                }
+            }
+            var all: [PrefixBackup] = []
+            for await details in group { all.append(contentsOf: details) }
+            return all
         }
-        kept.sort { ($0.taken ?? .distantPast) > ($1.taken ?? .distantPast) }
-        backups = kept
+        guard run == loadGeneration else { return }
+        backups = kept.sorted { ($0.taken ?? .distantPast) > ($1.taken ?? .distantPast) }
         // Sizes fill in as they are measured, so a big library does not hold up the list
         hasLoaded = true
 
-        for prefix in found {
-            let measured = await Task.detached { PrefixStore.usage(of: prefix) }.value
-            guard run == loadGeneration else { return }
-            usage[prefix.id] = measured
+        await withTaskGroup(of: (String, PrefixUsage).self) { group in
+            for prefix in found {
+                group.addTask {
+                    let measured = await Task.detached(priority: .utility) {
+                        PrefixStore.usage(of: prefix)
+                    }.value
+                    return (prefix.id, measured)
+                }
+            }
+            for await (id, measured) in group {
+                guard run == loadGeneration else {
+                    group.cancelAll()
+                    return
+                }
+                usage[id] = measured
+            }
         }
     }
 

@@ -9,5 +9,4 @@ import Foundation
 enum OnlineFixHandoff {
     static let notification = Notification.Name("com.macsteam.openOnlineFixGame")
     static let appIDKey = "appID"
-    static let nameKey = "name"
 }
