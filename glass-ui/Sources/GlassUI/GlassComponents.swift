@@ -271,17 +271,87 @@ public struct StatusDot: View {
             .frame(width: 8, height: 8)
             .shadow(color: kind.color.opacity(0.7), radius: 4)
             .background {
-                if kind == .ok && !reduceMotion {
-                    Circle()
-                        .fill(kind.color.opacity(0.5))
-                        .phaseAnimator([false, true]) { halo, expanded in
-                            halo.scaleEffect(expanded ? 2.6 : 1).opacity(expanded ? 0 : 0.8)
-                        } animation: { expanded in
-                            expanded ? .easeOut(duration: 1.8) : nil
-                        }
+                if kind == .ok {
+                    StatusPulseHalo(color: kind.color, animated: !reduceMotion)
                 }
             }
             .animation(reduceMotion ? nil : .smooth, value: kind)
+    }
+}
+
+/// A single Core Animation pulse behind an "ok" status dot. Keeping the repeating
+/// halo in Core Animation leaves SwiftUI's render loop idle; a SwiftUI
+/// `phaseAnimator` here re-rendered the whole window at 60 fps while it was visible.
+private struct StatusPulseHalo: NSViewRepresentable {
+    let color: Color
+    let animated: Bool
+
+    func makeNSView(context: Context) -> StatusPulseHaloView {
+        StatusPulseHaloView()
+    }
+
+    func updateNSView(_ view: StatusPulseHaloView, context: Context) {
+        view.update(color: NSColor(color), animated: animated)
+    }
+}
+
+final class StatusPulseHaloView: NSView {
+    private let halo = CAShapeLayer()
+    private var color = NSColor.systemGreen
+    private var animated = true
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.masksToBounds = false
+        halo.fillColor = color.cgColor
+        halo.opacity = 0
+        layer?.addSublayer(halo)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override var isOpaque: Bool { false }
+
+    override func makeBackingLayer() -> CALayer { CALayer() }
+
+    override func layout() {
+        super.layout()
+        if halo.superlayer == nil { layer?.addSublayer(halo) }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        halo.frame = bounds
+        halo.path = CGPath(ellipseIn: bounds, transform: nil)
+        CATransaction.commit()
+    }
+
+    func update(color: NSColor, animated: Bool) {
+        self.color = color
+        self.animated = animated
+        halo.fillColor = color.cgColor
+        if animated {
+            startPulsing()
+        } else {
+            halo.removeAnimation(forKey: "pulse")
+            halo.opacity = 0
+        }
+    }
+
+    private func startPulsing() {
+        guard animated, halo.animation(forKey: "pulse") == nil else { return }
+        let scale = CABasicAnimation(keyPath: "transform.scale")
+        scale.fromValue = 1.0
+        scale.toValue = 2.6
+        let opacity = CABasicAnimation(keyPath: "opacity")
+        opacity.fromValue = 0.8
+        opacity.toValue = 0.0
+        let group = CAAnimationGroup()
+        group.animations = [scale, opacity]
+        group.duration = 1.8
+        group.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        group.repeatCount = .infinity
+        group.isRemovedOnCompletion = false
+        halo.add(group, forKey: "pulse")
     }
 }
 
@@ -534,7 +604,6 @@ public struct HeroPage<Actions: View>: View {
     public var body: some View {
         VStack(spacing: 18) {
             GlassIcon(symbol: symbol, size: 112, tint: tint)
-                .symbolEffect(.rotate, options: .repeat(.continuous), isActive: isBusy && !reduceMotion)
             VStack(spacing: 8) {
                 Text(title)
                     .font(.system(size: 30, weight: .semibold, design: .rounded))

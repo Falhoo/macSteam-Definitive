@@ -52,6 +52,38 @@ final class SteamStoreClientTests: XCTestCase {
         XCTAssertNil(SteamStoreClient.appDetailsHeaderURL(Data(disallowed.utf8), appID: 2215200))
     }
 
+    func testAppIDExtractionFromSteamHeaderURLs() {
+        XCTAssertEqual(
+            SteamStoreClient.appID(fromHeaderURL:
+                "https://shared.steamstatic.com/store_item_assets/steam/apps/220440/header.jpg"),
+            220440)
+        XCTAssertEqual(
+            SteamStoreClient.appID(fromHeaderURL:
+                "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2215200/hash/header.jpg?t=1"),
+            2215200)
+        XCTAssertNil(SteamStoreClient.appID(fromHeaderURL: "https://example.com/header.jpg"))
+        XCTAssertNil(SteamStoreClient.appID(fromHeaderURL: nil))
+    }
+
+    func testLocalSteamHeaderFilePrefersSteamLibraryCache() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("macsteam-header-test-\(UUID().uuidString)", isDirectory: true)
+        let dir = root.appendingPathComponent("appcache/librarycache/220440", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        XCTAssertNil(SteamStoreClient.localSteamHeaderFile(appID: 220440, steamRoot: root))
+
+        let libraryHeader = dir.appendingPathComponent("library_header.jpg")
+        try Data([1]).write(to: libraryHeader)
+        XCTAssertEqual(SteamStoreClient.localSteamHeaderFile(appID: 220440, steamRoot: root),
+                       libraryHeader)
+
+        let header = dir.appendingPathComponent("header.jpg")
+        try Data([2]).write(to: header)
+        XCTAssertEqual(SteamStoreClient.localSteamHeaderFile(appID: 220440, steamRoot: root), header)
+    }
+
     func testArtworkGateBoundsConcurrentDecodeWork() async {
         actor Probe {
             private var active = 0

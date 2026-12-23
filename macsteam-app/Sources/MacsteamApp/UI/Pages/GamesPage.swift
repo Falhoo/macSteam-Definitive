@@ -53,6 +53,7 @@ final class GamesModel: ObservableObject {
 }
 
 struct GamesPage: View {
+    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var model: GamesModel
     @ObservedObject var apps: AppsModel
     @ObservedObject var library: SteamLibraryModel
@@ -799,7 +800,11 @@ struct GamesPage: View {
                 .font(.caption.weight(.semibold))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(.regularMaterial, in: Capsule())
+                .background {
+                    Capsule().fill(colorScheme == .dark
+                                   ? Color.black.opacity(0.55)
+                                   : Color.white.opacity(0.82))
+                }
                 .overlay {
                     Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 0.5)
                 }

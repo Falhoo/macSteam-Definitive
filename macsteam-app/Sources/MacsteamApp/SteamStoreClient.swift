@@ -45,7 +45,7 @@ actor SteamStoreClient {
     // main actor, and the cache keeps recently shown Store artwork hot.
     private var memoryImages: [String: Data] = [:]
     private var memoryImageOrder: [String] = []
-    private let memoryImageLimit = 160
+    private let memoryImageLimit = 256
 
     private let session: URLSession
     private let artworkDir: URL
@@ -306,6 +306,14 @@ actor SteamStoreClient {
                                                        ofItemAtPath: cacheFile.path)
                 return .success(data)
             }
+            // Steam already keeps header art for most owned games in its
+            // librarycache. Reading it first avoids a network round trip and
+            // makes scrolling the Games grid paint almost immediately.
+            if let appID = Self.appID(fromHeaderURL: headerURL),
+               let local = Self.localSteamHeaderFile(appID: appID),
+               let data = try? Data(contentsOf: local), !data.isEmpty {
+                return .success(data)
+            }
             do {
                 let (data, response) = try await session.data(from: remote)
                 guard let http = response as? HTTPURLResponse else { return .transientFailure }
@@ -350,6 +358,29 @@ actor SteamStoreClient {
     }
 
     // MARK: - Helpers
+
+    /// Pulls the app ID out of Steam header URLs such as
+    /// `https://shared.steamstatic.com/store_item_assets/steam/apps/220440/header.jpg`.
+    nonisolated static func appID(fromHeaderURL urlString: String?) -> Int? {
+        guard let urlString, let url = URL(string: urlString) else { return nil }
+        let parts = url.pathComponents
+        guard let index = parts.firstIndex(of: "apps"), index + 1 < parts.count else { return nil }
+        return Int(parts[index + 1])
+    }
+
+    /// Local header art Steam's own client has already downloaded for a game.
+    nonisolated static func localSteamHeaderFile(appID: Int,
+                                                 steamRoot: URL = Paths.steamRoot) -> URL? {
+        let dir = steamRoot
+            .appendingPathComponent("appcache", isDirectory: true)
+            .appendingPathComponent("librarycache", isDirectory: true)
+            .appendingPathComponent(String(appID), isDirectory: true)
+        for name in ["header.jpg", "library_header.jpg"] {
+            let file = dir.appendingPathComponent(name)
+            if FileManager.default.fileExists(atPath: file.path) { return file }
+        }
+        return nil
+    }
 
     static func isAllowed(_ urlString: String) -> Bool {
         guard let url = URL(string: urlString),
@@ -627,8 +658,8 @@ final class StoreArtLoader {
 
     private static let decodedCache: NSCache<NSString, NSImage> = {
         let cache = NSCache<NSString, NSImage>()
-        cache.countLimit = 256
-        cache.totalCostLimit = 128 << 20
+        cache.countLimit = 512
+        cache.totalCostLimit = 192 << 20
         return cache
     }()
 

@@ -71,12 +71,10 @@ struct UpdateBadge: View {
             Image(systemName: "arrow.down.circle.fill")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Color.accentColor)
-                .symbolEffect(.pulse, options: .repeating, isActive: true)
         case .ready:
             Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Color.accentColor)
-                .symbolEffect(.pulse, options: .repeating, isActive: true)
         case .upToDate:
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 13, weight: .semibold))

@@ -369,7 +369,9 @@ final class SteamLibraryCache: ObservableObject {
         Task { [weak self] in
             let found = await Task.detached(priority: .utility) { scanner() }.value
             guard let self else { return }
-            self.index = found
+            // Foreground refreshes usually find the same manifests. Publishing an
+            // identical index would re-render every card in the Games grid.
+            if self.index != found { self.index = found }
             self.scanning = false
             if self.rescanRequested {
                 self.rescanRequested = false
