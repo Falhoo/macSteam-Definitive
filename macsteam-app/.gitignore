@@ -10,6 +10,7 @@ Tests/MacsteamAppTests/*
 !Tests/MacsteamAppTests/SteamStoreClientTests.swift
 !Tests/MacsteamAppTests/RecoveryTests.swift
 !Tests/MacsteamAppTests/SteamUICompatTests.swift
+!Tests/MacsteamAppTests/SteamInstallStateTests.swift
 *.xcworkspace/
 xcuserdata/
 **/xcuserdata/

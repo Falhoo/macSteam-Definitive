@@ -2,16 +2,6 @@ import XCTest
 @testable import MacsteamApp
 
 final class SteamLibraryBrowserParsingTests: XCTestCase {
-    func testUsernameNormalizationAcceptsNamesAndProfileLinks() {
-        XCTAssertEqual(SteamLibraryClient.normalizeAccount("  @SomeUser "), "SomeUser")
-        XCTAssertEqual(SteamLibraryClient.normalizeAccount("steamcommunity.com/id/SomeUser/"), "SomeUser")
-        XCTAssertEqual(SteamLibraryClient.normalizeAccount("https://steamcommunity.com/profiles/76561198000000000"),
-                       "76561198000000000")
-        XCTAssertEqual(SteamLibraryClient.normalizeAccount("https://steamdb.info/calculator/SomeUser/"), "SomeUser")
-        XCTAssertNil(SteamLibraryClient.normalizeAccount("   "))
-        XCTAssertNil(SteamLibraryClient.normalizeAccount("not a username"))
-    }
-
     func testLocalLibraryParserReadsAccountGamesAndFamilyFlag() {
         let json = """
         {"accountName":"falhoo","personaName":"Falhoo","steamID64":"76561198000000000",
@@ -26,25 +16,6 @@ final class SteamLibraryBrowserParsingTests: XCTestCase {
         XCTAssertEqual(account?.games.last?.isFamilyShared, false)
         XCTAssertNil(SteamLocalLibraryParser.parse(""))
         XCTAssertNil(SteamLocalLibraryParser.parse("{}"))
-        XCTAssertTrue(SteamLibraryClient.matches(account!, username: "FALHOO"))
-        XCTAssertTrue(SteamLibraryClient.matches(account!, username: "Falhoo"))
-        XCTAssertTrue(SteamLibraryClient.matches(account!, username: "76561198000000000"))
-        XCTAssertFalse(SteamLibraryClient.matches(account!, username: "someoneelse"))
-    }
-
-    func testSteamDBParserExtractsAnchorsAndCleansNames() {
-        let html = """
-        <a href="/app/620/">Portal 2</a>
-        <a class="x" href="https://steamdb.info/app/400/">Portal &amp; Friends</a>
-        <a href="/app/620/">Portal 2</a>
-        <a href="/app/10/">Bad ID</a>
-        <a href="/app/0/">Zero</a>
-        """
-        let games = SteamDBLibraryParser.parse(html)
-        XCTAssertEqual(games.map(\.appID), [10, 400, 620])
-        XCTAssertEqual(games.first(where: { $0.appID == 400 })?.name, "Portal & Friends")
-        XCTAssertEqual(games.first(where: { $0.appID == 620 })?.name, "Portal 2")
-        XCTAssertTrue(SteamDBLibraryParser.parse("").isEmpty)
     }
 
     func testCatalogTabsDedupeAndSearch() {
@@ -86,27 +57,23 @@ final class SteamLibraryBrowserParsingTests: XCTestCase {
 @MainActor
 final class SteamLibraryClientTests: XCTestCase {
     private var tempDir: URL!
-    private var defaults: UserDefaults!
-    private var suiteName: String!
 
     override func setUp() async throws {
         tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("steam-library-tests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-        suiteName = "SteamLibraryTests.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suiteName)
     }
 
     override func tearDown() async throws {
-        if let suiteName { defaults.removePersistentDomain(forName: suiteName) }
         if let tempDir { try? FileManager.default.removeItem(at: tempDir) }
     }
 
-    private func makeClient(local: @escaping SteamLibraryClient.LocalLoader,
-                            fetch: @escaping SteamLibraryClient.URLFetcher) -> SteamLibraryClient {
-        SteamLibraryClient(localLoader: local, fetchURL: fetch,
-                           cacheURL: tempDir.appendingPathComponent("steam-library.json"),
-                           defaults: defaults)
+    private func cacheURL() -> URL {
+        tempDir.appendingPathComponent("steam-library.json")
+    }
+
+    private func makeClient(local: @escaping SteamLibraryClient.LocalLoader) -> SteamLibraryClient {
+        SteamLibraryClient(localLoader: local, cacheURL: cacheURL())
     }
 
     private let localJSON = """
@@ -114,112 +81,57 @@ final class SteamLibraryClientTests: XCTestCase {
      "games":[[620,"Portal 2",0],[400,"Portal",1]]}
     """
 
-    func testSteamDBResultIsPreferredAndCached() async throws {
-        var localCalled = false
-        let client = makeClient(local: { localCalled = true; return nil }, fetch: { _ in
-            (200, #"<a href="/app/620/">Portal 2</a><a href="/app/730/">Counter-Strike 2</a>"#)
-        })
-        let snapshot = try await client.load(username: "@falhoo")
-        XCTAssertEqual(snapshot.source, .steamDB)
-        XCTAssertEqual(snapshot.username, "falhoo")
-        XCTAssertEqual(snapshot.games.map(\.appID), [730, 620])
-        XCTAssertFalse(localCalled)
-        XCTAssertEqual(client.savedUsername, "falhoo")
-        XCTAssertEqual(client.cachedSnapshot(matching: "FALHOO")?.games.count, 2)
-        XCTAssertNil(client.cachedSnapshot(matching: "someoneelse"))
+    private func waitUntilLoaded(_ model: SteamLibraryModel) async {
+        for _ in 0..<200 where model.isLoading {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
     }
 
-    func testCloudflare403FallsBackToMatchingSignedInClient() async throws {
-        let client = makeClient(local: { self.localJSON }, fetch: { _ in
-            (403, "<title>Just a moment...</title>")
-        })
-        let snapshot = try await client.load(username: "falhoo")
+    func testLocalLibraryLoadsWithoutUsernameAndIsCached() async throws {
+        let client = makeClient(local: { self.localJSON })
+        let snapshot = try await client.load()
         XCTAssertEqual(snapshot.source, .steamClient)
+        XCTAssertEqual(snapshot.username, "falhoo")
         XCTAssertEqual(snapshot.displayName, "Falhoo")
         XCTAssertEqual(snapshot.games.map(\.appID), [400, 620])
         XCTAssertTrue(snapshot.games.first(where: { $0.appID == 400 })?.isFamilyShared ?? false)
+        XCTAssertEqual(client.cachedSnapshot()?.games.count, 2)
     }
 
-    func testFallbackMismatchReportsSignedInAccount() async {
-        let client = makeClient(local: { self.localJSON }, fetch: { _ in
-            (403, "Just a moment...")
-        })
+    func testMissingOrInvalidLocalSteamResponseThrows() async {
+        let unavailable = makeClient(local: { nil })
         do {
-            _ = try await client.load(username: "otheruser")
-            XCTFail("Expected unavailable error")
-        } catch let error as SteamLibraryError {
-            guard case .steamDBUnavailable(_, let signedInAs) = error else {
-                return XCTFail("Wrong error: \(error)")
-            }
-            XCTAssertEqual(signedInAs, "falhoo")
-            XCTAssertTrue(error.errorDescription?.contains("falhoo") ?? false)
-            XCTAssertTrue(error.errorDescription?.contains("otheruser") ?? false)
+            _ = try await unavailable.load()
+            XCTFail("Expected steamUnavailable")
         } catch {
-            XCTFail("Unexpected error: \(error)")
+            XCTAssertEqual(error as? SteamLibraryError, .steamUnavailable)
         }
-    }
-
-    func testSteamDBEmpty200ReportsNotFoundInsteadOfFallback() async {
-        let client = makeClient(local: { self.localJSON }, fetch: { _ in (200, "<html></html>") })
+        let invalid = makeClient(local: { "not json" })
         do {
-            _ = try await client.load(username: "falhoo")
-            XCTFail("Expected notFound")
-        } catch let error as SteamLibraryError {
-            XCTAssertEqual(error, .notFound("falhoo"))
+            _ = try await invalid.load()
+            XCTFail("Expected invalidLocalResponse")
         } catch {
-            XCTFail("Unexpected error: \(error)")
+            XCTAssertEqual(error as? SteamLibraryError, .invalidLocalResponse)
         }
-    }
-
-    func testSteamDBBlockedWithoutLocalSteamReportsUnavailable() async {
-        let client = makeClient(local: { nil }, fetch: { _ in (403, "cloudflare") })
-        do {
-            _ = try await client.load(username: "falhoo")
-            XCTFail("Expected unavailable")
-        } catch let error as SteamLibraryError {
-            guard case .steamDBUnavailable(_, let signedInAs) = error else {
-                return XCTFail("Wrong error: \(error)")
-            }
-            XCTAssertNil(signedInAs)
-        } catch {
-            XCTFail("Unexpected error: \(error)")
-        }
-    }
-
-    func testInvalidAndEmptyUsernamesThrow() async {
-        let client = makeClient(local: { nil }, fetch: { _ in (nil, nil) })
-        do {
-            _ = try await client.load(username: "   ")
-            XCTFail("Expected emptyUsername")
-        } catch {
-            XCTAssertEqual(error as? SteamLibraryError, .emptyUsername)
-        }
-        do {
-            _ = try await client.load(username: "bad name!")
-            XCTFail("Expected invalidUsername")
-        } catch {
-            XCTAssertEqual(error as? SteamLibraryError, .invalidUsername)
-        }
+        XCTAssertNil(makeClient(local: { "{}" }).cachedSnapshot())
     }
 
     func testModelLoadsAndPublishesState() async {
-        let client = makeClient(local: { self.localJSON }, fetch: { _ in (403, "Just a moment...") })
+        let client = makeClient(local: { self.localJSON })
         let model = SteamLibraryModel(client: client)
-        model.usernameInput = "falhoo"
         XCTAssertTrue(model.canLoad)
+        XCTAssertNil(model.snapshot)
         model.load()
         XCTAssertTrue(model.isLoading)
-        for _ in 0..<100 where model.isLoading {
-            try? await Task.sleep(for: .milliseconds(10))
-        }
+        await waitUntilLoaded(model)
         XCTAssertFalse(model.isLoading)
         // 400 is family-shared in the local fixture, so owned-only filtering keeps 620.
         XCTAssertEqual(model.games.map(\.appID), [620])
         XCTAssertEqual(model.loadedUsername, "falhoo")
         XCTAssertEqual(model.sourceLabel, "Steam client")
         XCTAssertNil(model.errorMessage)
-        XCTAssertTrue(model.statusMessage?.contains("1 owned game") ?? false)
-        XCTAssertTrue(model.statusMessage?.contains("fallback") ?? false)
+        XCTAssertEqual(model.statusMessage, "Loaded 1 owned game from Falhoo's local Steam library.")
+        XCTAssertFalse(model.showingCache)
     }
 
     func testModelExcludesMacSteamAddedGamesFromYourGames() async {
@@ -227,29 +139,49 @@ final class SteamLibraryClientTests: XCTestCase {
         {"accountName":"falhoo","personaName":"Falhoo","steamID64":"76561198000000000",
          "games":[[620,"Portal 2",0],[730,"Counter-Strike 2",0],[400,"Portal",0]]}
         """
-        let client = makeClient(local: { json }, fetch: { _ in (403, "Just a moment...") })
+        let client = makeClient(local: { json })
         let model = SteamLibraryModel(client: client)
         model.updateExcludedAppIDs([400, 730])
-        model.usernameInput = "falhoo"
         model.load()
-        for _ in 0..<100 where model.isLoading {
-            try? await Task.sleep(for: .milliseconds(10))
-        }
+        await waitUntilLoaded(model)
         XCTAssertFalse(model.isLoading)
         XCTAssertEqual(model.games.map(\.appID), [620])
-        XCTAssertTrue(model.statusMessage?.contains("1 owned game") ?? false)
+        XCTAssertEqual(model.statusMessage, "Loaded 1 owned game from Falhoo's local Steam library.")
     }
 
-    func testModelErrorKeepsClearMessage() async {
-        let client = makeClient(local: { nil }, fetch: { _ in (403, "Just a moment...") })
-        let model = SteamLibraryModel(client: client)
-        model.usernameInput = "falhoo"
+    func testCachedLibraryStaysVisibleWhenSteamIsUnavailable() async throws {
+        let first = makeClient(local: { self.localJSON })
+        _ = try await first.load()
+        let offlineClient = makeClient(local: { nil })
+        let model = SteamLibraryModel(client: offlineClient)
+        // The saved snapshot paints immediately, without asking for a username.
+        XCTAssertEqual(model.snapshot?.games.map(\.appID), [400, 620])
+        XCTAssertTrue(model.showingCache)
         model.load()
-        for _ in 0..<100 where model.isLoading {
-            try? await Task.sleep(for: .milliseconds(10))
-        }
+        await waitUntilLoaded(model)
         XCTAssertFalse(model.isLoading)
-        XCTAssertTrue(model.errorMessage?.contains("SteamDB blocked") ?? false)
+        XCTAssertEqual(model.games.map(\.appID), [620])
+        XCTAssertTrue(model.errorMessage?.contains("Steam isn’t running") ?? false)
+        XCTAssertTrue(model.showingCache)
+    }
+
+    func testModelErrorKeepsClearMessageWhenNoCacheExists() async {
+        let client = makeClient(local: { nil })
+        let model = SteamLibraryModel(client: client)
+        model.load()
+        await waitUntilLoaded(model)
+        XCTAssertFalse(model.isLoading)
+        XCTAssertTrue(model.errorMessage?.contains("Steam isn’t running") ?? false)
         XCTAssertTrue(model.games.isEmpty)
+        XCTAssertFalse(model.showingCache)
+    }
+
+    func testAppearingAutoLoadsLocalLibrary() async {
+        let client = makeClient(local: { self.localJSON })
+        let model = SteamLibraryModel(client: client)
+        model.appearing()
+        await waitUntilLoaded(model)
+        XCTAssertEqual(model.games.map(\.appID), [620])
+        XCTAssertNil(model.errorMessage)
     }
 }

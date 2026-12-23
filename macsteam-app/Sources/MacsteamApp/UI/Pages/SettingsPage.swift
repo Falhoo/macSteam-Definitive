@@ -352,23 +352,17 @@ struct SettingsPage: View {
 
             GlassSection(title: "Steam Library") {
                 GlassRow(
-                    title: "Steam username",
-                    subtitle: "Shown in Games → Your Games as owned games only. macSteam tries SteamDB first and falls back to the Steam client signed in as this account when SteamDB blocks the request.",
+                    title: "Local Steam library",
+                    subtitle: "Games → Your Games reads the owned games from the Steam client signed in on this Mac. No username or sign-in is needed.",
                     status: steamLibrary.snapshot != nil ? .ok : nil
                 ) {
                     VStack(alignment: .trailing, spacing: 8) {
-                        HStack(spacing: 8) {
-                            InsetField(prompt: "Steam username or profile URL",
-                                       text: $steamLibrary.usernameInput)
-                                .frame(width: 200)
-                                .onSubmit { steamLibrary.load() }
-                            Button(steamLibrary.snapshot == nil ? "Load" : "Refresh",
-                                   systemImage: "arrow.down.circle") {
-                                steamLibrary.load()
-                            }
-                            .buttonStyle(.glassProminent)
-                            .disabled(!steamLibrary.canLoad)
+                        Button(steamLibrary.snapshot == nil ? "Load from Steam" : "Refresh from Steam",
+                               systemImage: "arrow.down.circle") {
+                            steamLibrary.load()
                         }
+                        .buttonStyle(.glassProminent)
+                        .disabled(!steamLibrary.canLoad)
                         if steamLibrary.isLoading {
                             HStack(spacing: 6) {
                                 ProgressView().controlSize(.small)

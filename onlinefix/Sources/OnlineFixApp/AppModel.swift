@@ -453,15 +453,13 @@ final class AppModel: ObservableObject {
             let fix = fixesByID[game.id]
             let installed = installedByID[game.id] ?? false
             if fix != nil, !installed { return nil }
-            // A Mac build loads none of the fix's files, so Spacewar (480) adds nothing
-            // it can use, and PICO PARK 2's Mac build closes itself a second after
-            // starting when Steam calls it Spacewar. Such a game starts as itself: what
-            // it needs is the patch in its own files, not a different AppID.
-            let macBuild = Store.gameFolder(for: game.id, name: game.name)
-                .map { FixInstaller.nativeMacBundle(in: $0) != nil } ?? false
+            // The recipe decides this: SomeAppOnlineFix routes PICO PARK 2's native
+            // Mac build as Spacewar (480) so its Photon session matches everyone
+            // else's, while Steam-auth games keep their own AppID for relay. Do not
+            // force every Mac bundle to its real AppID here.
             return RoutingEntry(appID: game.id, name: game.name,
                                 hasFix: installed,
-                                keepRealAppID: game.keepRealAppID || macBuild,
+                                keepRealAppID: game.keepRealAppID,
                                 startupAppID: game.patches.startupAppID,
                                 overlayAppID: game.patches.overlayAppID,
                                 inputAppID: game.patches.inputAppID,
@@ -854,7 +852,13 @@ final class AppModel: ObservableObject {
         if let folder = Store.gameFolder(for: game.id, name: game.name),
            let recipe = FixPack.read(in: folder),
            let index = games.firstIndex(where: { $0.id == game.id }) {
-            games[index].keepRealAppID = games[index].keepRealAppID || recipe.keepRealAppID
+            if (recipe.macBuild ?? false) || recipe.picoPark2 {
+                // Native recipes are authoritative: PICO PARK 2 must run as 480
+                // even if an older saved game entry said to keep its real AppID.
+                games[index].keepRealAppID = recipe.keepRealAppID
+            } else {
+                games[index].keepRealAppID = games[index].keepRealAppID || recipe.keepRealAppID
+            }
         }
         // Stored Photon app IDs are applied with the fix, so the player never has to
         // press Apply. The install already got them; this is for a package whose
@@ -1111,6 +1115,10 @@ final class AppModel: ObservableObject {
                     return (Optional<Bool>.none, Optional<String>.none)
                 }
                 do {
+                    if !on, SomeAppPhotonPatches.picoPark2Enabled(app: app) == true {
+                        try SomeAppPhotonPatches.setPicoPark2(false, app: app)
+                        return (Optional(false), Optional<String>.none)
+                    }
                     let original = SomeAppPhotonPatches.apply(
                         appID: appID, name: name, gameFolder: folder ?? app.deletingLastPathComponent(),
                         bundle: app)
@@ -1133,6 +1141,12 @@ final class AppModel: ObservableObject {
             } else if let alreadyApplied = result.0 {
                 if let current = self.games.firstIndex(where: { $0.id == appID }) {
                     self.games[current].picoPark2Photon = on
+                    if appID == 2644470 {
+                        // PICO PARK 2's native fix runs as Spacewar (480), exactly
+                        // like SomeAppOnlineFix's recipe; turning it off leaves the
+                        // game as itself again.
+                        self.games[current].keepRealAppID = !on
+                    }
                     self.persist()
                 }
                 self.fixMessage = !on
@@ -1207,13 +1221,24 @@ final class AppModel: ObservableObject {
         // change the game's profile names. There is no Windows chain to complete, and
         // the routing applies as it does for any other build.
         if let bundle = FixInstaller.nativeMacBundle(in: folder),
-           MacBundlePatch.canPatch(bundle) {
-            _ = try? MacBundlePatch.setEnabled(true, app: bundle)
+           MacBundlePatch.canPatch(bundle) || SomeAppPhotonPatches.supportsNativeMac(appID: appID) {
+            let original = SomeAppPhotonPatches.apply(
+                appID: appID, name: name, gameFolder: folder, bundle: bundle)
+            if !original.applied {
+                _ = try? MacBundlePatch.setEnabled(true, app: bundle)
+            }
             // The switch reads this flag, so the record has to agree with the bundle.
-            if let index = games.firstIndex(where: { $0.id == appID }),
-               !games[index].picoPark2Photon {
-                games[index].picoPark2Photon = true
-                persist()
+            if let index = games.firstIndex(where: { $0.id == appID }) {
+                var changed = false
+                if !games[index].picoPark2Photon {
+                    games[index].picoPark2Photon = true
+                    changed = true
+                }
+                if appID == 2644470, games[index].keepRealAppID {
+                    games[index].keepRealAppID = false
+                    changed = true
+                }
+                if changed { persist() }
             }
             return nil
         }
@@ -1259,8 +1284,18 @@ final class AppModel: ObservableObject {
         guard route.installsOnlineFix else { return }
 
         if let bundle = FixInstaller.nativeMacBundle(in: folder),
-           MacBundlePatch.canPatch(bundle) {
-            _ = try? MacBundlePatch.setEnabled(true, app: bundle)
+           MacBundlePatch.canPatch(bundle) || SomeAppPhotonPatches.supportsNativeMac(appID: appID) {
+            let original = SomeAppPhotonPatches.apply(
+                appID: appID, name: name, gameFolder: folder, bundle: bundle)
+            if !original.applied {
+                _ = try? MacBundlePatch.setEnabled(true, app: bundle)
+            }
+            if appID == 2644470, let index = games.firstIndex(where: { $0.id == appID }),
+               games[index].keepRealAppID || !games[index].picoPark2Photon {
+                games[index].keepRealAppID = false
+                games[index].picoPark2Photon = true
+                persist()
+            }
             return
         }
         let targets = photonTargets(appID: appID)

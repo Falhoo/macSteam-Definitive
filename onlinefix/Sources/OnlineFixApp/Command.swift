@@ -165,6 +165,18 @@ public enum OnlineFixCommand {
         if let message = state.message { print("message: \(message)") }
         guard apply else { return 0 }
         do {
+            if SomeAppPhotonPatches.supportsNativeMac(appID: profile?.appIDs.first ?? 0) {
+                let original = SomeAppPhotonPatches.apply(
+                    appID: profile?.appIDs.first ?? 0,
+                    name: profile?.name ?? bundle.lastPathComponent,
+                    gameFolder: folder, bundle: bundle)
+                if original.applied {
+                    if off { _ = try SomeAppPhotonPatches.setPicoPark2(false, app: bundle) }
+                    print(off ? "restored the original SomeAppOnlineFix patch"
+                              : (original.note ?? "applied the original SomeAppOnlineFix patch"))
+                    return 0
+                }
+            }
             let written = try MacBundlePatch.setEnabled(!off, app: bundle)
             print(written.isEmpty ? "nothing to change" : "wrote:")
             for path in written { print("  \(path)") }

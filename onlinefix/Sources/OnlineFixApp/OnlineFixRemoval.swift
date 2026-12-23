@@ -161,7 +161,11 @@ enum OnlineFixRemoval {
                     report.restoredPhoton.append(contentsOf: restored)
                 }
                 if let app = FixInstaller.nativeMacBundle(in: folder) {
-                    if let written = try? MacBundlePatch.setEnabled(false, app: app) {
+                    if SomeAppPhotonPatches.picoPark2Enabled(app: app) == true {
+                        if (try? SomeAppPhotonPatches.setPicoPark2(false, app: app)) != nil {
+                            report.restoredPhoton.append(app.path)
+                        }
+                    } else if let written = try? MacBundlePatch.setEnabled(false, app: app) {
                         report.restoredPhoton.append(contentsOf: written)
                     }
                 }

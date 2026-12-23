@@ -82,7 +82,11 @@ struct FixPlan: Sendable {
         // and, for a game whose Photon app id can be read, the patch in its own files.
         if let bundle = scan.macBundle {
             plan.macBuild = true
-            plan.keepRealAppID = true
+            // PICO PARK 2's original SomeAppOnlineFix recipe routes the patched
+            // native build as Spacewar (480), the same identity as every other
+            // OnlineFix copy. Other Mac Photon builds keep their own AppID unless
+            // their unlicensed auth patch below requires 480.
+            plan.keepRealAppID = !SomeAppPhotonPatches.supportsNativeMac(appID: appID)
             // An unowned Photon game reaches Photon with a ticket Steam cannot sign,
             // exactly as on a Windows build. The bundle's Photon assembly takes the
             // same auth patch, so it is decided here with the id swap.

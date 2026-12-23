@@ -379,7 +379,7 @@ struct FixBuildTests {
         let plan = FixPlan.build(appID: 2644470, name: "PICO PARK 2", scan: scan,
                                  package: FixPackage.read(root: package))
         #expect(plan.copies.isEmpty)
-        #expect(plan.keepRealAppID)
+        #expect(!plan.keepRealAppID)
         #expect(plan.picoPark2)
     }
 

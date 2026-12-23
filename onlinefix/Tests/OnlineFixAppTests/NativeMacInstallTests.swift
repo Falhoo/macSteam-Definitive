@@ -89,6 +89,25 @@ struct NativeMacInstallTests {
         #expect(!FixPack.hasPack(in: folder))
     }
 
+
+    @Test
+    func routingHonoursTheRecipesKeepRealChoiceForMacBuilds() throws {
+        let folder = try folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let installed = folder.appendingPathComponent("written.dat")
+        try Data("fix".utf8).write(to: installed)
+        var game = ManagedGame(id: 2644470, name: "PICO PARK 2")
+        game.keepRealAppID = false
+        let fix = FixRecord(id: 2644470, gameName: "PICO PARK 2", files: [installed.path])
+        let entries = AppModel.routingEntries(games: [game], fixes: [fix])
+        #expect(entries.count == 1)
+        #expect(entries.first?.keepRealAppID == false)
+
+        game.keepRealAppID = true
+        let kept = AppModel.routingEntries(games: [game], fixes: [fix])
+        #expect(kept.first?.keepRealAppID == true)
+    }
+
     @Test
     func picoParkFallsBackToTheMacProfileWhenOriginalHashRejects() throws {
         let folder = try folder()

@@ -2,6 +2,7 @@
 // `apps`), presented with the same Store-style glass header, search field, lazy
 // grid and pills across All / Your Games / macSteam Games tabs.
 import AppKit
+import Combine
 import GlassUI
 import OnlineFixApp
 import SwiftUI
@@ -55,6 +56,7 @@ struct GamesPage: View {
     @ObservedObject var model: GamesModel
     @ObservedObject var apps: AppsModel
     @ObservedObject var library: SteamLibraryModel
+    @ObservedObject var installCache: SteamLibraryCache = .shared
     @ObservedObject private var storeFix = StoreMacGameFixModel.shared
 
     @State private var selectedAppID: Int?
@@ -85,6 +87,10 @@ struct GamesPage: View {
             apps.reloadFromStore()
             library.updateExcludedAppIDs(SteamLibraryModel.macSteamAddedAppIDs(from: model.store.config))
             library.appearing()
+            installCache.refresh()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            installCache.refresh()
         }
         .onChange(of: apps.games) { _, games in
             library.updateExcludedAppIDs(SteamLibraryModel.macSteamAddedAppIDs(from: model.store.config))
@@ -270,13 +276,13 @@ struct GamesPage: View {
                 StoreLoadingState(text: "Loading your Steam library…")
             } else if library.games.isEmpty {
                 if library.snapshot == nil {
-                    GlassEmptyState(symbol: "person.crop.circle.badge.plus",
-                                    title: "Set up your Steam library",
-                                    message: "Open Settings → Steam Library, enter your Steam username and press Load to see your owned games here.")
+                    GlassEmptyState(symbol: "gamecontroller",
+                                    title: "Open Steam to load your library",
+                                    message: library.errorMessage ?? "Your Games reads the games owned by the Steam client signed in on this Mac. Open Steam and sign in, then press Refresh from Steam.")
                         .frame(minHeight: 240)
                 } else {
                     GlassEmptyState(symbol: "gamecontroller", title: "No games found",
-                                    message: "Steam didn’t return any games for \(library.loadedUsername ?? library.usernameInput).")
+                                    message: "Steam didn’t return any owned games for \(library.displayName ?? library.loadedUsername ?? "this account").")
                         .frame(minHeight: 240)
                 }
             } else {
@@ -289,7 +295,7 @@ struct GamesPage: View {
                 StoreLoadingState(text: "Loading your Steam library…")
             } else if apps.games.isEmpty && library.games.isEmpty {
                 GlassEmptyState(symbol: "square.stack.3d.up", title: "No games yet",
-                                message: "Add games from the Store or set up your Steam library in Settings.")
+                                message: "Add games from the Store or open Steam to load your owned library.")
                     .frame(minHeight: 260)
             } else {
                 GlassEmptyState(symbol: "magnifyingglass", title: "No matching games",
@@ -319,127 +325,153 @@ struct GamesPage: View {
         let name = entry.name
         let dlcCount = apps.games.first(where: { $0.appID == gameID })?.dlc.count ?? 0
         let selected = apps.isSelected(gameID)
-        return Button {
-            selectedFromSteam = false
-            selectedAppID = gameID
-        } label: {
-            VStack(alignment: .leading, spacing: 9) {
-                ZStack(alignment: .topTrailing) {
-                    StoreArtImage(urlString: apps.artURL(for: gameID), appID: gameID, targetWidth: 560)
-                    if dlcCount > 0 {
-                        StorePill(text: dlcCount == 1 ? "1 DLC" : "\(dlcCount) DLC",
-                                  symbol: "square.stack.3d.up.fill")
-                            .padding(8)
+        return ZStack(alignment: .bottomTrailing) {
+            Button {
+                selectedFromSteam = false
+                selectedAppID = gameID
+            } label: {
+                VStack(alignment: .leading, spacing: 9) {
+                    ZStack(alignment: .topTrailing) {
+                        StoreArtImage(urlString: apps.artURL(for: gameID), appID: gameID, targetWidth: 560)
+                        HStack(spacing: 4) {
+                            if let state = installCache.state(for: gameID) {
+                                installStatePill(state)
+                            }
+                            Spacer(minLength: 4)
+                            if dlcCount > 0 {
+                                StorePill(text: dlcCount == 1 ? "1 DLC" : "\(dlcCount) DLC",
+                                          symbol: "square.stack.3d.up.fill")
+                            }
+                        }
+                        .padding(8)
                     }
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(name)
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .multilineTextAlignment(.leading)
-                        .lineLimit(2)
-                        .frame(maxWidth: .infinity, minHeight: 34, alignment: .topLeading)
-                    HStack(spacing: 6) {
-                        StorePill(text: "App \(gameID)", symbol: "number")
-                        Spacer(minLength: 0)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(name)
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(2)
+                            .frame(maxWidth: .infinity, minHeight: 34, alignment: .topLeading)
+                        HStack(spacing: 6) {
+                            StorePill(text: "App \(gameID)", symbol: "number")
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.trailing, 72)
+                        .frame(minHeight: 22)
                     }
-                    .frame(minHeight: 22)
+                    .padding(.horizontal, 2)
+                    .padding(.bottom, 2)
                 }
-                .padding(.horizontal, 2)
-                .padding(.bottom, 2)
+                .padding(10)
+                .glassSurface(cornerRadius: 22,
+                              tint: selected ? Color.accentColor.opacity(0.22) : nil)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .strokeBorder(Color.accentColor.opacity(selected ? 0.55 : 0),
+                                      lineWidth: 1.5)
+                }
+                .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             }
-            .padding(10)
-            .glassSurface(cornerRadius: 22,
-                          tint: selected ? Color.accentColor.opacity(0.22) : nil)
-            .overlay {
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .strokeBorder(Color.accentColor.opacity(selected ? 0.55 : 0),
-                                  lineWidth: 1.5)
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(name), App \(gameID), \(installAccessibilityState(gameID))\(dlcCount > 0 ? ", \(dlcCount) DLC" : "")")
+            .help("Open \(name) details")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .simultaneousGesture(TapGesture(count: 2).onEnded {
+                apps.click(gameID, modifiers: NSEvent.modifierFlags)
+                apps.openProperties(appID: gameID)
+            })
+            .simultaneousGesture(TapGesture().onEnded {
+                apps.click(gameID, modifiers: NSEvent.modifierFlags)
+                gridFocused = true
+            })
+            .contextMenu {
+                playInstallMenuItem(appID: gameID, name: name)
+                Divider()
+                Button("Properties…") { apps.openProperties(appID: gameID) }
+                Divider()
+                Button(apps.removeTitle(for: [gameID]), role: .destructive) {
+                    apps.remove([gameID])
+                }
             }
-            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(name), App \(gameID)\(dlcCount > 0 ? ", \(dlcCount) DLC" : "")")
-        .help("Open \(name) details")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .simultaneousGesture(TapGesture(count: 2).onEnded {
-            apps.click(gameID, modifiers: NSEvent.modifierFlags)
-            apps.openProperties(appID: gameID)
-        })
-        .simultaneousGesture(TapGesture().onEnded {
-            apps.click(gameID, modifiers: NSEvent.modifierFlags)
-            gridFocused = true
-        })
-        .contextMenu {
-            Button("Properties…") { apps.openProperties(appID: gameID) }
-            Divider()
-            Button(apps.removeTitle(for: [gameID]), role: .destructive) {
-                apps.remove([gameID])
-            }
+            playInstallCardButton(appID: gameID, name: name)
+                .padding(18)
         }
     }
 
     private func steamCard(_ entry: GamesCatalog.Entry) -> some View {
         let color = entry.isFamilyShared ? Color.orange : Color.accentColor
-        return Button {
-            apps.clearSelection()
-            selectedFromSteam = true
-            selectedAppID = entry.appID
-        } label: {
-            VStack(alignment: .leading, spacing: 9) {
-                ZStack(alignment: .topTrailing) {
-                    StoreArtImage(urlString: SteamLibraryGame.headerURL(for: entry.appID),
-                                  appID: entry.appID, targetWidth: 560)
-                    if entry.isFamilyShared {
-                        StorePill(text: "Family", symbol: "person.2.fill", tint: .orange)
-                            .padding(8)
+        return ZStack(alignment: .bottomTrailing) {
+            Button {
+                apps.clearSelection()
+                selectedFromSteam = true
+                selectedAppID = entry.appID
+            } label: {
+                VStack(alignment: .leading, spacing: 9) {
+                    ZStack(alignment: .topTrailing) {
+                        StoreArtImage(urlString: SteamLibraryGame.headerURL(for: entry.appID),
+                                      appID: entry.appID, targetWidth: 560)
+                        HStack(spacing: 4) {
+                            if let state = installCache.state(for: entry.appID) {
+                                installStatePill(state)
+                            }
+                            Spacer(minLength: 4)
+                            if entry.isFamilyShared {
+                                StorePill(text: "Family", symbol: "person.2.fill", tint: .orange)
+                            }
+                        }
+                        .padding(8)
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(entry.name)
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(2)
+                            .frame(maxWidth: .infinity, minHeight: 34, alignment: .topLeading)
+                        HStack(spacing: 6) {
+                            StorePill(text: "App \(entry.appID)", symbol: "number")
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.trailing, 72)
+                        .frame(minHeight: 22)
+                    }
+                    .padding(.horizontal, 2)
+                    .padding(.bottom, 2)
+                }
+                .padding(10)
+                .glassSurface(cornerRadius: 22,
+                              tint: selectedAppID == entry.appID ? color.opacity(0.18) : nil)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .strokeBorder(color.opacity(selectedAppID == entry.appID ? 0.5 : 0),
+                                      lineWidth: 1.5)
+                }
+                .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(entry.name), App \(entry.appID), \(installAccessibilityState(entry.appID))\(entry.isFamilyShared ? ", Family shared" : "")")
+            .help("Open \(entry.name) details")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAddTraits(selectedAppID == entry.appID ? .isSelected : [])
+            .contextMenu {
+                playInstallMenuItem(appID: entry.appID, name: entry.name)
+                Divider()
+                Button("Open in Steam", systemImage: "arrow.up.forward.app") {
+                    openInSteamLibrary(appID: entry.appID, name: entry.name)
+                }
+                Button("View on Steam", systemImage: "arrow.up.right") {
+                    if let url = URL(string: "https://store.steampowered.com/app/\(entry.appID)/") {
+                        NSWorkspace.shared.open(url)
                     }
                 }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(entry.name)
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .multilineTextAlignment(.leading)
-                        .lineLimit(2)
-                        .frame(maxWidth: .infinity, minHeight: 34, alignment: .topLeading)
-                    HStack(spacing: 6) {
-                        StorePill(text: "App \(entry.appID)", symbol: "number")
-                        Spacer(minLength: 0)
-                    }
-                    .frame(minHeight: 22)
-                }
-                .padding(.horizontal, 2)
-                .padding(.bottom, 2)
             }
-            .padding(10)
-            .glassSurface(cornerRadius: 22,
-                          tint: selectedAppID == entry.appID ? color.opacity(0.18) : nil)
-            .overlay {
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .strokeBorder(color.opacity(selectedAppID == entry.appID ? 0.5 : 0),
-                                  lineWidth: 1.5)
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .simultaneousGesture(TapGesture().onEnded { gridFocused = true })
+            playInstallCardButton(appID: entry.appID, name: entry.name)
+                .padding(18)
         }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(entry.name), App \(entry.appID)\(entry.isFamilyShared ? ", Family shared" : "")")
-        .help("Open \(entry.name) details")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAddTraits(selectedAppID == entry.appID ? .isSelected : [])
-        .contextMenu {
-            Button("Open in Steam", systemImage: "arrow.up.forward.app") {
-                openInSteamLibrary(appID: entry.appID, name: entry.name)
-            }
-            Button("View on Steam", systemImage: "arrow.up.right") {
-                if let url = URL(string: "https://store.steampowered.com/app/\(entry.appID)/") {
-                    NSWorkspace.shared.open(url)
-                }
-            }
-        }
-        .simultaneousGesture(TapGesture().onEnded { gridFocused = true })
     }
 
     // MARK: - Library detail
@@ -530,6 +562,9 @@ struct GamesPage: View {
                         StoreFlowLayout(spacing: 6) {
                             StorePill(text: "App \(appID)", symbol: "number")
                             StorePill(text: "In macSteam", symbol: "checkmark.circle.fill", tint: .green)
+                            if let state = installCache.state(for: appID) {
+                                installStatePill(state)
+                            }
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -574,10 +609,17 @@ struct GamesPage: View {
                                     StorePill(text: "App \(game.appID)", symbol: "number")
                                     StorePill(text: "In your Steam library",
                                               symbol: "checkmark.circle.fill", tint: .green)
+                                    if let state = installCache.state(for: game.appID) {
+                                        installStatePill(state)
+                                    }
                                     if game.isFamilyShared {
                                         StorePill(text: "Shared via Steam Families",
                                                   symbol: "person.2.fill", tint: .orange)
                                     }
+                                }
+                                HStack(spacing: 10) {
+                                    playInstallDetailButton(appID: game.appID, name: game.name)
+                                    Spacer(minLength: 8)
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -607,7 +649,7 @@ struct GamesPage: View {
                             .disabled(!library.canLoad)
                             Spacer(minLength: 8)
                         }
-                        Text("SteamDB is asked first; when it blocks automated requests, macSteam uses the library from your signed-in Steam client.")
+                        Text("Your library comes straight from the Steam client signed in on this Mac. No username or SteamDB sign-in is needed; use Refresh from Steam after buying or installing a game.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -670,9 +712,13 @@ struct GamesPage: View {
                         .font(.callout.weight(.semibold))
                         .foregroundStyle(.green)
                     Spacer(minLength: 8)
+                    if let state = installCache.state(for: appID) {
+                        installStatePill(state)
+                    }
                     StoreCountPill(symbol: "square.grid.2x2.fill", text: "Library")
                 }
                 HStack(spacing: 10) {
+                    playInstallDetailButton(appID: appID, name: name)
                     Button("Open in Library", systemImage: "arrow.up.forward.app") {
                         openInSteamLibrary(appID: appID, name: name)
                     }
@@ -700,6 +746,79 @@ struct GamesPage: View {
 
     private func openInSteamLibrary(appID: Int, name: String) {
         Task { _ = await SteamRestarter.openLibrary(appID: appID, name: name) }
+    }
+
+    // MARK: - Install state / Play / Install
+
+    @ViewBuilder
+    private func installStatePill(_ state: SteamGameInstallState) -> some View {
+        let tint: Color? = switch state {
+        case .installed: .green
+        case .updatePending, .libraryOffline: .orange
+        case .incomplete, .notInstalled: nil
+        }
+        StorePill(text: state.label,
+                  symbol: state.isPlayable ? "checkmark.circle.fill" : "arrow.down.circle.fill",
+                  tint: tint)
+    }
+
+    private func installAccessibilityState(_ appID: Int) -> String {
+        installCache.state(for: appID)?.label ?? "checking install"
+    }
+
+    private func playInstallTitle(_ appID: Int) -> String {
+        let playable = installCache.state(for: appID)?.isPlayable ?? true
+        return playable ? "Play" : "Install"
+    }
+
+    private func playInstallSymbol(_ appID: Int) -> String {
+        let playable = installCache.state(for: appID)?.isPlayable ?? true
+        return playable ? "play.fill" : "arrow.down.circle.fill"
+    }
+
+    private func playOrInstall(appID: Int, name: String) {
+        if installCache.state(for: appID)?.isPlayable == false {
+            _ = SteamLauncher.install(appID: appID)
+        } else {
+            _ = SteamLauncher.run(appID: appID)
+        }
+    }
+
+    @ViewBuilder
+    private func playInstallMenuItem(appID: Int, name: String) -> some View {
+        Button(playInstallTitle(appID), systemImage: playInstallSymbol(appID)) {
+            playOrInstall(appID: appID, name: name)
+        }
+    }
+
+    private func playInstallCardButton(appID: Int, name: String) -> some View {
+        Button {
+            playOrInstall(appID: appID, name: name)
+        } label: {
+            Label(playInstallTitle(appID), systemImage: playInstallSymbol(appID))
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(.regularMaterial, in: Capsule())
+                .overlay {
+                    Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 0.5)
+                }
+        }
+        .buttonStyle(.plain)
+        .help(installCache.state(for: appID)?.isPlayable == false
+              ? "Install \(name) in Steam"
+              : "Launch \(name) in Steam")
+        .accessibilityLabel("\(playInstallTitle(appID)) \(name)")
+    }
+
+    private func playInstallDetailButton(appID: Int, name: String) -> some View {
+        Button(playInstallTitle(appID), systemImage: playInstallSymbol(appID)) {
+            playOrInstall(appID: appID, name: name)
+        }
+        .buttonStyle(.glassProminent)
+        .help(installCache.state(for: appID)?.isPlayable == false
+              ? "Install \(name) in Steam"
+              : "Launch \(name) in Steam")
     }
 
     @ViewBuilder
