@@ -167,7 +167,7 @@ const oneFix = flags => ({ gameInstalled: true, manifestInstalled: false,
     assert.doesNotMatch(text(plainOnline), /recommend/, 'no recommendation without a LuaTools OnlineFix');
 
     // The OnlineFix install card shows an inline percentage bar instead of a
-    // separate progress window, and hides it once the converter opens or fails.
+    // separate installer window, and hides it once the install finishes or fails.
     const progressPage = page();
     await progressPage.answer('fixes', { gameInstalled: true, manifestInstalled: false,
         fixes: [{ id: 'f1', title: 'Denuvo fix', hasFix: true, hasManifest: false, applied: false }] });
@@ -270,6 +270,52 @@ const oneFix = flags => ({ gameInstalled: true, manifestInstalled: false,
         .find(c => c.className === 'macsteam-onlinefix-status');
     assert.match(failStatus.textContent, /OnlineFix failed — Extraction failed/);
 
-    console.log('Store fixes UI: passed (install outcome, undo/reinstall states, stale Undo gone, privacy button, OnlineFix tag, inline percentage bar reaches 100%)');
+    // Native builds: patchable bundles install the Photon patch directly, while an
+    // unpatchable bundle offers the Properties/NotProton Windows build switch.
+    const macStatus = { inList: true, fixInstalled: false, gameInstalled: true,
+        nativeMacBuild: true, macPatchable: false, windowsBuildInstalled: false,
+        buildInUse: 'mac', compatTool: 'notproton-1.0.1' };
+    const windows = page();
+    await windows.answer('onlinefix-status', macStatus);
+    const windowsCard = windows.host.children.find(c => c.id === 'macsteam-onlinefix');
+    const windowsButtons = windowsCard.querySelectorAll('button')
+        .filter(b => b.children[0].textContent === 'Install Windows version');
+    assert.equal(windowsButtons.length, 1, 'native unpatchable Mac offers one Windows switch button');
+    assert.match(text(windowsCard), /Properties/);
+    assert.doesNotMatch(text(windowsCard), /converts|converted|dylib/i,
+        'native card never promises a DLL-to-dylib converter');
+    const switching = windowsButtons[0].listeners.click();
+    await windows.answer('onlinefix-windows', { switched: true, opened: false,
+        compatTool: 'notproton-1.0.1' });
+    await switching; await flush();
+    assert.match(windowsCard.querySelectorAll('div')
+        .find(c => c.className === 'macsteam-onlinefix-status').textContent, /NotProton set/);
+
+    const fallback = page();
+    await fallback.answer('onlinefix-status', macStatus);
+    const fallbackButton = fallback.host.children.find(c => c.id === 'macsteam-onlinefix')
+        .querySelectorAll('button').find(b => b.children[0].textContent === 'Install Windows version');
+    const fallbackSwitch = fallbackButton.listeners.click();
+    await fallback.answer('onlinefix-windows', { switched: false, opened: true });
+    await fallbackSwitch; await flush();
+    assert.match(fallback.host.children.find(c => c.id === 'macsteam-onlinefix')
+        .querySelectorAll('div').find(c => c.className === 'macsteam-onlinefix-status').textContent,
+        /Opened the game’s Properties/);
+
+    const macPatchable = page();
+    await macPatchable.answer('onlinefix-status', { ...macStatus, inList: false,
+        macPatchable: true, buildInUse: 'mac' });
+    const patchableCard = macPatchable.host.children.find(c => c.id === 'macsteam-onlinefix');
+    assert.ok(patchableCard.querySelectorAll('button').some(b => b.children[0].textContent === 'Install'),
+        'patchable Mac build retains the normal patch Install button');
+    assert.ok(!patchableCard.querySelectorAll('button')
+        .some(b => b.children[0].textContent === 'Install Windows version'),
+        'patchable Mac build does not get the Windows fallback');
+    assert.match(text(patchableCard), /Photon app id/,
+        'patchable native card explains the Photon app-id patch');
+    assert.doesNotMatch(text(patchableCard), /converts|converted|dylib/i,
+        'patchable native card describes the in-place Photon patch, not a converter');
+
+    console.log('Store fixes UI: passed (install outcome, undo/reinstall states, stale Undo gone, privacy button, OnlineFix tag, inline percentage bar reaches 100%, native Windows switch)');
     process.exit(0);   // unanswered bridge requests keep timers alive
 })().catch(error => { console.error(error); process.exit(1); });

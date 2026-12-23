@@ -31,9 +31,11 @@
     let onlineGdk = false;
     let onlineFree = false;
     let onlineOverlay = false;
-    // Native macOS build: OnlineFix has no file that can load in a Mac process, only
-    // Steam-side routing applies.
+    // Native macOS build: OnlineFix patches the game's own Photon files; an
+    // unpatchable native build gets the Windows-version switch.
     let onlineNative = false;
+    // Whether the native Mac bundle can take the Photon app-id / game patch.
+    let onlineMacPatchable = false;
     // A Mac build whose only fix is the AppID 480 routing, and that routing is on.
     let onlineRouteInstalled = false;
     // What online-fix.me has for this page's game, checked on page load for
@@ -760,8 +762,8 @@
     }
     function refreshOnlineButton() {
         if (!onlineButton) return;
-        // A native build has a working action either way: switch to the Windows build,
-        // or copy the files over once the player says so.
+        // A patchable native build patches its own files; an unpatchable one
+        // switches Steam to the Windows build. Both work whenever the game is present.
         if (onlineNative) {
             onlineButton.disabled = !onlineGameInstalled;
             return;
@@ -774,11 +776,15 @@
         if (!onlineRoot) return;
         if (onlineDesc) {
             onlineDesc.textContent = onlineNative
-                ? (onlineFixInstalled
-                    ? 'Installed. Converted OnlineFix dylibs load into the Mac app and it runs '
-                      + 'as AppID 480; uninstall restores the original files.'
-                    : 'Downloads the OnlineFix DLLs from online-fix.me and automatically converts '
-                      + 'them into native dylibs inside this Mac app.')
+                ? (!onlineMacPatchable
+                    ? 'This is the native macOS build. Install Windows version opens the '
+                      + 'game’s Properties and switches NotProton compatibility so Steam can '
+                      + 'download the Windows build, where OnlineFix works.'
+                    : (onlineFixInstalled
+                        ? 'Installed. Its Photon app id is patched for OnlineFix and it runs '
+                          + 'as AppID 480; uninstall restores the game’s own files.'
+                        : 'This is the Mac build. Install detects its Photon app id and swaps '
+                          + 'it for OnlineFix’s inside the game, so no Windows files are needed.'))
                 : (onlineFixInstalled
                     ? (onlineKeepID
                         ? 'Installed. Launch the game from Steam, it runs as its own AppID.'
@@ -795,7 +801,7 @@
             onlineNote.hidden = true;
             onlineNote.textContent = '';
         }
-        if (onlineFixInstalled) {
+        if (onlineFixInstalled && !(onlineNative && !onlineMacPatchable)) {
             // A finished install reads 100%. This also replaces a stale partial
             // percentage left by the old progress bridge on a previously saved page.
             onlineInstallTerminal = true;
@@ -805,8 +811,11 @@
             // completion updates it again.
         }
         if (onlineButton) {
-            const label = onlineFixInstalled ? 'Reinstall' : 'Install';
-            onlineButton.querySelector('span').textContent = label;
+            const label = onlineNative && !onlineMacPatchable
+                ? 'Install Windows version'
+                : (onlineFixInstalled ? 'Reinstall' : 'Install');
+            const titleNode = onlineButton.querySelector('span');
+            if (titleNode.textContent !== label) titleNode.textContent = label;
             refreshOnlineButton();
         }
     }
@@ -829,6 +838,7 @@
                     onlineScan.message, onlineScan.folder],
             game: onlineGameName,
             nativeMac: !!result.nativeMacBuild,
+            macPatchable: !!result.macPatchable,
             windows: !!result.windowsBuildInstalled,
             build: result.buildInUse || '',
             macAlso: !!result.macBuildInstalled,
@@ -873,9 +883,10 @@
         const build = String(result.buildInUse || '');
         onlineWindows = build === 'windows' && macCapable;
         onlineNative = build === 'mac' || (build === '' && !!result.nativeMacBuild && !onlineWindows);
+        onlineMacPatchable = !!result.macPatchable;
         onlineNativeTool = result.compatTool || '';
-        // Native installs now go through the DLL → dylib converter and record a real
-        // FixRecord, so the card is installed only when that conversion is present.
+        // Native installs write the Photon patch into the game itself and record a
+        // real FixRecord, so installed state comes from fixInstalled, not routing alone.
         onlineRouteInstalled = false;
         if (onlineWindows && onlineNativeTimer) {
             clearTimeout(onlineNativeTimer);
@@ -902,8 +913,13 @@
         if (onlineNative && onlineRouteInstalled) {
             onlineButton = null;
         } else {
-            onlineButton = actionButton(result.fixInstalled ? 'Reinstall' : 'Install',
-                () => installOnlineFix(undefined, onlineConfirmed));
+            const label = onlineNative && !onlineMacPatchable
+                ? 'Install Windows version'
+                : (result.fixInstalled ? 'Reinstall' : 'Install');
+            onlineButton = actionButton(label,
+                () => onlineNative && !onlineMacPatchable
+                    ? (void switchToWindowsBuild())
+                    : installOnlineFix(undefined, onlineConfirmed));
             onlineButton.disabled = !result.gameInstalled;
             actions.appendChild(onlineButton);
             refreshOnlineButton();
@@ -944,13 +960,16 @@
                 const note = document.createElement('div');
                 note.style.cssText = 'font-size:12px;color:#acb2b8;margin-top:8px;'
                     + 'max-width:560px;line-height:1.45';
-                note.textContent = result.fixInstalled
-                    ? 'Installed. The converted OnlineFix dylibs load into this Mac app on '
-                      + 'launch and it runs as AppID 480 (Spacewar); Uninstall restores the '
-                      + 'original executable and Steam API.'
-                    : 'This is the Mac build. Install downloads the OnlineFix package from '
-                      + 'online-fix.me and automatically converts the Windows DLLs into native '
-                      + 'macOS dylibs, installs them into this app, and sets up the AppID 480 routing.';
+                note.textContent = onlineMacPatchable
+                    ? (result.fixInstalled
+                        ? 'Installed. The game’s Photon app id is swapped for OnlineFix’s, so '
+                          + 'no Windows files were added. Uninstall restores the game’s own files.'
+                        : 'This is the Mac build. Install detects its Photon app id and swaps '
+                          + 'it for OnlineFix’s inside the game; no Windows file is needed.')
+                    : 'This is the native macOS build, and OnlineFix needs Windows game files. '
+                      + 'Install Windows version opens the game’s Properties and switches '
+                      + 'NotProton compatibility so Steam downloads the Windows build; then '
+                      + 'OnlineFix installs there.';
                 onlineRoot.appendChild(note);
             }
             if (onlineFree) {
@@ -1318,42 +1337,16 @@
                 : 'This game now starts as its own AppID.');
         }
     }
-    // A Mac build has no files to take: its Install is the AppID 480 routing, which
-    // is the whole fix for it. Uninstall removes the game from My Games again.
-    async function installOnlineRoute() {
-        if (onlineBusy) return;
-        onlineBusy = true;
-        if (onlineButton) onlineButton.disabled = true;
-        if (onlineStatus) {
-            onlineStatus.hidden = false;
-            onlineStatus.style.color = '#acb2b8';
-            onlineStatus.textContent = 'Setting up the AppID 480 (Spacewar) routing…';
-        }
-        const requestedApp = appID;
-        const reply = await request('onlinefix-route', null, gameName(), null, true);
-        onlineBusy = false;
-        if (requestedApp !== appID || !onlineRoot) return;
-        if (reply.error) {
-            if (onlineButton) onlineButton.disabled = false;
-            if (onlineStatus) {
-                onlineStatus.style.color = '#e8a54b';
-                onlineStatus.textContent = 'Could not set up the routing: ' + reply.error;
-            }
-            return;
-        }
-        await loadOnlineFix();
-        if (onlineStatus) {
-            onlineStatus.style.color = '#a4d007';
-            onlineStatus.hidden = false;
-            onlineStatus.textContent = 'OnlineFix installed for this Mac build: it only routes '
-                + 'the game through AppID 480 (Spacewar), and no game files were changed. '
-                + 'Uninstall the fix to go back to normal.';
-        }
-    }
     // `confirmed` is set when the player already said to install a fix the app
     // warned them about, so it does not ask twice.
     async function installOnlineFix(folderName, confirmed) {
         if (onlineBusy) return;
+        // An unpatchable native Mac build switches Steam to the Windows version;
+        // a patchable one goes straight through the normal native patch install.
+        if (onlineNative && !onlineMacPatchable) {
+            await switchToWindowsBuild();
+            return;
+        }
         if (!onlineButton) return;
         onlineBusy = true;
         const requestedApp = appID;
@@ -1772,7 +1765,9 @@
             onlineFree = false;
             onlineOverlay = false;
             onlineNative = false;
+            onlineMacPatchable = false;
             onlineNativeTool = '';
+            onlineRouteInstalled = false;
             onlineProbeCache.clear();
             onlineVerdictRetry?.remove();
             onlineScan = { state: 'checking', available: false, gdk: false,

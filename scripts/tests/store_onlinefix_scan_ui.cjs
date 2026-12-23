@@ -106,8 +106,10 @@ function page(name = 'Portal 2', status = { inList: true, fixInstalled: false, g
         assert.equal(p.requests('onlinefix-probe')[0].name, name,
             'the lookup uses the title from the Store page');
         const initial = text(p.card());
-        assert.match(initial, /Installed\. Converted OnlineFix dylibs/,
+        assert.match(initial, /native macOS build/,
             'the card renders, but does not hide the online-fix.me result in a native or incomplete state');
+        assert.doesNotMatch(initial, /converts|converted|dylib/i,
+            'the native card no longer promises a DLL-to-dylib converter');
         const node = p.verdict();
         assert.match(text(node), /Checking online-fix\.me/,
             'the scan shows that it is checking while the request is pending');

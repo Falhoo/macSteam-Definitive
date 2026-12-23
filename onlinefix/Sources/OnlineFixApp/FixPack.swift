@@ -312,7 +312,8 @@ enum FixPack {
     /// Puts the game back the way the pack found it and removes the pack.
     /// Returns how many files changed.
     @discardableResult
-    static func undo(in gameFolder: URL) throws -> Int {
+    static func undo(in gameFolder: URL,
+                     sign: @escaping (URL) throws -> Void = PhotonPatch.resign) throws -> Int {
         guard let recipe = read(in: gameFolder) else {
             try? Paths.fm.removeItem(at: folder(in: gameFolder))
             return 0
@@ -390,11 +391,25 @@ enum FixPack {
 
         if recipe.picoPark2,
            let bundle = FixInstaller.nativeMacBundle(in: gameFolder) {
-            do {
-                try MacBundlePatch.setEnabled(false, app: bundle)
-                changed += 1
-            } catch {
-                failed.append("the Mac build's patch")
+            if let nativePatched = SomeAppPhotonPatches.picoPark2Enabled(app: bundle) {
+                if nativePatched {
+                    do {
+                        try SomeAppPhotonPatches.setPicoPark2(false, app: bundle)
+                        changed += 1
+                    } catch {
+                        failed.append("the Mac build's patch")
+                    }
+                }
+            } else if MacBundlePatch.state(of: bundle).isPatched {
+                // A pack created before the original SomeAppOnlineFix patch may still
+                // carry the legacy Swift Mac patch, whose backup suffix is its own.
+                // Never run it on an unrecognised original C patch or on a fresh bundle.
+                do {
+                    let written = try MacBundlePatch.setEnabled(false, app: bundle, sign: sign)
+                    if !written.isEmpty { changed += 1 }
+                } catch {
+                    failed.append("the Mac build's patch")
+                }
             }
         }
 

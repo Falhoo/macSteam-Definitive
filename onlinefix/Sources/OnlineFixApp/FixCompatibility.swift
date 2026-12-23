@@ -76,7 +76,7 @@ enum FixCompatibility {
             // Photon game meet other players. Where it can be read, the fix is
             // written into the bundle instead of copied beside it.
             let patch = MacBundlePatch.state(of: bundle)
-            if patch.canPatch {
+            if patch.canPatch || SomeAppPhotonPatches.supportsNativeMac(appID: appID) {
                 return FixCompatibilityCheck(
                     verdict: .works,
                     title: "The fix goes into the Mac build's own files",

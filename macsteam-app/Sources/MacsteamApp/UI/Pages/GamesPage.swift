@@ -547,9 +547,11 @@ private struct OnlineFixLibraryCard: View {
                 if !message.isEmpty {
                     StoreStatusLine(text: message, tone: messageTone, isBusy: busy)
                 }
-                Text("Install downloads the game's fix from online-fix.me and installs it with "
-                     + "the normal macSteam flow. The game is not launched automatically; start it "
-                     + "from Steam when ready. Uninstall restores the files the fix replaced and "
+                Text("Install downloads the game's fix for a Windows build. On a native Mac "
+                     + "build it detects the game's Photon app id and patches it in place, with "
+                     + "no DLL conversion; a Mac build that cannot be patched offers the Windows "
+                     + "version switch. The game is not launched automatically; start it from "
+                     + "Steam when ready. Uninstall restores the files the fix replaced and "
                      + "removes its AppID 480 routing.")
                     .font(.caption)
                     .foregroundStyle(.secondary)

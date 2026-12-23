@@ -265,110 +265,15 @@ final class AppModel: ObservableObject {
         }
     }
 
-    struct StagedInstallResult {
-        let message: String
-        let installed: Bool
-    }
-
-    /// Installs an already extracted OnlineFix archive without any window.
-    /// Native macOS bundles get converted DLLs in their own bundle. Windows-only
-    /// games get the original OnlineFix PE package for Wine/NotProton, followed by
-    /// the exact WINEDLLOVERRIDES launch option for Steam.
-    private func installStagedSession(_ session: DLLToDylib.Session,
-                                      game: ManagedGame,
-                                      relay: InstallProgressRelay) async throws -> StagedInstallResult {
-        if session.bundle != nil {
-            relay.set("Converting Windows DLLs into native macOS dylibs…", fraction: 0.66)
-            let result = try await DLLToDylib.convertReporting(session) { line, fraction in
-                relay.set(line, fraction: 0.66 + 0.34 * min(max(fraction, 0), 1))
-            }
-            guard result.installed else {
-                throw ManagerError(result.message.isEmpty
-                    ? "The converted dylibs were not installed." : result.message)
-            }
-            if games.contains(where: { $0.id == game.id }) {
-                recordFix(result.outcome, for: game)
-                storeSetKeepRealAppID(result.outcome.keepRealAppID,
-                                      appID: game.id, name: game.name)
-            }
-            let identity = result.outcome.keepRealAppID
-                ? "its own AppID, which Steam's relay needs"
-                : "AppID 480"
-            let message = result.message
-                + " Launch \(game.name) from Steam. It runs as \(identity)."
-            relay.finish(message)
-            return StagedInstallResult(message: message, installed: true)
-        }
-
-        // Windows-only game: a Windows .exe cannot load Mach-O dylibs, so install
-        // the original Windows OnlineFix for Wine/NotProton. FixService writes the
-        // complete WINEDLLOVERRIDES launch option as part of the install.
-        relay.set("Installing OnlineFix for the Windows build (Wine/NotProton)…", fraction: 0.66)
-        let outcome = try await Task.detached(priority: .userInitiated) {
-            try FixService.install(
-                appID: session.appID, name: session.name,
-                root: session.packageRoot, packageName: session.packageName,
-                progress: { line in
-                    let inner = OnlineFixProgress.fraction(for: line) ?? 0.1
-                    relay.set(line, fraction: 0.66 + 0.34 * min(max(inner, 0), 1))
-                })
-        }.value
-        if let error = outcome.error { throw ManagerError(error) }
-        guard outcome.installed else {
-            throw ManagerError(outcome.message.isEmpty
-                ? "The Windows OnlineFix install did not complete." : outcome.message)
-        }
-        var recorded = outcome
-        let original = SomeAppPhotonPatches.apply(
-            appID: session.appID, name: session.name,
-            gameFolder: session.gameFolder, bundle: nil)
-        if let note = original.note { recorded.notes.append(note) }
-        await FixService.confirmLaunchOverrides(appID: session.appID, name: session.name)
-        if games.contains(where: { $0.id == game.id }) {
-            recordFix(recorded, for: game)
-            storeSetKeepRealAppID(recorded.keepRealAppID, appID: game.id, name: game.name)
-        }
-        let identity = recorded.keepRealAppID
-            ? "its own AppID, which Steam's relay needs"
-            : "AppID 480"
-        let message = recorded.message
-            + " Launch \(game.name) from Steam. It runs as \(identity)."
-        relay.finish(message)
-        return StagedInstallResult(message: message, installed: true)
-    }
-
-    /// Downloads an archive through the native Mac updater or original OnlineFix
-    /// install path, depending on the game folder. No installer window opens.
+    /// Downloads an archive through the original OnlineFix install path (extract,
+    /// build, apply for Wine/NotProton), then applies original SomeAppOnlineFix
+    /// Photon patches where applicable. No installer window opens.
     private func installArchiveDirect(appID: Int, name: String, archive: URL,
                                       password: String?,
                                       relay: InstallProgressRelay) async throws -> String {
-        let report: @Sendable (String) -> Void = { relay.report($0) }
-        if let game = games.first(where: { $0.id == appID }),
-           let folder = Store.gameFolder(for: appID, name: name),
-           FixInstaller.nativeMacBundle(in: folder) != nil {
-            let session = try await DLLToDylib.stageArchive(
-                appID: appID, name: name, archive: archive, password: password,
-                gameFolder: folder, progress: report)
-            return try await installStagedSession(session, game: game, relay: relay).message
-        }
-        // Also handle an archive import for an AppID that is not in My Games but
-        // has a native bundle in its Steam folder.
-        if let folder = Store.gameFolder(for: appID, name: name),
-           FixInstaller.nativeMacBundle(in: folder) != nil {
-            let session = try await DLLToDylib.stageArchive(
-                appID: appID, name: name, archive: archive, password: password,
-                gameFolder: folder, progress: report)
-            let tempGame = games.first(where: { $0.id == appID })
-                ?? ManagedGame(id: appID, name: name)
-            return try await installStagedSession(session, game: tempGame, relay: relay).message
-        }
-
-        // Windows-only game: extract and apply the original PE package for Wine.
-        // Installs never launch the game themselves; the player starts it from
-        // Steam when ready. Keep the file work off the main actor so the inline
-        // progress bar keeps moving and the window stays responsive.
         let photon = photonTargets(appID: appID)
-        var outcome = try await Task.detached(priority: .userInitiated) {
+        let report: @Sendable (String) -> Void = { relay.report($0) }
+        let outcome = try await Task.detached(priority: .userInitiated) {
             try await FixService.install(
                 appID: appID, name: name, archive: archive, password: password,
                 photonRealtime: photon.0, photonVoice: photon.1,
@@ -379,20 +284,26 @@ final class AppModel: ObservableObject {
             throw ManagerError(outcome.message.isEmpty
                 ? "The OnlineFix install did not complete." : outcome.message)
         }
-        if let folder = Store.gameFolder(for: appID, name: name) {
+        var recorded = outcome
+        if let folder = Store.gameFolder(for: appID, name: name),
+           ![2644470, 739630, 3241660, 105600].contains(appID) == false,
+           !recorded.notes.contains(where: { $0.contains("SomeAppOnlineFix Photon patch") }) {
             let original = SomeAppPhotonPatches.apply(
-                appID: appID, name: name, gameFolder: folder, bundle: nil)
-            if let note = original.note { outcome.notes.append(note) }
+                appID: appID, name: name, gameFolder: folder,
+                bundle: FixInstaller.nativeMacBundle(in: folder))
+            if let note = original.note, recorded.notes.last != note {
+                recorded.notes.append(note)
+            }
         }
         await FixService.confirmLaunchOverrides(appID: appID, name: name)
         if let game = games.first(where: { $0.id == appID }) {
-            recordFix(outcome, for: game)
-            storeSetKeepRealAppID(outcome.keepRealAppID, appID: appID, name: name)
+            recordFix(recorded, for: game)
+            storeSetKeepRealAppID(recorded.keepRealAppID, appID: appID, name: name)
         }
-        let identity = outcome.keepRealAppID
+        let identity = recorded.keepRealAppID
             ? "its own AppID, which Steam's relay needs"
             : "AppID 480"
-        let message = outcome.message
+        let message = recorded.message
             + " Launch \(name) from Steam. It runs as \(identity)."
         relay.finish(message)
         return message
@@ -1118,7 +1029,8 @@ final class AppModel: ObservableObject {
                 photonIssue: photonIssue,
                 gdkRestricted: FixCompatibility.isGDK(folder: folder),
                 nativeMacBuild: nativeMac,
-                macPatchable: bundle.map(MacBundlePatch.canPatch) == true && buildInUse != .windows,
+                macPatchable: bundle.map { FixService.canPatchNativeMac(appID: appID, bundle: $0) } == true
+                    && buildInUse != .windows,
                 compatTool: Steam.notProtonTool(),
                 windowsBuildInstalled: buildInUse == .windows,
                 buildInUse: buildInUse,
@@ -1200,6 +1112,16 @@ final class AppModel: ObservableObject {
                     return (Optional<Bool>.none, Optional<String>.none)
                 }
                 do {
+                    let original = SomeAppPhotonPatches.apply(
+                        appID: appID, name: name, gameFolder: folder ?? app.deletingLastPathComponent(),
+                        bundle: app)
+                    if original.applied {
+                        if !on {
+                            try SomeAppPhotonPatches.setPicoPark2(false, app: app)
+                            return (Optional(false), Optional<String>.none)
+                        }
+                        return (Optional(true), Optional<String>.none)
+                    }
                     let written = try MacBundlePatch.setEnabled(on, app: app)
                     return (Optional(written.isEmpty), Optional<String>.none)
                 } catch {
@@ -1529,6 +1451,28 @@ final class AppModel: ObservableObject {
             return OnlineFixStoreOutcome(message: nil, error: Store.notInstalledMessage,
                                          needsGame: true, installed: false)
         }
+        // OnlineFix is Windows PE files that hook Windows Steam's API. A native build
+        // runs as a Mach-O process and loads `libsteam_api.dylib`, so its files can
+        // never load there. A build whose Photon app id can be read is patched in its
+        // own files instead; otherwise the way in is to switch the game to NotProton
+        // and let Steam download the Windows build, which is what the store page does
+        // with this reply.
+        let nativeBuild = FixInstaller.nativeMacBundle(in: folder)
+        let patchableMac = nativeBuild.map {
+            FixService.canPatchNativeMac(appID: appID, bundle: $0)
+        } ?? false
+        if let bundle = nativeBuild, !confirmed, !patchableMac {
+            // Nothing is installed yet: the page switches Steam to NotProton first, so
+            // the Windows build is what gets downloaded, and the fix has a folder it
+            // can work in.
+            addGameIfNeeded(id: appID, name: display, imageURL: imageURL)
+            return OnlineFixStoreOutcome(
+                message: "\(display) is the native macOS build (\(bundle.lastPathComponent)). "
+                    + "Switching it to NotProton makes Steam download the Windows build; the "
+                    + "fix installs there and can work. No OnlineFix file was written yet.",
+                error: nil, needsGame: false, installed: false,
+                windowsBuild: true, compatTool: Steam.notProtonTool())
+        }
         // Download the fix from online-fix.me and install it with the original
         // path (no installer window). A fix can install and still never connect;
         // ask before downloading it when the game's own files say it may not work.
@@ -1554,6 +1498,34 @@ final class AppModel: ObservableObject {
             Task { @MainActor [weak self] in self?.installProgress = value }
         }
         let report: @Sendable (String) -> Void = { progressRelay.report($0) }
+
+        // A patchable native Mac build needs no Windows package: detect its Photon
+        // app id (or original SomeAppOnlineFix game patch) and write the patch into
+        // the game's own files, with no DLL-to-dylib conversion.
+        if let bundle = nativeBuild, patchableMac {
+            do {
+                report("Preparing the Mac build's Photon patch…")
+                let outcome = try await Task.detached(priority: .userInitiated) {
+                    try FixService.installNativeMac(
+                        appID: appID, name: display, folder: folder, bundle: bundle,
+                        progress: report)
+                }.value
+                if let game = games.first(where: { $0.id == appID }) {
+                    recordFix(outcome, for: game)
+                }
+                storeSetKeepRealAppID(false, appID: appID, name: display)
+                let message = outcome.message
+                    + " It runs as AppID 480 (Spacewar)."
+                progressRelay.finish(message)
+                return OnlineFixStoreOutcome(message: message, error: nil,
+                                             needsGame: false, installed: true)
+            } catch {
+                progressRelay.fail(error.localizedDescription)
+                return OnlineFixStoreOutcome(
+                    message: nil, error: error.localizedDescription,
+                    needsGame: false, installed: false)
+            }
+        }
 
         var downloadDir: URL?
         defer {
@@ -1653,9 +1625,7 @@ final class AppModel: ObservableObject {
                         appID: appID, gameFolder: folder,
                         bundle: FixInstaller.nativeMacBundle(in: folder))
                 }
-                if let folder, DLLToDylib.hasConversion(inGameFolder: folder) {
-                    restored = try DLLToDylib.uninstall(record: record, folder: folder)
-                } else if let folder, FixPack.hasPack(in: folder) {
+                if let folder, FixPack.hasPack(in: folder) {
                     // The pack holds every file the fix wrote and what each one
                     // replaced, so it puts the game back exactly; the old sweep guessed.
                     restored = try FixService.uninstall(appID: appID, name: name)

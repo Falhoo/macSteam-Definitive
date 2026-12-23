@@ -569,10 +569,11 @@ struct AppsPropertiesView: View {
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text("Install downloads the game's fix from online-fix.me and installs it. "
-                + "The game is not launched automatically; start it from Steam when ready. "
-                + "Uninstall restores the files the fix replaced and deletes the ones it "
-                + "added. Routing through AppID 480 is set up automatically.")
+            Text("Install downloads the game's fix for a Windows build. On a native Mac "
+                + "build it detects the game's Photon app id and patches it in place, with no "
+                + "DLL conversion. The game is not launched automatically; start it from Steam "
+                + "when ready. Uninstall restores the files the fix replaced and deletes the "
+                + "ones it added. Routing through AppID 480 is set up automatically.")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

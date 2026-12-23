@@ -12,6 +12,11 @@ import OnlineFixPatches
 
 enum SomeAppPhotonPatches {
 
+    /// AppIDs whose original SomeAppOnlineFix patch ships a native macOS implementation.
+    static func supportsNativeMac(appID: Int) -> Bool {
+        appID == 2644470
+    }
+
     struct Report {
         let applied: Bool
         let photonIDs: [String]
