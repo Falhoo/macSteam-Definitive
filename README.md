@@ -84,8 +84,8 @@ macSteam Definitive is a fork of [macSteam](https://github.com/crghofficial/macs
 - A Mac with Apple Silicon (M1 or later)
 - macOS 26 or later
 - [Steam](https://store.steampowered.com/about/) installed in your Applications folder
-- Optional: CrossOver 26.3 or a supported build for NotProton's Windows games
-- Optional: LuaTools Discord sign-in or a Hubcap access key for the Store
+- CrossOver 26.3 or a supported build for NotProton's Windows games (dw if u dont it auto installs for you)
+- LuaTools Discord sign-in or a Hubcap access key for the Store
 
 ## Get started
 
