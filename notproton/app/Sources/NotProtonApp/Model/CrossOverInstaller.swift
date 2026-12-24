@@ -1,6 +1,7 @@
 // Runs the bundled CrossOver installer with administrator rights
 
 import AppKit
+import CryptoKit
 import Foundation
 
 /// Downloads CrossOver from CodeWeavers and installs it into /Applications by
@@ -27,9 +28,15 @@ public enum CrossOverInstaller {
     https://www.codeweavers.com/store
     """
 
-    private static let resourceName = "crossover-install"
-    private static let sealKey = Array("macSteam-crossmac-2026".utf8)
-    private static let sealHeader = "macSteam-sealed-1"
+    /// AES-256-GCM sealed CrossOver installer. The payload is compiled into the
+    /// app binary (CrossOverInstallerPayload), not shipped as a script resource.
+    private static let sealKey = SymmetricKey(data: Data([
+        0x81, 0x40, 0x81, 0x06, 0xfe, 0xe8, 0xc5, 0x5f,
+        0x9e, 0x2d, 0xb8, 0xe2, 0x50, 0x13, 0x1b, 0x0e,
+        0xc8, 0x1e, 0xdc, 0x25, 0x0c, 0x1b, 0x4c, 0x47,
+        0x69, 0x55, 0x33, 0x96, 0x72, 0xf2, 0xda, 0xc6,
+    ]))
+    private static let sealHeader = Data("MSCX2".utf8)
 
     public struct Failure: LocalizedError {
         public let detail: String
@@ -47,22 +54,32 @@ public enum CrossOverInstaller {
         case cancelled
     }
 
-    /// The script ships sealed: the tree is public, and a plain script that
-    /// hands out an activation reads like one. `scripts/seal-resource.py` opens
-    /// it again for editing.
+    /// The script is AES-256-GCM sealed into the app binary: the tree is public,
+    /// and a plain script that hands out an activation reads like one.
+    /// `scripts/seal-resource.swift` opens and reseals it for editing.
     public static func scriptText() throws -> String {
-        guard let url = Bundle.module.url(forResource: resourceName, withExtension: "dat") else {
-            throw Failure(detail: String(localized: "The CrossOver script is missing from the app."))
-        }
-        let lines = (try String(contentsOf: url, encoding: .utf8)).split(separator: "\n")
-        guard let header = lines.first, header == sealHeader else {
+        guard let sealed = Data(
+            base64Encoded: CrossOverInstallerPayload.sealedBoxBase64,
+            options: .ignoreUnknownCharacters
+        ) else {
             throw Failure(detail: String(localized: "The CrossOver script is not readable."))
         }
-        guard let scrambled = Data(base64Encoded: lines.dropFirst().joined()) else {
-            throw Failure(detail: String(localized: "The CrossOver script is not readable."))
+        return try unseal(sealed)
+    }
+
+    /// Opens a sealed payload after checking its AES-GCM tag. Any modification,
+    /// truncation or wrong key fails here instead of running a damaged script.
+    static func unseal(_ sealed: Data) throws -> String {
+        let unreadable = String(localized: "The CrossOver script is not readable.")
+        guard sealed.starts(with: sealHeader) else { throw Failure(detail: unreadable) }
+        let combined = sealed.dropFirst(sealHeader.count)
+        guard let box = try? AES.GCM.SealedBox(combined: combined),
+              let opened = try? AES.GCM.open(box, using: sealKey, authenticating: sealHeader),
+              let script = String(data: opened, encoding: .utf8)
+        else {
+            throw Failure(detail: unreadable)
         }
-        let opened = scrambled.enumerated().map { $0.element ^ UInt8(truncatingIfNeeded: sealKey[$0.offset % sealKey.count]) }
-        return String(decoding: opened, as: UTF8.self)
+        return script
     }
 
     /// Activates a CrossOver that is already installed: no download, no copy,
@@ -136,7 +153,7 @@ public enum CrossOverInstaller {
 
         let scriptCopy = work.appending(path: "crossover-install.sh")
         try Data(script.utf8).write(to: scriptCopy)
-        try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptCopy.path(percentEncoded: false))
+        try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: scriptCopy.path(percentEncoded: false))
 
         // The script keeps its download here instead of ~/cracks, so a run that
         // fails halfway leaves nothing behind outside this folder.

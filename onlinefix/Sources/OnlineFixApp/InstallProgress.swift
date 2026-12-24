@@ -7,6 +7,7 @@ public enum OnlineFixProgress {
     /// maps it into the overall bar's range for that phase.
     public static func fraction(for text: String) -> Double? {
         let lower = text.lowercased()
+        if lower.contains("starting the onlinefix") { return 0.02 }
         if lower.contains("looking for") || lower.contains("contacting") { return 0.04 }
         if lower.contains("reading") && lower.contains("online-fix") { return 0.06 }
         if lower.contains("using ") { return 0.07 }

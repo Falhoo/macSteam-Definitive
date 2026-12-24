@@ -44,6 +44,62 @@ struct FixSourceProbeTests {
     }
 
     @Test
+    func punctuationDifferenceIsFoundAfterServerError() async {
+        let old = FixSource.listingTransport
+        defer { FixSource.listingTransport = old }
+        FixSource.listingTransport = { request in
+            let path = (request.url!.path.removingPercentEncoding ?? request.url!.path)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+            if path == "uploads/rv there yet?" {
+                return (Data(), HTTPURLResponse(url: request.url!, statusCode: 500,
+                                               httpVersion: "HTTP/1.1", headerFields: nil)!)
+            }
+            if path == "uploads/rv there yet" {
+                let page = listingHTML("Fix Repair/")
+                return (Data(page.utf8), HTTPURLResponse(url: request.url!, statusCode: 200,
+                                                       httpVersion: "HTTP/1.1", headerFields: nil)!)
+            }
+            if path == "uploads/rv there yet/fix repair" {
+                let page = listingHTML("RVThereYet_Fix_Repair_Steam_Generic.rar")
+                return (Data(page.utf8), HTTPURLResponse(url: request.url!, statusCode: 200,
+                                                       httpVersion: "HTTP/1.1", headerFields: nil)!)
+            }
+            return (Data(), HTTPURLResponse(url: request.url!, statusCode: 401,
+                                           httpVersion: "HTTP/1.1", headerFields: nil)!)
+        }
+        let result = await FixSource.probe(name: "RV There Yet?")
+        #expect(result.state == .available)
+        #expect(result.folder == "RV There Yet")
+    }
+
+    @Test
+    func closeTitleFolderIsUsedWithoutAsking() async {
+        let old = FixSource.listingTransport
+        defer { FixSource.listingTransport = old }
+        FixSource.listingTransport = { request in
+            let path = (request.url!.path.removingPercentEncoding ?? request.url!.path)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+            if path == "uploads/game" {
+                let page = listingHTML("Fix Repair/")
+                return (Data(page.utf8), HTTPURLResponse(url: request.url!, statusCode: 200,
+                                                       httpVersion: "HTTP/1.1", headerFields: nil)!)
+            }
+            if path == "uploads/game/fix repair" {
+                let page = listingHTML("Game_Fix_Repair_Steam.rar")
+                return (Data(page.utf8), HTTPURLResponse(url: request.url!, statusCode: 200,
+                                                       httpVersion: "HTTP/1.1", headerFields: nil)!)
+            }
+            return (Data(), HTTPURLResponse(url: request.url!, statusCode: 401,
+                                           httpVersion: "HTTP/1.1", headerFields: nil)!)
+        }
+        let result = await FixSource.probe(name: "The Game")
+        #expect(result.state == .available)
+        #expect(result.folder == "Game")
+        #expect(FixSource.isCloseName("RV There Yet", to: "RV There Yet?"))
+        #expect(!FixSource.isCloseName("Portal 2", to: "Portal"))
+    }
+
+    @Test
     func missingListingIsDefinitiveButHTTPFailureIsRetryable() async {
         let old = FixSource.listingTransport
         defer { FixSource.listingTransport = old }

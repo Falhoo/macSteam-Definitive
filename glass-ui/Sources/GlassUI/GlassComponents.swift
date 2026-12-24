@@ -355,23 +355,6 @@ final class StatusPulseHaloView: NSView {
     }
 }
 
-/// Shows a value, or a dimmed dash when the value hasn't been filled in yet.
-public struct ValueText: View {
-    public let value: String?
-
-    public init(value: String?) {
-        self.value = value
-    }
-
-    public var body: some View {
-        if let value, !value.isEmpty {
-            Text(value).foregroundStyle(.secondary)
-        } else {
-            Text("—").foregroundStyle(.tertiary)
-        }
-    }
-}
-
 // MARK: - Inputs
 
 public struct GlassSearchField: View {

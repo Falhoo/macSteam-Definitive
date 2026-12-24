@@ -54,6 +54,8 @@ macSteam Definitive is a fork of [macSteam](https://github.com/crghofficial/macs
 - **Achievements and cloud saves.** Refreshes achievement lists for unlocked games and syncs saves through CloudRedirect to local folders, Google Drive, OneDrive, R2 and S3-compatible storage.
 - **Stays out of your way.** One SwiftUI sidebar keeps Library, OnlineFix, macSteam, NotProton and MacGameFix together, with shared state across pages, Sparkle updates and a pinned Steam client build.
 
+> Full walkthrough of every feature and how it works: [docs/how-everything-works.md](docs/how-everything-works.md)
+
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 ## Screenshots
 
@@ -91,7 +93,7 @@ macSteam Definitive is a fork of [macSteam](https://github.com/crghofficial/macs
 
 ## Get started
 
-1. **Download** `macSteam-0.8.57.dmg` from the [latest release](https://github.com/Falhoo/macSteam-Definitive/releases/latest).
+1. **Download** `macSteam-0.8.58.dmg` from the [latest release](https://github.com/Falhoo/macSteam-Definitive/releases/latest).
 2. **Install:** open the downloaded file and drag **macSteam.app** into **Applications**. Don't run installation tasks from the mounted disk image.
 3. **Open it:** the first time, macOS may say it can't verify the app. Open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
 4. **Set up Steam:** macSteam opens on **Install** until its dylibs are in Steam. Click **Install** and approve the macOS prompts. If Steam is on a different build, let macSteam pin the supported one.

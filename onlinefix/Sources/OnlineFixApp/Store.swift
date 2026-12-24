@@ -16,33 +16,6 @@ enum Store {
         try encoder.encode(file).write(to: Paths.gamesFile, options: .atomic)
     }
 
-    // MARK: - Steam library
-
-    static func scanLibrary() -> [LibraryApp] {
-        var result: [LibraryApp] = []
-        guard let entries = try? Paths.fm.contentsOfDirectory(atPath: Paths.steamApps.path) else { return [] }
-        for entry in entries where entry.hasPrefix("appmanifest_") && entry.hasSuffix(".acf") {
-            let url = Paths.steamApps.appendingPathComponent(entry)
-            guard let text = try? String(contentsOf: url, encoding: .utf8) else { continue }
-            guard
-                let appIDString = firstMatch(in: text, pattern: "\"appid\"\\s+\"(\\d+)\""),
-                let appID = Int(appIDString)
-            else { continue }
-            let name = firstMatch(in: text, pattern: "\"name\"\\s+\"([^\"]*)\"") ?? "App \(appID)"
-            let installDir = firstMatch(in: text, pattern: "\"installdir\"\\s+\"([^\"]*)\"") ?? name
-            let folder = Paths.steamApps
-                .appendingPathComponent("common", isDirectory: true)
-                .appendingPathComponent(installDir, isDirectory: true)
-            result.append(LibraryApp(
-                id: appID,
-                name: name,
-                installDir: installDir,
-                folder: Paths.fm.fileExists(atPath: folder.path) ? folder : nil
-            ))
-        }
-        return result.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-    }
-
     static func installDirectory(for appID: Int) -> String? {
         let manifest = Paths.steamApps.appendingPathComponent("appmanifest_\(appID).acf")
         guard let text = try? String(contentsOf: manifest, encoding: .utf8) else { return nil }

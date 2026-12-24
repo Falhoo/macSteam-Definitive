@@ -469,12 +469,12 @@ private final class HubcapStorePage {
                     folderName: request.folder,
                     confirmed: request.confirmed ?? false,
                     progress: { @Sendable text, fraction in
-                        if fraction == nil {
-                            Task { await self.finishOnlineFixProgress(context: context) }
-                        } else {
-                            Task { await self.pushOnlineFixProgress(
-                                text, fraction: fraction, context: context) }
-                        }
+                        // A line without a percentage is still a progress update, not
+                        // completion: finishOnlineFixProgress is called once the
+                        // handoff returns below. Treating nil as completion froze the
+                        // card on an early step and ignored every later line.
+                        Task { await self.pushOnlineFixProgress(
+                            text, fraction: fraction, context: context) }
                     })
                 await finishOnlineFixProgress(context: context)
                 // The windowed app that performed the install already writes its

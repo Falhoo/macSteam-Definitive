@@ -1,9 +1,10 @@
 // Putting a plan into a game folder, and nothing else.
 //
-// Every copy lands in a staging file first and keeps the game's own file as
-// `<name>.onlinefix-backup`, so a full disk or a lost permission never leaves the
-// game with neither version. The ini and the loader's list are edited after they
-// are placed, because OnlineFix's payload reads them at launch.
+// Every copy lands in a staging file first and keeps the game's own file inside
+// the hidden fix pack, so a full disk or a lost permission never leaves the game
+// with neither version and no backup files clutter the game folder. The ini and
+// the loader's list are edited after they are placed, because OnlineFix's payload
+// reads them at launch.
 import Foundation
 
 enum FixApply {
@@ -28,11 +29,18 @@ enum FixApply {
     static func apply(_ plan: FixPlan, appID: Int, folder: URL,
                       progress: (@Sendable (String) -> Void)? = nil) throws -> Result {
         var result = Result()
+        let priorEntries = FixPack.read(in: folder)?.entries ?? []
+        let priorCreated = Dictionary(
+            priorEntries.map { ($0.path, $0.created) },
+            uniquingKeysWith: { first, _ in first })
 
         for (index, copy) in plan.copies.enumerated() {
             progress?("Copying \(copy.destination.lastPathComponent) "
                 + "(\(index + 1) of \(plan.copies.count))…")
-            let created = try copyIntoPlace(copy.source, at: copy.destination)
+            let relative = FixPlan.relative(copy.destination, in: folder)
+            let created = try copyIntoPlace(
+                copy.source, at: copy.destination, originalsIn: folder,
+                knownCreated: priorCreated[relative])
             record(copy.destination, created: created, folder: folder, in: &result)
         }
 
@@ -41,7 +49,9 @@ enum FixApply {
         for restore in plan.restores {
             guard Paths.fm.fileExists(atPath: restore.source.path) else { continue }
             progress?("Putting the game's own \(restore.destination.lastPathComponent) back…")
-            let created = try copyIntoPlace(restore.source, at: restore.destination)
+            let created = try copyIntoPlace(
+                restore.source, at: restore.destination, originalsIn: folder,
+                saveOriginal: false)
             record(restore.destination, created: created, folder: folder, in: &result)
             result.notes.append("Put the game's own \(restore.destination.lastPathComponent) back.")
         }
@@ -161,9 +171,14 @@ enum FixApply {
 
     // MARK: - Files
 
-    /// Copies a file into place, keeping the game's own copy once.
+    /// Copies a file into place, keeping the game's own copy once inside the hidden
+    /// pack. Older installs kept it beside the file as `.onlinefix-backup`; that copy
+    /// is moved into the pack first, so existing backup files disappear too.
     @discardableResult
-    static func copyIntoPlace(_ source: URL, at destination: URL) throws -> Bool {
+    static func copyIntoPlace(_ source: URL, at destination: URL,
+                              originalsIn gameFolder: URL? = nil,
+                              knownCreated: Bool? = nil,
+                              saveOriginal: Bool = true) throws -> Bool {
         let fm = Paths.fm
         let parent = destination.deletingLastPathComponent()
         try Paths.ensureDir(parent)
@@ -171,13 +186,36 @@ enum FixApply {
         try? fm.removeItem(at: staging)
         try fm.copyItem(at: source, to: staging)
 
-        var created = true
+        let legacy = destination.appendingPathExtension("onlinefix-backup")
+        let original: URL? = gameFolder.map {
+            FixPack.originalURL(for: FixPlan.relative(destination, in: $0), in: $0)
+        }
+        if let original, fm.fileExists(atPath: legacy.path) {
+            if !fm.fileExists(atPath: original.path) {
+                try Paths.ensureDir(original.deletingLastPathComponent())
+                try fm.moveItem(at: legacy, to: original)
+            } else {
+                try? fm.removeItem(at: legacy)
+            }
+        }
+        let keptOriginal = original.map { fm.fileExists(atPath: $0.path) } ?? false
+
+        var created = knownCreated ?? true
         if fm.fileExists(atPath: destination.path) {
-            let backup = destination.appendingPathExtension("onlinefix-backup")
-            if !fm.fileExists(atPath: backup.path) {
-                try fm.copyItem(at: destination, to: backup)
+            if saveOriginal, knownCreated != true, !keptOriginal,
+               !fm.fileExists(atPath: legacy.path) {
+                if let original {
+                    try Paths.ensureDir(original.deletingLastPathComponent())
+                    try fm.copyItem(at: destination, to: original)
+                } else {
+                    try fm.copyItem(at: destination, to: legacy)
+                }
+                created = false
+            } else if keptOriginal || saveOriginal == false {
+                created = !keptOriginal && knownCreated == true
             }
             try fm.removeItem(at: destination)
+        } else if keptOriginal {
             created = false
         }
         do {

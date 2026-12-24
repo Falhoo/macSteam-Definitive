@@ -175,8 +175,21 @@ enum FixSource {
             add(base.replacingOccurrences(of: ":", with: "."))
             add(base.replacingOccurrences(of: ":", with: ".")
                 .replacingOccurrences(of: " ", with: "."))
+            add(base.replacingOccurrences(of: ":", with: ""))
+            add(base.replacingOccurrences(of: "-", with: " "))
+            add(base.replacingOccurrences(of: "-", with: ""))
+            add(base.replacingOccurrences(of: " - ", with: " "))
         }
         return variants
+    }
+
+    /// A folder name close enough to the game title to use without asking:
+    /// the same letters and numbers, or the title with punctuation, an edition,
+    /// a subtitle, a year or a leading "The" removed.
+    static func isCloseName(_ candidate: String, to original: String) -> Bool {
+        let norm = normalize(candidate)
+        if norm == normalize(original) { return true }
+        return simplerNames(original).contains { normalize($0) == norm }
     }
 
     // MARK: - Similar names
@@ -350,8 +363,7 @@ enum FixSource {
                 guard let body = try? await html(url),
                       !entries(in: body, base: url).isEmpty else { continue }
                 if !matches.contains(where: { $0.name == variant }) {
-                    let exact = variant.compare(trimmed, options: [.caseInsensitive,
-                                                                   .diacriticInsensitive]) == .orderedSame
+                    let exact = isCloseName(variant, to: trimmed)
                     matches.append(FolderMatch(name: variant, url: url,
                                                score: similarity(variant, trimmed),
                                                isExact: exact))
@@ -413,9 +425,11 @@ enum FixSource {
         await probeCache.store(result, for: normalize(name))
     }
 
-    /// Check the title and its standard spelling variants. A folder that has
-    /// files but no fix archive is not evidence of a usable fix; it is reported
-    /// as unavailable instead of implying an installable package.
+    /// Check the title and its standard spelling variants, then close names the
+    /// site published under a slightly different spelling (punctuation, a subtitle,
+    /// an edition). A folder that has files but no fix archive is not evidence of a
+    /// usable fix; it is reported as unavailable instead of implying an installable
+    /// package.
     static func probe(name: String) async -> Probe {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
@@ -424,50 +438,104 @@ enum FixSource {
         }
         if let known = await cachedProbe(for: trimmed) { return known }
 
-        for variant in nameVariants(trimmed) {
+        var requests = 0
+        let requestBudget = 32
+        var firstFailure: String?
+        var folderWithoutFix: String?
+
+        /// Reads one uploads folder. Returns its listing only when it exists.
+        func fetch(_ variant: String) async -> (body: String, url: URL)? {
+            guard requests < requestBudget else { return nil }
+            requests += 1
             let url = folderURL(named: variant)
             let body: String
             do {
                 body = try await listing(url)
             } catch ListingError.notFound {
-                continue
+                return nil
             } catch ListingError.failed(let message) {
-                return Probe(state: .error, gdk: false, folder: nil, message: message)
+                // Missing folders on this server are answered with 401/500 rather
+                // than 404. Remember the failure but keep trying the other spellings.
+                if firstFailure == nil { firstFailure = message }
+                return nil
             } catch {
-                return Probe(state: .error, gdk: false, folder: nil,
-                             message: "Could not check online-fix.me. Try again.")
+                if firstFailure == nil {
+                    firstFailure = "Could not check online-fix.me. Try again."
+                }
+                return nil
             }
-            let items = entries(in: body, base: url)
-            guard !items.isEmpty else { continue }
+            return entries(in: body, base: url).isEmpty ? nil : (body, url)
+        }
+
+        /// Checks a folder for an OnlineFix archive.
+        func check(_ variant: String) async -> Probe? {
+            guard let found = await fetch(variant) else { return nil }
+            let items = entries(in: found.body, base: found.url)
             let fixFolder = items.first {
                 $0.isDirectory && normalize($0.name).contains("fix")
             }
             var archives: [Entry] = []
             if let fixFolder {
+                guard requests < requestBudget else { return nil }
+                requests += 1
                 do {
                     let innerHTML = try await listing(fixFolder.url)
                     archives = entries(in: innerHTML, base: fixFolder.url)
                         .filter { !$0.isDirectory && isArchive($0.name) }
                 } catch ListingError.failed(let message) {
-                    return Probe(state: .error, gdk: false, folder: variant, message: message)
+                    if firstFailure == nil { firstFailure = message }
+                    return nil
                 } catch {
-                    return Probe(state: .error, gdk: false, folder: variant,
-                                 message: "Could not check the fix folder on online-fix.me. Try again.")
+                    if firstFailure == nil {
+                        firstFailure = "Could not check the fix folder on online-fix.me. Try again."
+                    }
+                    return nil
                 }
             }
             archives += items.filter {
                 !$0.isDirectory && isArchive($0.name) && normalize($0.name).contains("fix")
             }
-            let result: Probe
             if archives.isEmpty {
-                result = Probe(state: .unavailable, gdk: false, folder: variant,
-                               message: "online-fix.me has an upload folder for this game, but no OnlineFix archive was found.")
-            } else {
-                let gdk = archives.contains { $0.name.lowercased().contains("gdk") }
-                result = Probe(state: gdk ? .gdkOnly : .available, gdk: gdk, folder: variant, message: nil)
+                if folderWithoutFix == nil { folderWithoutFix = variant }
+                return nil
             }
+            let gdk = archives.contains { $0.name.lowercased().contains("gdk") }
+            return Probe(state: gdk ? .gdkOnly : .available, gdk: gdk,
+                         folder: variant, message: nil)
+        }
+
+        var tried = Set<String>()
+        for variant in nameVariants(trimmed) where tried.insert(variant).inserted {
+            if let result = await check(variant) {
+                await cacheProbe(result, for: trimmed)
+                return result
+            }
+        }
+
+        // The uploads folder can be named after a shorter title. Only auto-use a
+        // folder whose letters/numbers match the title (punctuation aside) or one
+        // of its simpler title forms, so "Portal" never silently becomes "Portal 2".
+        for candidate in similarNameCandidates(trimmed) {
+            guard requests < requestBudget else { break }
+            guard isCloseName(candidate, to: trimmed) else { continue }
+            for variant in nameVariants(candidate) where tried.insert(variant).inserted {
+                guard requests < requestBudget else { break }
+                if let result = await check(variant) {
+                    await cacheProbe(result, for: trimmed)
+                    return result
+                }
+            }
+        }
+
+        if let folderWithoutFix {
+            let result = Probe(
+                state: .unavailable, gdk: false, folder: folderWithoutFix,
+                message: "online-fix.me has an upload folder for this game, but no OnlineFix archive was found.")
             await cacheProbe(result, for: trimmed)
             return result
+        }
+        if let firstFailure {
+            return Probe(state: .error, gdk: false, folder: nil, message: firstFailure)
         }
         let result = Probe(state: .unavailable, gdk: false, folder: nil,
                            message: "No OnlineFix archive was found on online-fix.me for this game.")

@@ -2,48 +2,6 @@
 
 import AppKit
 
-enum Typography {
-    static var largeTitle: NSFont { .preferredFont(forTextStyle: .largeTitle) }
-    static var sectionHeader: NSFont {
-        .preferredFont(forTextStyle: .headline)
-    }
-    static var body: NSFont { .preferredFont(forTextStyle: .body) }
-    static var caption: NSFont { .preferredFont(forTextStyle: .subheadline) }
-}
-
-enum Colors {
-    static var cardFill: NSColor {
-        NSColor(name: "cardFill") { appearance in
-            let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            return dark ? NSColor(white: 1, alpha: 0.06) : .controlBackgroundColor
-        }
-    }
-    static var hairline: NSColor { .separatorColor.withAlphaComponent(Metrics.hairlineAlpha) }
-    static var secondaryText: NSColor { .secondaryLabelColor }
-    static var quiet: NSColor { .tertiaryLabelColor }
-}
-
-enum Metrics {
-    static let cornerRadius: CGFloat = 10
-    static let hairlineAlpha: CGFloat = 0.6
-}
-
-extension NSView {
-    func applyCardSurface() {
-        wantsLayer = true
-        layer?.cornerRadius = Metrics.cornerRadius
-        layer?.borderWidth = 1
-        applyCardSurfaceColors()
-    }
-
-    func applyCardSurfaceColors() {
-        effectiveAppearance.performAsCurrentDrawingAppearance { [weak self] in
-            self?.layer?.backgroundColor = Colors.cardFill.cgColor
-            self?.layer?.borderColor = Colors.hairline.cgColor
-        }
-    }
-}
-
 @MainActor
 func presentAlert(_ title: String, _ message: String, style: NSAlert.Style = .informational) {
     let a = NSAlert()
@@ -140,30 +98,6 @@ enum StatusTone {
         case .ok: return "checkmark.circle.fill"
         case .warn, .bad: return "exclamationmark.triangle.fill"
         case .neutral: return "minus"
-        }
-    }
-}
-
-@MainActor
-func runBusy(spinner: NSProgressIndicator,
-             setBusy: @escaping @MainActor (Bool) -> Void,
-             refresh: @escaping @MainActor () -> Void,
-             work: @escaping @Sendable () throws -> Void) {
-    setBusy(true)
-    spinner.startAnimation(nil)
-    DispatchQueue.global(qos: .userInitiated).async {
-        let result: Result<Void, Error> = Result { try work() }
-        DispatchQueue.main.async {
-            spinner.stopAnimation(nil)
-            setBusy(false)
-            if case .failure(let error) = result {
-                if error is SteamInstaller.PermissionDenied {
-                    presentAppManagementAlert()
-                } else {
-                    presentAlert("Couldn't complete", error.localizedDescription, style: .warning)
-                }
-            }
-            refresh()
         }
     }
 }

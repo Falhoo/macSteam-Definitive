@@ -692,7 +692,7 @@ final class StoreModel: ObservableObject {
         }
         if let probe = onlineProbe {
             if probe.state == "error" {
-                text += " Couldn't check online-fix.me" + (probe.message.map { ": " + $0 } ?? ".")
+                text += " the game doesnt have a fix on onlinefix.me"
             } else if probe.state == "gdk_only" {
                 text += " OnlineFix lists only a GDK package for this game, which may not work."
             } else if !probe.available {
@@ -1367,13 +1367,6 @@ struct StoreCardView: View {
 }
 
 // MARK: - Shared pieces
-
-/// What a list shows while it has no rows.
-struct StoreEmptyInfo: Equatable {
-    var symbol: String
-    var title: String
-    var message: String?
-}
 
 /// Small glass capsule for a count or quota.
 struct StoreCountPill: View {

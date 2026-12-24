@@ -128,4 +128,48 @@ struct FixInstallerTests {
         try write("exe", to: wrapped.appendingPathComponent("wrapped/Game.exe"))
         #expect(FixInstaller.launchFolder(in: wrapped)?.lastPathComponent == "wrapped")
     }
+
+    /// An OnlineFix copied into the game folder without a games.json record is
+    /// still an install: the store card reads the files and offers Uninstall.
+    @Test
+    func detectsAndUninstallsAnUnrecordedFixInTheGameFolder() throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let game = root.appendingPathComponent("Buckshot Roulette_windows")
+        try write("exe", to: game.appendingPathComponent("Buckshot Roulette.exe"))
+        try write("payload", to: game.appendingPathComponent("OnlineFix64.dll"))
+        try write("[Main]\nRealAppId=1\n", to: game.appendingPathComponent("OnlineFix.ini"))
+        try write("OnlineFix64.dll\n", to: game.appendingPathComponent("dlllist.txt"))
+        try write("fix api", to: game.appendingPathComponent("steam_api64.dll"))
+        try write("stock api", to: game.appendingPathComponent("steam_api64.of"))
+        try write("renderer",
+                  to: game.appendingPathComponent("GameOverlayRenderer64.dll.onlinefix-removed"))
+
+        #expect(FixInstaller.hasOnlineFix(in: root))
+        let detected = try #require(FixInstaller.detectedInstall(in: root))
+        #expect(detected.folder.lastPathComponent == "Buckshot Roulette_windows")
+        #expect((try FixInstaller.uninstall(detected)) == 5)
+
+        let fm = FileManager.default
+        #expect(!fm.fileExists(atPath: game.appendingPathComponent("OnlineFix64.dll").path))
+        #expect(!fm.fileExists(atPath: game.appendingPathComponent("OnlineFix.ini").path))
+        #expect(!fm.fileExists(atPath: game.appendingPathComponent("dlllist.txt").path))
+        #expect(!fm.fileExists(atPath: game.appendingPathComponent("steam_api64.of").path))
+        #expect((try String(contentsOf: game.appendingPathComponent("steam_api64.dll"),
+                           encoding: .utf8)) == "stock api")
+        #expect((try String(contentsOf: game.appendingPathComponent("GameOverlayRenderer64.dll"),
+                           encoding: .utf8)) == "renderer")
+        #expect(!FixInstaller.hasOnlineFix(in: root))
+    }
+
+    /// A folder with only a leftover config or an ordinary Steam API DLL is not
+    /// an OnlineFix install.
+    @Test
+    func doesNotDetectAFixWithoutItsPayload() throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try write("[Main]\nRealAppId=1\n", to: root.appendingPathComponent("OnlineFix.ini"))
+        try write("api", to: root.appendingPathComponent("steam_api64.dll"))
+        #expect(!FixInstaller.hasOnlineFix(in: root))
+    }
 }

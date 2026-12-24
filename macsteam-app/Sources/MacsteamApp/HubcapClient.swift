@@ -1,29 +1,5 @@
 import Foundation
 
-struct HubcapGame: Codable, Identifiable, Sendable {
-    let id: String
-    let name: String
-    let appType: String?
-    let manifestAvailable: Bool
-    let headerImageURL: URL?
-
-    var appID: Int? { Int(id) }
-
-    init(
-        id: String,
-        name: String,
-        appType: String? = nil,
-        manifestAvailable: Bool = true,
-        headerImageURL: URL? = nil
-    ) {
-        self.id = id
-        self.name = name
-        self.appType = appType
-        self.manifestAvailable = manifestAvailable
-        self.headerImageURL = headerImageURL
-    }
-}
-
 struct HubcapUserStats: Decodable, Sendable {
     let userID: String
     let dailyUsage: Int

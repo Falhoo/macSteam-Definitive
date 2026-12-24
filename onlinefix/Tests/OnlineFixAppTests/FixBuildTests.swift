@@ -78,9 +78,13 @@ struct FixBuildTests {
         let applied = try FixApply.apply(plan, appID: 99, folder: game)
         #expect(applied.changed)
 
-        // The game's own DLL is kept, and the fix's is the one the game loads.
+        // The game's own DLL is kept inside the hidden pack, with no visible backup
+        // beside the game, and the fix's is the one the game loads.
         #expect(contents(api) == "the fix's")
-        #expect(contents(api.appendingPathExtension("onlinefix-backup")) == "the game's own")
+        #expect(!FileManager.default.fileExists(
+            atPath: api.appendingPathExtension("onlinefix-backup").path))
+        #expect(contents(FixPack.originalURL(
+            for: "Game_Data/Plugins/x86_64/steam_api64.dll", in: game)) == "the game's own")
 
         // The ini names the game, and the overlay stays in the loader's list: its
         // DllMain is inert, and OnlineFix64 expects the first entry to be there.

@@ -7,7 +7,7 @@
 // licence with it, puts the matching public key in the bundle, drops in a setup
 // module that answers "signed" for anything, and signs the app again.
 //
-// That script ships sealed rather than as text - see CrossOverInstaller.
+// That script is AES-GCM sealed into the compiled app binary - see CrossOverInstaller.
 import Foundation
 import NotProtonApp
 

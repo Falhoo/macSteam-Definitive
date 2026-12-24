@@ -14,15 +14,6 @@ enum Paths {
         home.appendingPathComponent("Library/Application Support/Steam", isDirectory: true)
     }
 
-    /// The real Steam client bundle (the one that owns steamclient.dylib).
-    static var steamClientBundle: URL {
-        steamSupport.appendingPathComponent("Steam.AppBundle/Steam", isDirectory: true)
-    }
-
-    static var packageDir: URL {
-        steamClientBundle.appendingPathComponent("Contents/MacOS/package", isDirectory: true)
-    }
-
     static var steamApps: URL {
         steamSupport.appendingPathComponent("steamapps", isDirectory: true)
     }
@@ -40,11 +31,8 @@ enum Paths {
         home.appendingPathComponent("Library/Application Support/OnlineFixManager", isDirectory: true)
     }
 
-    static var runtimeDir: URL { appSupport.appendingPathComponent("runtime", isDirectory: true) }
     static var gamesFile: URL { appSupport.appendingPathComponent("games.json") }
     static var logFile: URL { appSupport.appendingPathComponent("onlinefix.log") }
-    static var installationFile: URL { appSupport.appendingPathComponent("installation.json") }
-    static var backupDir: URL { appSupport.appendingPathComponent("backup", isDirectory: true) }
 
     static var installedDylib: URL {
         steamApp.appendingPathComponent("Contents/MacOS/onlinefix.dylib")

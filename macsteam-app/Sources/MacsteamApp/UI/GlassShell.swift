@@ -9,8 +9,7 @@ import SwiftUI
 // MARK: - Pages
 
 enum Page: String, CaseIterable, Identifiable, Hashable {
-    case store, fixes, importApps, apps
-    case myGames, addGames
+    case store, apps
     case install, repairSteam, settings, cloudSaves
     case status, prefixes, prefixBackups, bridgeplay
     case gameFixes, improvements, recomp, gameFeel
@@ -20,11 +19,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
     var title: String {
         switch self {
         case .store: "Store"
-        case .fixes: "Fixes"
-        case .importApps: "Import a file"
         case .apps: "Games"
-        case .myGames: "My Games"
-        case .addGames: "Add Games"
         case .install: "Install"
         case .repairSteam: "Repair Steam"
         case .settings: "Settings"
@@ -43,11 +38,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
     var tint: Color {
         switch self {
         case .store: .blue
-        case .fixes: .red
-        case .importApps: .green
         case .apps: .indigo
-        case .myGames: .orange
-        case .addGames: .yellow
         case .install: .blue
         case .repairSteam: .gray
         case .settings: .gray
@@ -66,11 +57,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
     var symbol: String {
         switch self {
         case .store: "cart"
-        case .fixes: "cross.case"
-        case .importApps: "square.and.arrow.down"
         case .apps: "square.grid.2x2"
-        case .myGames: "gamecontroller"
-        case .addGames: "plus.square.on.square"
         case .install: "shield.lefthalf.filled"
         case .repairSteam: "wrench.and.screwdriver"
         case .settings: "gearshape"
@@ -89,7 +76,6 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
 
 enum SidebarSection: String, CaseIterable, Identifiable {
     case library = "Library"
-    case onlineFix = "OnlineFix"
     case macSteam = "macSteam"
     case notProton = "NotProton"
     case macGameFix = "MacGameFix"
@@ -99,9 +85,8 @@ enum SidebarSection: String, CaseIterable, Identifiable {
     var pages: [Page] {
         switch self {
         // The Games page contains the library and OnlineFix list. Store owns game
-        // discovery and file imports; Fixes opens for a selected game.
+        // discovery and file imports.
         case .library: [.store, .apps]
-        case .onlineFix: []
         case .macSteam: [.install, .repairSteam, .settings, .cloudSaves]
         case .notProton: [.status, .prefixes, .prefixBackups, .bridgeplay]
         case .macGameFix: [.gameFixes, .improvements, .recomp, .gameFeel]

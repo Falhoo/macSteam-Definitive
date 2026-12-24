@@ -44,8 +44,8 @@ Automatic updates use Sparkle. The app reads `SUFeedURL` (this repository's `app
 After building and uploading the DMG to a GitHub release:
 
 ```sh
-./scripts/appcast-add.sh macSteam-0.8.57.dmg 0.8.57 \
-  https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.57/macSteam-0.8.57.dmg \
+./scripts/appcast-add.sh macSteam-0.8.58.dmg 0.8.58 \
+  https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.58/macSteam-0.8.58.dmg \
   notes.txt
 ```
 
@@ -55,6 +55,7 @@ The manual **Release** workflow (`.github/workflows/release.yml`) runs `./build.
 
 # More documentation
 
+- [docs/how-everything-works.md](docs/how-everything-works.md) — complete feature and mechanism guide
 - [docs/codebase-guide.md](docs/codebase-guide.md) — source walkthrough
 - [README-MERGED.md](README-MERGED.md) — detailed narrative for each module
 - [docs/luatools-fixes.md](docs/luatools-fixes.md) — LuaTools fixes

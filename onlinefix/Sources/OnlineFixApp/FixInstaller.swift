@@ -84,6 +84,90 @@ enum FixInstaller {
         state(of: fix) == .installed
     }
 
+    /// An OnlineFix copy found by reading the game folder itself, for an install
+    /// that has no record in games.json (put there by hand or from another tool).
+    struct DetectedInstall: Sendable, Equatable {
+        var folder: URL
+        var files: [URL]
+    }
+
+    /// The folder where an unrecorded OnlineFix is sitting, when the files are
+    /// really there: the payload plus its config/list. Reading the files first keeps
+    /// the store card from offering Uninstall for a record whose files Steam removed.
+    static func detectedInstall(in folder: URL) -> DetectedInstall? {
+        let launch = launchFolder(in: folder) ?? folder
+        var dirs = [launch]
+        if launch.standardizedFileURL.path != folder.standardizedFileURL.path {
+            dirs.append(folder)
+        }
+        for dir in dirs {
+            guard let entries = try? Paths.fm.contentsOfDirectory(atPath: dir.path) else { continue }
+            let names = Set(entries.map { $0.lowercased() })
+            let hasPayload = names.contains("onlinefix64.dll") || names.contains("onlinefix.dll")
+            let hasConfig = names.contains("onlinefix.ini") || names.contains("dlllist.txt")
+            guard hasPayload, hasConfig else { continue }
+            let files = entries
+                .filter { FixPackage.loaderNames.contains($0.lowercased()) }
+                .sorted()
+                .map { dir.appendingPathComponent($0) }
+            return DetectedInstall(folder: dir, files: files)
+        }
+        return nil
+    }
+
+    static func hasOnlineFix(in folder: URL) -> Bool {
+        detectedInstall(in: folder) != nil
+    }
+
+    /// Removes an unrecorded fix from the files on disk: restores backups the fix
+    /// left beside the files it replaced, puts `.onlinefix-removed` files back, and
+    /// deletes the files that belong to OnlineFix. Used when games.json has no
+    /// record for an install found in the game folder.
+    @discardableResult
+    static func uninstall(_ detected: DetectedInstall) throws -> Int {
+        let fm = Paths.fm
+        let dir = detected.folder
+        var changed = 0
+        for file in detected.files {
+            let backup = file.appendingPathExtension("onlinefix-backup")
+            if fm.fileExists(atPath: backup.path) {
+                if fm.fileExists(atPath: file.path) { try fm.removeItem(at: file) }
+                try fm.moveItem(at: backup, to: file)
+                changed += 1
+            } else if fm.fileExists(atPath: file.path) {
+                try fm.removeItem(at: file)
+                changed += 1
+            }
+        }
+        for name in ["steam_api64.dll", "steam_api.dll"] {
+            let api = dir.appendingPathComponent(name)
+            let backup = api.appendingPathExtension("onlinefix-backup")
+            let of = dir.appendingPathComponent(
+                name == "steam_api64.dll" ? "steam_api64.of" : "steam_api.of")
+            if fm.fileExists(atPath: backup.path) {
+                if fm.fileExists(atPath: api.path) { try fm.removeItem(at: api) }
+                try fm.moveItem(at: backup, to: api)
+                changed += 1
+            } else if fm.fileExists(atPath: of.path) {
+                if fm.fileExists(atPath: api.path) { try fm.removeItem(at: api) }
+                try fm.moveItem(at: of, to: api)
+                changed += 1
+            }
+        }
+        let entries = (try? fm.contentsOfDirectory(
+            at: dir, includingPropertiesForKeys: nil, options: [])) ?? []
+        for url in entries where url.lastPathComponent.hasSuffix(".onlinefix-removed") {
+            let original = URL(fileURLWithPath: String(
+                url.path.dropLast(".onlinefix-removed".count)))
+            if fm.fileExists(atPath: original.path) {
+                try? fm.removeItem(at: original)
+            }
+            try fm.moveItem(at: url, to: original)
+            changed += 1
+        }
+        return changed
+    }
+
     /// True when the game folder holds the Windows build: an executable and no Mac
     /// bundle. Steam installs one platform at a time, so after the NotProton switch
     /// and its update this flips and the fix can be installed for real.

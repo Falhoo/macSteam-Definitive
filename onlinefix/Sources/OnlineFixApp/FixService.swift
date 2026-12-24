@@ -611,7 +611,7 @@ enum FixService {
             return outcome
         }
         do {
-            try FixApply.copyIntoPlace(original, at: api)
+            try FixApply.copyIntoPlace(original, at: api, originalsIn: folder)
         } catch {
             outcome.error = error.localizedDescription
             return outcome

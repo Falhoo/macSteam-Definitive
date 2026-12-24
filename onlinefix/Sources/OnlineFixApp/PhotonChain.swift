@@ -223,7 +223,7 @@ enum PhotonChain {
             guard Paths.fm.fileExists(atPath: source.path) else { continue }
             let destination = folder.appendingPathComponent(relative)
             progress?("Adding \(relative)…")
-            try FixApply.copyIntoPlace(source, at: destination)
+            try FixApply.copyIntoPlace(source, at: destination, originalsIn: folder)
             written.append(relative)
         }
         if let appID, WineOverride.prefix(appID: appID) != nil {

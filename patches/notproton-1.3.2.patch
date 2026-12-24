@@ -1,8 +1,8 @@
 diff --git a/app/Package.swift b/app/Package.swift
-index fd62192..141d26d 100644
+index fd62192..06e8b49 100644
 --- a/app/Package.swift
 +++ b/app/Package.swift
-@@ -15,18 +15,27 @@ let hasPayload = FileManager.default.fileExists(
+@@ -15,14 +15,22 @@ let hasPayload = FileManager.default.fileExists(
  let package = Package(
      name: "NotProtonApp",
      defaultLocalization: "en",
@@ -28,17 +28,12 @@ index fd62192..141d26d 100644
              path: "Sources/NotProtonApp",
              resources: (hasPayload ? [.copy("Resources/payload")] : []) + [
                  .process("Resources/Localization"),
-                 .copy("Resources/payload.manifest"),
-+                .copy("Resources/crossover-install.dat"),
-                 .copy("Resources/valve-packages.manifest"),
-                 .copy("Resources/detour2.bin"),
-                 .copy("Resources/detour2-fex.bin"),
 diff --git a/app/Sources/NotProtonApp/Embed.swift b/app/Sources/NotProtonApp/Embed.swift
 new file mode 100644
-index 0000000..203d82a
+index 0000000..4aa6e21
 --- /dev/null
 +++ b/app/Sources/NotProtonApp/Embed.swift
-@@ -0,0 +1,109 @@
+@@ -0,0 +1,111 @@
 +// macSteam + NotProton: the small public surface the combined app uses to host NotProton.
 +//
 +// Everything else in this module stays internal and unchanged. The combined app shows these
@@ -118,7 +113,9 @@ index 0000000..203d82a
 +    // Steam next to any macSteam dylib, and sets up the CrossOver compatibility tool when
 +    // CrossOver is installed and activated. Progress also shows on NotProton's Status page.
 +    @MainActor
-+    public static func installIntoSteam() async -> InstallResult {
++    public static func installIntoSteam(
++        onProgress: @escaping @Sendable (String) -> Void = { _ in }
++    ) async -> InstallResult {
 +        start()
 +        if status.isBusy {
 +            return InstallResult(
@@ -128,7 +125,7 @@ index 0000000..203d82a
 +        }
 +        // The install reads which CrossOver copies exist from the latest status snapshot.
 +        await status.refresh()
-+        await status.installIntoSteam()
++        await status.installIntoSteam(onProgress: onProgress)
 +        if let failure = status.failure {
 +            return InstallResult(succeeded: false, message: failure)
 +        }
@@ -150,13 +147,14 @@ index 0000000..203d82a
 +}
 diff --git a/app/Sources/NotProtonApp/Model/CrossOverInstaller.swift b/app/Sources/NotProtonApp/Model/CrossOverInstaller.swift
 new file mode 100644
-index 0000000..71008ce
+index 0000000..384f231
 --- /dev/null
 +++ b/app/Sources/NotProtonApp/Model/CrossOverInstaller.swift
-@@ -0,0 +1,324 @@
+@@ -0,0 +1,341 @@
 +// Runs the bundled CrossOver installer with administrator rights
 +
 +import AppKit
++import CryptoKit
 +import Foundation
 +
 +/// Downloads CrossOver from CodeWeavers and installs it into /Applications by
@@ -183,9 +181,15 @@ index 0000000..71008ce
 +    https://www.codeweavers.com/store
 +    """
 +
-+    private static let resourceName = "crossover-install"
-+    private static let sealKey = Array("macSteam-crossmac-2026".utf8)
-+    private static let sealHeader = "macSteam-sealed-1"
++    /// AES-256-GCM sealed CrossOver installer. The payload is compiled into the
++    /// app binary (CrossOverInstallerPayload), not shipped as a script resource.
++    private static let sealKey = SymmetricKey(data: Data([
++        0x81, 0x40, 0x81, 0x06, 0xfe, 0xe8, 0xc5, 0x5f,
++        0x9e, 0x2d, 0xb8, 0xe2, 0x50, 0x13, 0x1b, 0x0e,
++        0xc8, 0x1e, 0xdc, 0x25, 0x0c, 0x1b, 0x4c, 0x47,
++        0x69, 0x55, 0x33, 0x96, 0x72, 0xf2, 0xda, 0xc6,
++    ]))
++    private static let sealHeader = Data("MSCX2".utf8)
 +
 +    public struct Failure: LocalizedError {
 +        public let detail: String
@@ -203,22 +207,32 @@ index 0000000..71008ce
 +        case cancelled
 +    }
 +
-+    /// The script ships sealed: the tree is public, and a plain script that
-+    /// hands out an activation reads like one. `scripts/seal-resource.py` opens
-+    /// it again for editing.
++    /// The script is AES-256-GCM sealed into the app binary: the tree is public,
++    /// and a plain script that hands out an activation reads like one.
++    /// `scripts/seal-resource.swift` opens and reseals it for editing.
 +    public static func scriptText() throws -> String {
-+        guard let url = Bundle.module.url(forResource: resourceName, withExtension: "dat") else {
-+            throw Failure(detail: String(localized: "The CrossOver script is missing from the app."))
-+        }
-+        let lines = (try String(contentsOf: url, encoding: .utf8)).split(separator: "\n")
-+        guard let header = lines.first, header == sealHeader else {
++        guard let sealed = Data(
++            base64Encoded: CrossOverInstallerPayload.sealedBoxBase64,
++            options: .ignoreUnknownCharacters
++        ) else {
 +            throw Failure(detail: String(localized: "The CrossOver script is not readable."))
 +        }
-+        guard let scrambled = Data(base64Encoded: lines.dropFirst().joined()) else {
-+            throw Failure(detail: String(localized: "The CrossOver script is not readable."))
++        return try unseal(sealed)
++    }
++
++    /// Opens a sealed payload after checking its AES-GCM tag. Any modification,
++    /// truncation or wrong key fails here instead of running a damaged script.
++    static func unseal(_ sealed: Data) throws -> String {
++        let unreadable = String(localized: "The CrossOver script is not readable.")
++        guard sealed.starts(with: sealHeader) else { throw Failure(detail: unreadable) }
++        let combined = sealed.dropFirst(sealHeader.count)
++        guard let box = try? AES.GCM.SealedBox(combined: combined),
++              let opened = try? AES.GCM.open(box, using: sealKey, authenticating: sealHeader),
++              let script = String(data: opened, encoding: .utf8)
++        else {
++            throw Failure(detail: unreadable)
 +        }
-+        let opened = scrambled.enumerated().map { $0.element ^ UInt8(truncatingIfNeeded: sealKey[$0.offset % sealKey.count]) }
-+        return String(decoding: opened, as: UTF8.self)
++        return script
 +    }
 +
 +    /// Activates a CrossOver that is already installed: no download, no copy,
@@ -292,7 +306,7 @@ index 0000000..71008ce
 +
 +        let scriptCopy = work.appending(path: "crossover-install.sh")
 +        try Data(script.utf8).write(to: scriptCopy)
-+        try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptCopy.path(percentEncoded: false))
++        try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: scriptCopy.path(percentEncoded: false))
 +
 +        // The script keeps its download here instead of ~/cracks, so a run that
 +        // fails halfway leaves nothing behind outside this folder.
@@ -478,6 +492,331 @@ index 0000000..71008ce
 +        return String(localized: "The CrossOver install failed.")
 +    }
 +}
+diff --git a/app/Sources/NotProtonApp/Model/CrossOverInstallerPayload.swift b/app/Sources/NotProtonApp/Model/CrossOverInstallerPayload.swift
+new file mode 100644
+index 0000000..f6d26f2
+--- /dev/null
++++ b/app/Sources/NotProtonApp/Model/CrossOverInstallerPayload.swift
+@@ -0,0 +1,273 @@
++// Generated by scripts/seal-resource.swift from the CrossOver installer script.
++// Do not edit by hand; edit the plaintext script and re-seal it instead.
++import Foundation
++
++enum CrossOverInstallerPayload {
++    /// AES-256-GCM sealed script: 5-byte "MSCX2" header (also authenticated data),
++    /// 12-byte nonce, ciphertext and 16-byte authentication tag, base64 encoded.
++    static let sealedBoxBase64 = """
++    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
++    9+USObG9C54S
++    """
++}
+diff --git a/app/Sources/NotProtonApp/Model/PrefixStore.swift b/app/Sources/NotProtonApp/Model/PrefixStore.swift
+index dc8f496..5b1dd08 100644
+--- a/app/Sources/NotProtonApp/Model/PrefixStore.swift
++++ b/app/Sources/NotProtonApp/Model/PrefixStore.swift
+@@ -294,14 +294,15 @@ enum PrefixStore {
+     }
+ 
+     static func usage(of prefix: WinePrefix) -> PrefixUsage {
+-        let bytes = directoryBytes(prefix.pfx)
+-
+-        var files = 0
++        // One walk of the prefix: the old version walked it for bytes and then spawned
++        // `find` to walk the profile folders again for the file count.
+         let users = prefix.pfx.appending(path: "drive_c/users").path(percentEncoded: false)
+-        if let out = try? Shell.check("/usr/bin/find", [users, "-type", "f"]) {
+-            files = out.split(separator: "\n").filter { !$0.isEmpty }.count
++        let usersPrefix = users.hasSuffix("/") ? users : users + "/"
++        var files = 0
++        let bytes = walkTree(prefix.pfx, metric: .privateSize) { path, info in
++            guard info.st_mode & S_IFMT == S_IFREG else { return }
++            if path == users || path.hasPrefix(usersPrefix) { files += 1 }
+         }
+-
+         return PrefixUsage(bytes: bytes, profileFiles: files)
+     }
+ 
+@@ -310,6 +311,11 @@ enum PrefixStore {
+     }
+ 
+     static func directoryBytes(_ url: URL, metric: SizeMetric = .privateSize) -> Int64 {
++        walkTree(url, metric: metric)
++    }
++
++    private static func walkTree(_ url: URL, metric: SizeMetric,
++                                 onEntry: ((String, stat) -> Void)? = nil) -> Int64 {
+         struct FileID: Hashable {
+             let device: dev_t
+             let inode: ino_t
+@@ -325,6 +331,7 @@ enum PrefixStore {
+                 seen.insert(FileID(device: info.st_dev, inode: info.st_ino)).inserted
+             else { continue }
+             total += metric == .allocated ? Int64(info.st_blocks) * 512 : privateBytes(path)
++            onEntry?(path, info)
+             guard info.st_mode & S_IFMT == S_IFDIR,
+                 let children = try? FileManager.default.contentsOfDirectory(atPath: path)
+             else { continue }
 diff --git a/app/Sources/NotProtonApp/Model/SteamBundle.swift b/app/Sources/NotProtonApp/Model/SteamBundle.swift
 index 4a647fd..08f6062 100644
 --- a/app/Sources/NotProtonApp/Model/SteamBundle.swift
@@ -559,275 +898,61 @@ index 909b39a..f1f0e5a 100644
          environment[SteamBundle.controllerBlockKey] = SteamBundle.controllerBlockValue
          dict[SteamBundle.environmentKey] = environment
          try SteamBundle.writeInfoPlist(dict, at: plist)
-diff --git a/app/Sources/NotProtonApp/Resources/crossover-install.dat b/app/Sources/NotProtonApp/Resources/crossover-install.dat
-new file mode 100644
-index 0000000..8139b87
---- /dev/null
-+++ b/app/Sources/NotProtonApp/Resources/crossover-install.dat
-@@ -0,0 +1,263 @@
-+macSteam-sealed-1
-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
+diff --git a/app/Sources/NotProtonApp/PrefixesModel.swift b/app/Sources/NotProtonApp/PrefixesModel.swift
+index d02b62d..ac11ab9 100644
+--- a/app/Sources/NotProtonApp/PrefixesModel.swift
++++ b/app/Sources/NotProtonApp/PrefixesModel.swift
+@@ -126,21 +126,39 @@ final class PrefixesModel {
+         (tools, records, stale, currentTools) = resolved
+         selection = selection.filter { id in found.contains { $0.id == id } }
+ 
+-        var kept: [PrefixBackup] = []
+-        for prefix in found {
+-            let details = await Task.detached { PrefixStore.backupDetails(of: prefix) }.value
+-            guard run == loadGeneration else { return }
+-            kept.append(contentsOf: details)
++        let kept = await withTaskGroup(of: [PrefixBackup].self) { group in
++            for prefix in found {
++                group.addTask {
++                    await Task.detached(priority: .utility) {
++                        PrefixStore.backupDetails(of: prefix)
++                    }.value
++                }
++            }
++            var all: [PrefixBackup] = []
++            for await details in group { all.append(contentsOf: details) }
++            return all
+         }
+-        kept.sort { ($0.taken ?? .distantPast) > ($1.taken ?? .distantPast) }
+-        backups = kept
++        guard run == loadGeneration else { return }
++        backups = kept.sorted { ($0.taken ?? .distantPast) > ($1.taken ?? .distantPast) }
+         // Sizes fill in as they are measured, so a big library does not hold up the list
+         hasLoaded = true
+ 
+-        for prefix in found {
+-            let measured = await Task.detached { PrefixStore.usage(of: prefix) }.value
+-            guard run == loadGeneration else { return }
+-            usage[prefix.id] = measured
++        await withTaskGroup(of: (String, PrefixUsage).self) { group in
++            for prefix in found {
++                group.addTask {
++                    let measured = await Task.detached(priority: .utility) {
++                        PrefixStore.usage(of: prefix)
++                    }.value
++                    return (prefix.id, measured)
++                }
++            }
++            for await (id, measured) in group {
++                guard run == loadGeneration else {
++                    group.cancelAll()
++                    return
++                }
++                usage[id] = measured
++            }
+         }
+     }
+ 
 diff --git a/app/Sources/NotProtonApp/Support/Launch.swift b/app/Sources/NotProtonApp/Support/Launch.swift
 index 1c320a6..cddfb55 100644
 --- a/app/Sources/NotProtonApp/Support/Launch.swift
@@ -855,7 +980,7 @@ index 1c320a6..cddfb55 100644
  }
  
 diff --git a/app/Sources/NotProtonApp/SystemStatus.swift b/app/Sources/NotProtonApp/SystemStatus.swift
-index 7515593..341f463 100644
+index 7515593..42594ce 100644
 --- a/app/Sources/NotProtonApp/SystemStatus.swift
 +++ b/app/Sources/NotProtonApp/SystemStatus.swift
 @@ -9,7 +9,11 @@ enum AppVersion {
@@ -974,6 +1099,63 @@ index 7515593..341f463 100644
      func chooseSteam() async {
          let current = SupportPaths.Steam.app
          let panel = NSOpenPanel()
+@@ -494,7 +580,9 @@ final class SystemStatus {
+         }
+     }
+ 
+-    func installIntoSteam() async {
++    func installIntoSteam(
++        onProgress: @escaping @Sendable (String) -> Void = { _ in }
++    ) async {
+         defer {
+             let defaults = UserDefaults.standard
+             if failure == nil, defaults.bool(forKey: Self.steamInputNoticePendingKey),
+@@ -505,11 +593,16 @@ final class SystemStatus {
+                 showsSteamInputNotice = true
+             }
+         }
++        onProgress(InstallPhase.checkingPayload.label)
+         await perform(from: InstallPhase.checkingPayload.label) { progress in
++            let notify: @Sendable (String) -> Void = { label in
++                progress(label)
++                onProgress(label)
++            }
+             let lock = try DeploymentContent.acquireInstallationLock()
+             defer { lock.release() }
+             let result = try await Task.detached(priority: .userInitiated) {
+-                try SteamInstaller.run(holdingInstallationLock: true, report: { progress($0.label) })
++                try SteamInstaller.run(holdingInstallationLock: true, report: { notify($0.label) })
+             }.value
+ 
+             if result.permissionsReset {
+@@ -526,11 +619,11 @@ final class SystemStatus {
+             }.value
+ 
+             if let install, state.license?.licensed == true, state.runner == .none {
+-                progress(String(localized: "Setting up compatibility tool"))
++                notify(String(localized: "Setting up compatibility tool"))
+                 // A tool that came up is the expected case and goes unsaid. Failure
+                 // throws, and an unactivated CrossOver is reported below.
+                 _ = try await Task.detached(priority: .userInitiated) {
+-                    try RunnerSetup.run(from: install) { progress($0.label) }
++                    try RunnerSetup.run(from: install) { notify($0.label) }
+                 }.value
+             } else if install != nil, state.license?.licensed == false, state.runner == .none {
+                 // Not a failure, NotProton was installed but without a compatibility tool
+@@ -543,10 +636,11 @@ final class SystemStatus {
+                 valve.files.contains { Digest.sha256IfPresent(SupportPaths.bridge.appending(path: $0.bridgePath)) != $0.sha256 }
+             }.value
+             if needsValve {
+-                progress(String(localized: "Downloading missing components"))
+-                _ = try await ValveFetcher.run { progress($0.label) }
++                notify(String(localized: "Downloading missing components"))
++                _ = try await ValveFetcher.run { notify($0.label) }
+             }
+ 
++            notify(String(localized: "Finishing NotProton setup"))
+             try await Task.detached(priority: .userInitiated) {
+                 try SteamInstaller.finish(result)
+             }.value
 diff --git a/app/Sources/NotProtonApp/Views/BackupsView.swift b/app/Sources/NotProtonApp/Views/BackupsView.swift
 index 18c47dc..fd86fe0 100644
 --- a/app/Sources/NotProtonApp/Views/BackupsView.swift
@@ -1290,8 +1472,21 @@ index 0000000..d588ea3
 +        self.init(icon: icon, title: title, message: message) { EmptyView() }
 +    }
 +}
+diff --git a/app/Sources/NotProtonApp/Views/PluginsView.swift b/app/Sources/NotProtonApp/Views/PluginsView.swift
+index c98f814..d9ae0d3 100644
+--- a/app/Sources/NotProtonApp/Views/PluginsView.swift
++++ b/app/Sources/NotProtonApp/Views/PluginsView.swift
+@@ -35,7 +35,7 @@ struct PluginsView: View {
+         .toolbar {
+             ToolbarItemGroup(placement: .primaryAction) { strip }
+         }
+-        .task { await model.load() }
++        .task { if !model.hasLoaded { await model.load() } }
+         .onChange(of: model.plugins) { _, kept in
+             if model.row(selection) == nil { selection = nil }
+         }
 diff --git a/app/Sources/NotProtonApp/Views/PrefixesView.swift b/app/Sources/NotProtonApp/Views/PrefixesView.swift
-index 062efd2..fa6e18a 100644
+index 062efd2..f7c9703 100644
 --- a/app/Sources/NotProtonApp/Views/PrefixesView.swift
 +++ b/app/Sources/NotProtonApp/Views/PrefixesView.swift
 @@ -1,5 +1,6 @@
@@ -1301,7 +1496,7 @@ index 062efd2..fa6e18a 100644
  import SwiftUI
  
  struct PrefixesView: View {
-@@ -14,50 +15,49 @@ struct PrefixesView: View {
+@@ -14,51 +15,52 @@ struct PrefixesView: View {
              if !model.hasLoaded {
                  ProgressView("Looking for prefixes")
                      .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1369,24 +1564,27 @@ index 062efd2..fa6e18a 100644
 +                        )
                      )
 -                )
--            }
--        }
++                }
+             }
++            .animation(.smooth, value: model.failure)
++            .animation(.smooth, value: model.outcome)
+         }
 -        .toolbar {
 -            if #available(macOS 26.1, *) {
 -                ToolbarItemGroup(placement: .primaryAction) { strip }
 -                    .visibilityPriority(.high)
 -            } else {
 -                ToolbarItemGroup(placement: .primaryAction) { strip }
-+                }
-             }
-+            .animation(.smooth, value: model.failure)
-+            .animation(.smooth, value: model.outcome)
-         }
+-            }
 +        .pageToolbar { strip } refresh: { refreshButton }
-         .task { await model.load() }
++        .task {
++            if !model.hasLoaded { await model.load() }
+         }
+-        .task { await model.load() }
          .confirmationDialog(
              PrefixPrompt.deleteTitle(deleting),
-@@ -188,7 +188,9 @@ struct PrefixesView: View {
+             isPresented: asking(.delete),
+@@ -188,7 +190,9 @@ struct PrefixesView: View {
          }
          .disabled(model.isBusy || model.isLoading || model.checkingRunning)
          .help("Close everything running in Wine.")
@@ -1396,7 +1594,7 @@ index 062efd2..fa6e18a 100644
          Button("Refresh", systemImage: "arrow.clockwise") {
              Task { await model.load() }
          }
-@@ -401,8 +403,4 @@ struct PrefixesView: View {
+@@ -401,8 +405,4 @@ struct PrefixesView: View {
          guard ids.count == 1, let id = ids.first else { return nil }
          return model.prefixes.first { $0.id == id }
      }
@@ -2098,6 +2296,68 @@ index 3254a96..1f1f757 100644
 -        }
 -    }
 -}
+diff --git a/app/Tests/NotProtonAppTests/CrossOverInstallerTests.swift b/app/Tests/NotProtonAppTests/CrossOverInstallerTests.swift
+new file mode 100644
+index 0000000..bbe8fcc
+--- /dev/null
++++ b/app/Tests/NotProtonAppTests/CrossOverInstallerTests.swift
+@@ -0,0 +1,56 @@
++import Foundation
++import Testing
++
++@testable import NotProtonApp
++
++@Suite("CrossOver installer payload")
++struct CrossOverInstallerTests {
++    private static func sealedBox() throws -> Data {
++        try #require(Data(
++            base64Encoded: CrossOverInstallerPayload.sealedBoxBase64,
++            options: .ignoreUnknownCharacters
++        ))
++    }
++
++    @Test("The bundled script is AES-GCM sealed and opens")
++    func bundledScriptOpens() throws {
++        let sealed = try Self.sealedBox()
++        #expect(sealed.starts(with: Data("MSCX2".utf8)))
++
++        let script = try CrossOverInstaller.scriptText()
++        #expect(script.hasPrefix("#!/bin/bash"))
++        #expect(script.contains("media.codeweavers.com/pub/crossover/cxmac/demo"))
++        #expect(script.contains("tie.pub"))
++    }
++
++    @Test("A changed authentication tag is rejected")
++    func tamperedPayloadIsRejected() throws {
++        var sealed = try Self.sealedBox()
++        let last = sealed.index(before: sealed.endIndex)
++        sealed[last] ^= 0x01
++
++        #expect(throws: CrossOverInstaller.Failure.self) {
++            try CrossOverInstaller.unseal(sealed)
++        }
++    }
++
++    @Test("A truncated payload is rejected")
++    func truncatedPayloadIsRejected() throws {
++        let sealed = try Self.sealedBox()
++        let shortened = sealed.prefix(sealed.count - 1)
++
++        #expect(throws: CrossOverInstaller.Failure.self) {
++            try CrossOverInstaller.unseal(Data(shortened))
++        }
++    }
++
++    @Test("A wrong header is rejected before decryption")
++    func wrongHeaderIsRejected() throws {
++        var sealed = try Self.sealedBox()
++        sealed.replaceSubrange(sealed.startIndex..<sealed.startIndex + 5, with: Data("OLD!!".utf8))
++
++        #expect(throws: CrossOverInstaller.Failure.self) {
++            try CrossOverInstaller.unseal(sealed)
++        }
++    }
++}
 diff --git a/app/Tests/NotProtonAppTests/SteamBundleTests.swift b/app/Tests/NotProtonAppTests/SteamBundleTests.swift
 index 3584389..fecf88d 100644
 --- a/app/Tests/NotProtonAppTests/SteamBundleTests.swift

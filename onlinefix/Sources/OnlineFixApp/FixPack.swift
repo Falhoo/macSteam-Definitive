@@ -64,6 +64,7 @@ enum FixPack {
     static let folderName = ".macsteam-onlinefix"
     static let recipeName = "recipe.json"
     static let payloadName = "payload"
+    static let originalsName = "originals"
 
     static func folder(in gameFolder: URL) -> URL {
         gameFolder.appendingPathComponent(folderName, isDirectory: true)
@@ -76,6 +77,14 @@ enum FixPack {
     static func payloadURL(in gameFolder: URL, for relative: String) -> URL {
         folder(in: gameFolder)
             .appendingPathComponent(payloadName, isDirectory: true)
+            .appendingPathComponent(relative)
+    }
+
+    /// Where the game's own copy of a replaced file is kept. It lives inside the
+    /// hidden pack so the game folder stays clean, while undo can still restore it.
+    static func originalURL(for relative: String, in gameFolder: URL) -> URL {
+        folder(in: gameFolder)
+            .appendingPathComponent(originalsName, isDirectory: true)
             .appendingPathComponent(relative)
     }
 
@@ -325,8 +334,11 @@ enum FixPack {
                 failed.append(entry.path)
                 continue
             }
+            let original = originalURL(for: entry.path, in: gameFolder)
             let backup = file.appendingPathExtension("onlinefix-backup")
-            if Paths.fm.fileExists(atPath: backup.path) {
+            if Paths.fm.fileExists(atPath: original.path) {
+                if putBack(original, at: file) { changed += 1 } else { failed.append(entry.path) }
+            } else if Paths.fm.fileExists(atPath: backup.path) {
                 if putBack(backup, at: file) { changed += 1 } else { failed.append(entry.path) }
             } else if entry.created {
                 if !Paths.fm.fileExists(atPath: file.path) { continue }

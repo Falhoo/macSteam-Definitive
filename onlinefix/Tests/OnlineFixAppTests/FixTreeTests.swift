@@ -69,7 +69,8 @@ struct FixTreeTests {
         }
         let api = game.appendingPathComponent(apiPath)
         #expect(contents(api) == "fixed api")
-        #expect(contents(api.appendingPathExtension("onlinefix-backup")) == "original api")
+        #expect(!fm.fileExists(atPath: api.appendingPathExtension("onlinefix-backup").path))
+        #expect(contents(FixPack.originalURL(for: apiPath, in: game)) == "original api")
     }
 
     /// A readme at the archive root must not disturb the tree: the loader files and

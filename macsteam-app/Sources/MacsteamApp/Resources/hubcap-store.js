@@ -1240,8 +1240,7 @@
         if (!probe || probe.state === 'checking') {
             text = 'Checking online-fix.me for this game…';
         } else if (probe.state === 'error') {
-            text = "Couldn't check online-fix.me for this game"
-                + (probe.message ? ': ' + probe.message : '.');
+            text = 'the game doesnt have a fix on onlinefix.me';
             color = '#e8a54b';
         } else if (probe.state === 'gdk_only') {
             text = 'OnlineFix on online-fix.me only has a GDK package for this game; '
@@ -1389,12 +1388,18 @@
         onlineStatus.style.color = '#acb2b8';
         window.__macsteamOnlineFix?.reset();
         showOnlineInstallGuard();
-        onlineFixStep(confirmed
-            ? (folderName
-                ? `Downloading and installing “${folderName}”… this can take a minute.`
-                : 'Downloading and installing the OnlineFix… this can take a minute.')
-            : 'Checking whether OnlineFix works for this game…');
-        const reply = await request('onlinefix-install', null, gameName(), folderName, confirmed);
+        // The probe already found this game's uploads folder on online-fix.me.
+        // Hand it to the installer so it downloads straight away instead of
+        // searching the site all over again.
+        const detectedFolder = folderName
+            || ((onlineScan && onlineScan.state === 'available' && onlineScan.folder)
+                ? onlineScan.folder : '');
+        onlineFixStep(detectedFolder
+            ? `Installing OnlineFix from “${detectedFolder}”…`
+            : (confirmed
+                ? 'Downloading and installing the OnlineFix… this can take a minute.'
+                : 'Starting the OnlineFix install…'));
+        const reply = await request('onlinefix-install', null, gameName(), detectedFolder, confirmed);
         onlineBusy = false;
         // The install request is terminal even if a delayed progress event from
         // the handoff arrives before or after the next status fetch.

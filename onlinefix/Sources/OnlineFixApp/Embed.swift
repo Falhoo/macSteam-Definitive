@@ -1,73 +1,10 @@
-// macSteam + OnlineFix: the small public surface the combined app uses to host
-// OnlineFix Manager's pages.
-//
-// Everything else in this module stays internal and unchanged. The combined app shows
-// My Games and Add Games as pages in its sidebar.
-
-import AppKit
-import SwiftUI
+// macSteam + OnlineFix: the small public surface the combined app uses to drive
+// OnlineFix Manager's game records, routing, and store installs without a window.
+import Foundation
 
 public enum OnlineFixEmbed {
 
-    public enum Screen: String, CaseIterable, Hashable, Sendable {
-        case myGames
-        case addGames
-
-        public var title: String {
-            switch self {
-            case .myGames: return "My Games"
-            case .addGames: return "Add Games"
-            }
-        }
-
-        public var symbol: String {
-            switch self {
-            case .myGames: return "gamecontroller"
-            case .addGames: return "plus.square.on.square"
-            }
-        }
-    }
-
     @MainActor private static let model = AppModel()
-    @MainActor private static var controllers: [Screen: NSViewController] = [:]
-
-
-    // One view controller per page, created on first use and then reused.
-    @MainActor
-    public static func viewController(for screen: Screen) -> NSViewController {
-        if let existing = controllers[screen] { return existing }
-        let controller = NSHostingController(rootView: OnlineFixRoot(model: model, screen: screen))
-        // The hosting controller must not drive the window's size or toolbar.
-        controller.sizingOptions = []
-        controllers[screen] = controller
-        return controller
-    }
-
-    // The same page `viewController(for:)` shows, for hosting it directly in SwiftUI.
-    // Both routes share the one model, so they stay in step.
-    @MainActor
-    public static func view(for screen: Screen) -> AnyView {
-        AnyView(OnlineFixRoot(model: model, screen: screen))
-    }
-
-    // Re-reads games.json, the Steam library and the fix's install state.
-    @MainActor
-    public static func refresh() {
-        model.refresh()
-    }
-
-    // Opens the patch sheet for a game, the same as the sliders button on its row.
-    @MainActor
-    public static func openPatch(appID: Int) {
-        model.openPatch(appID)
-    }
-
-    // Puts a game in the manager's list if it is not there yet, so a game handed
-    // over from the Apps pane can open its settings straight away.
-    @MainActor
-    public static func prepareGame(appID: Int, name: String) {
-        model.addGameIfNeeded(id: appID, name: name)
-    }
 
     // Re-sends the list and toggles to whoever is writing config.yaml.
     // Read games.json directly: touching `model` here ran a full repair audit of
@@ -82,7 +19,6 @@ public enum OnlineFixEmbed {
         let file = Store.load()
         return AppModel.routingEntries(games: file.games, fixes: file.fixes)
     }
-
 
     // The Steam store page's "Use OnlineFix" card.
     @MainActor
@@ -166,28 +102,5 @@ public enum OnlineFixEmbed {
     @discardableResult
     public static func storeKeepRealAppID(appID: Int, name: String = "", keep: Bool) -> Bool {
         model.storeSetKeepRealAppID(keep, appID: appID, name: name)
-    }
-
-}
-
-// The page itself. It observes the model, so the patch sheet appears and closes
-// when model.patchTarget changes; a sheet attached to a view that does not
-// observe the model never re-reads its binding and never presents.
-private struct OnlineFixRoot: View {
-    @ObservedObject var model: AppModel
-    let screen: OnlineFixEmbed.Screen
-
-    var body: some View {
-        Group {
-            switch screen {
-            case .myGames: MyGamesView()
-            case .addGames: AddGamesView()
-            }
-        }
-        .environmentObject(model)
-        .sheet(item: $model.patchTarget) { target in
-            PatchSheetView(gameID: target.id)
-                .environmentObject(model)
-        }
     }
 }

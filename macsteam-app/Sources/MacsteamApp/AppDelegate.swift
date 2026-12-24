@@ -77,7 +77,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // the one moment Steam is not holding its own copy of them.
         buildMenu()
         observeFixesHandoff()
-        observeOnlineFixHandoff()
         observeOnlineFixInstallHandoff()
 
         mainVC = MainViewController(store: store)
@@ -166,17 +165,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // auto-added while a Family-shared one stays untouched.
             _ = try? await OnlineFixRoutingBridge.apply(entries, to: self.store, retries: 5)
             guard generation == self.onlineFixRoutingGeneration else { return }
-        }
-    }
-
-    /// The Apps pane's OnlineFix item opens the merged OnlineFix Manager page;
-    /// see OnlineFixHandoff.
-    private func observeOnlineFixHandoff() {
-        NotificationCenter.default.addObserver(
-            forName: OnlineFixHandoff.notification, object: nil, queue: .main
-        ) { [weak self] note in
-            guard let appID = note.userInfo?[OnlineFixHandoff.appIDKey] as? Int else { return }
-            Task { @MainActor in self?.mainVC?.openOnlineFix(appID: appID) }
         }
     }
 

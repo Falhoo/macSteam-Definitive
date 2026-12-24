@@ -40,14 +40,6 @@ final class MainViewController: NSHostingController<GlassShell> {
         pages.fixesModel.focus(appID: appID)
     }
 
-    /// Show a game's settings in the merged OnlineFix Manager. The Apps pane's
-    /// OnlineFix dialog hands the game over this way.
-    func openOnlineFix(appID: Int) {
-        pages.gamesModel.show(.macSteamGames)
-        model.select(.apps)
-        OnlineFixEmbed.openPatch(appID: appID)
-    }
-
     // MARK: - Menu actions (routed via first responder / nil target)
 
     @objc func importZip() {
@@ -60,7 +52,7 @@ final class MainViewController: NSHostingController<GlassShell> {
 
 extension MainViewController: NSWindowDelegate {
     func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? {
-        model.selection == .importApps || pages.storeModel.showingImport
+        pages.storeModel.showingImport
             ? pages.importModel.reviewUndoManager : nil
     }
 }
@@ -109,11 +101,8 @@ final class PageControllers {
     func content(for page: Page) -> PageContent {
         switch page {
         case .store: .native(AnyView(StorePage(model: storeModel, imports: importModel)))
-        case .importApps: .native(AnyView(ImportPage(model: importModel)))
-        // The older sidebar entries all land on the one Games page now, Fixes too.
-        case .apps, .myGames, .fixes:
+        case .apps:
             .native(AnyView(GamesPage(model: gamesModel, apps: appsModel, library: gamesModel.library)))
-        case .addGames: .native(AnyView(StorePage(model: storeModel, imports: importModel)))
         case .install: .native(AnyView(InstallPage(model: installModel)))
         case .repairSteam: .native(AnyView(RepairPage(model: repairModel)))
         case .settings: .native(AnyView(SettingsPage(model: settingsModel, steamLibrary: steamLibraryModel)))
@@ -150,14 +139,11 @@ final class PageControllers {
 
     /// Bookkeeping the old sidebar did when the selection moved.
     func willShow(_ page: Page, leaving previous: Page?) {
-        if page == .apps || page == .myGames || page == .fixes {
+        if page == .apps {
             gamesModel.appearing()
         }
         if let previous, let left = Self.notProtonScreen(previous), previous != page {
             NotProtonEmbed.didLeave(left)
-        }
-        if page == .myGames {
-            OnlineFixEmbed.refresh()
         }
     }
 
