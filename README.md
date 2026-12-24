@@ -98,6 +98,10 @@ macSteam Definitive is a fork of [macSteam](https://github.com/crghofficial/macs
 5. **Choose your Lua source** in **Settings**: sign in with **LuaTools** through Discord, or use **Hubcap** with an access key.
 6. **Restart Steam** after installing or updating the dylib so the injected libraries take effect.
 
+build from source
+
+run ./build.sh in terminal (cd to source directory)
+
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 here are some quick credits, and thanks, not possible without chyall :)
 
