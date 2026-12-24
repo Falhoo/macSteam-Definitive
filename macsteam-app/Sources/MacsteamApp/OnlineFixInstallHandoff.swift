@@ -60,6 +60,7 @@ enum OnlineFixInstallHandoff {
                               confirmed: confirmed, createdAt: Date())
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            purgeStaleRequests()
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
             try encoder.encode(request).write(to: requestURL(id), options: .atomic)
@@ -267,6 +268,26 @@ enum OnlineFixInstallHandoff {
         try? FileManager.default.removeItem(at: requestURL(id))
         try? FileManager.default.removeItem(at: progressURL(id))
         try? FileManager.default.removeItem(at: responseURL(id))
+    }
+
+    /// Requests left behind by a crashed or closed Store page can never be
+    /// answered. Drop them before writing a fresh request, so the windowed app
+    /// does not spend time on an old install while the visible card waits.
+    private static func purgeStaleRequests() {
+        let fm = FileManager.default
+        guard let names = try? fm.contentsOfDirectory(atPath: directory.path) else { return }
+        let cutoff = Date().addingTimeInterval(-120)
+        for file in names where file.hasSuffix(".request.json") {
+            let url = directory.appendingPathComponent(file)
+            guard let data = try? Data(contentsOf: url) else {
+                try? fm.removeItem(at: url)
+                continue
+            }
+            guard let request = try? decodeRequest(data),
+                  request.createdAt < cutoff else { continue }
+            let base = String(file.dropLast(".request.json".count))
+            cleanup(base)
+        }
     }
 
     private static func decodeRequest(_ data: Data) throws -> Request {

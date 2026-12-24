@@ -1,4 +1,5 @@
 import AppKit
+import Dispatch
 import MacGameFixKit
 import NotProtonApp
 import OnlineFixApp
@@ -9,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let store = ConfigStore()
     private var onlineFixRoutingGeneration = 0
     private var onlineFixRoutingTask: Task<Void, Never>?
+    private var onlineFixHandoffTimer: DispatchSourceTimer?
     private let updaterManager = UpdaterManager.shared
     var window: NSWindow!
     var mainVC: MainViewController!
@@ -143,6 +145,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.async {
             OnlineFixInstallHandoff.consumePending()
         }
+        // Distributed notifications are not reliable while the app is in the
+        // background (App Nap can defer them). Poll the handoff directory too,
+        // so a Store install starts immediately instead of waiting for the user
+        // to bring macSteam to the foreground again.
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now() + .milliseconds(400),
+                       repeating: .milliseconds(500), leeway: .milliseconds(100))
+        timer.setEventHandler {
+            Task { @MainActor in OnlineFixInstallHandoff.consumePending() }
+        }
+        onlineFixHandoffTimer = timer
+        timer.resume()
     }
 
     /// The OnlineFix Manager owns the routing macSteam's dylib applies at a game's

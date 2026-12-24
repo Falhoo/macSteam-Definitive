@@ -162,12 +162,13 @@
             onlineStatus.textContent = '';
             hideOnlineProgress();
         },
-        // Older store-bridge processes may still push the last progress line
-        // after the install response has already been handled. Completion wins:
-        // the bar stays visible at 100% and late partial progress is ignored.
+        // The install response is about to arrive. Ignore any late progress
+        // events from the relay, but do not paint 100% here: if the reply is
+        // delayed or lost, the card would otherwise look finished while still
+        // showing the install guard forever. The reply handler shows completion
+        // (or clears the bar on failure) itself.
         finish() {
             onlineInstallTerminal = true;
-            setOnlineProgress(1);
         }
     };
     function request(action, fixID, name, folder, extra) {
@@ -181,7 +182,7 @@
                 resolve({ error: action === 'open-library'
                     ? 'macSteam did not answer. Quit and reopen macSteam Config, then try again.'
                     : 'macSteam did not respond. Open macSteam Config and try again.' });
-            }, action === 'onlinefix-install' ? 600000
+            }, action === 'onlinefix-install' ? 180000
                 : action === 'onlinefix-probe' ? 45000
                 : action === 'open-library' ? 120000 : 180000);
             pending.set(id, { resolve, timer });
