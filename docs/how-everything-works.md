@@ -1,6 +1,6 @@
 # How macSteam Definitive Works
 
-**Version covered:** 0.8.58 (`main`)  
+**Version covered:** 0.8.59 (`main`)  
 **Scope:** the native companion app, the libraries it injects into Steam, and the embedded NotProton, OnlineFix, MacGameFix and CloudRedirect components.
 
 This is the “everything in one place” explanation. It covers what each feature looks like in the app, what happens behind the scenes, where files live, and where the sharp edges are.
@@ -1371,7 +1371,7 @@ node scripts/tests/hubcap_store_ui.cjs
 - `./build.sh` builds the integrated app at `dist/macSteam.app` using the pinned NotProton components.
 - `./scripts/make-dmg.sh` creates the DMG.
 - `./scripts/appcast-add.sh` signs/prepends the advisory to `appcast.xml`.
-- Version is defined in `src/version.h`; 0.8.58 is the current release.
+- Version is defined in `src/version.h`; 0.8.59 is the current release.
 
 ---
 
