@@ -5,6 +5,22 @@
     <description>Combined macSteam + NotProton releases. Add each one with scripts/appcast-add.sh.</description>
     <language>en</language>
     <item>
+      <title>Version 0.8.59</title>
+      <pubDate>Thu, 24 Dec 2026 09:39:26 GMT</pubDate>
+      <sparkle:version>0.8.59</sparkle:version>
+      <sparkle:shortVersionString>0.8.59</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<div style="white-space: pre-wrap">macSteam 0.8.59 fixes OnlineFix Store installs getting stuck on the loading screen.
+
+- OnlineFix Store installs: pending install requests are now polled in the background, so installs start immediately even when the macSteam window is in the background.
+- Stale requests: abandoned OnlineFix install requests older than two minutes are cleaned up automatically.
+- Install progress: Store cards no longer jump to 100% before the install response arrives, and the install timeout is now three minutes instead of ten.</div>]]></description>
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.59/macSteam-0.8.59.dmg"
+                 type="application/octet-stream"
+                 sparkle:edSignature="9yngiZbfoGAkcU33+uTqjk/R9UI1mrVPm3x76NujadqtIsQ0pBp2NGWaJCv4UFJxzFNrb8QplZ77SpR+4/i0DA=="
+                 length="105420805" />
+    </item>
+    <item>
       <title>Version 0.8.58</title>
       <pubDate>Thu, 24 Dec 2026 07:33:48 GMT</pubDate>
       <sparkle:version>0.8.58</sparkle:version>
