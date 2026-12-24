@@ -5,6 +5,24 @@
     <description>Combined macSteam + NotProton releases. Add each one with scripts/appcast-add.sh.</description>
     <language>en</language>
     <item>
+      <title>Version 0.8.58</title>
+      <pubDate>Thu, 24 Dec 2026 07:33:48 GMT</pubDate>
+      <sparkle:version>0.8.58</sparkle:version>
+      <sparkle:shortVersionString>0.8.58</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<div style="white-space: pre-wrap">macSteam 0.8.58 is a cleanup release with OnlineFix, Store, and CrossOver improvements.
+
+- Cleanup: removed retired autopilot and launch-test code, the old standalone OnlineFix manager UI, unused Store/DesignSystem/GlassUI/Steam helpers and obsolete handoff plumbing.
+- OnlineFix installs: no longer leave `.onlinefix-backup` files beside game files. Original files are kept inside the hidden `.macsteam-onlinefix` pack for uninstall, and existing legacy backup files are folded into it.
+- Store OnlineFix: detects manually installed OnlineFix in the actual game folder, shows Reinstall/Uninstall when present, checks compatibility faster, matches close game titles, and reports clearer errors.
+- CrossOver installer: ships an authenticated encrypted payload instead of the old plaintext resource.
+- Docs: added a complete guide to how every feature works and updated release docs for 0.8.58.</div>]]></description>
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.58/macSteam-0.8.58.dmg"
+                 type="application/octet-stream"
+                 sparkle:edSignature="FNAXvi2DHmsp1whJJWz03g1CnpNOAH3AtdlYZTxNFznFvOPySa0gsAl1qjqdnHsC03SQiCENk9vPqEM84AQOCQ=="
+                 length="105420512" />
+    </item>
+    <item>
       <title>Version 0.8.57</title>
       <pubDate>Wed, 23 Dec 2026 15:26:06 GMT</pubDate>
       <sparkle:version>0.8.57</sparkle:version>
