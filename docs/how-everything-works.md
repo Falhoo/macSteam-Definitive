@@ -1,6 +1,6 @@
 # How macSteam Definitive Works
 
-**Version covered:** 0.8.60 (`main`)
+**Version covered:** 0.8.61 (`main`)
 **Scope:** the native companion app, the libraries it injects into Steam, and the embedded NotProton, OnlineFix, MacGameFix and CloudRedirect components.
 
 This is the “everything in one place” explanation. It covers what each feature looks like in the app, what happens behind the scenes, where files live, and where the sharp edges are.
@@ -106,7 +106,7 @@ The single Games page has three tabs:
 - **Your Games** — only real, owned games from the Steam client currently signed in on this Mac. Family-shared copies and games added by macSteam are filtered out.
 - **macSteam Games** — the configured `Apps` list, including DLC nested under parents.
 
-Each tab has search by name or App ID, install-state pills, Play/Install buttons, detail pages and right-click actions. The macSteam detail page shows the header art, DLC list, Play/Open in Library/Properties/Remove actions, an OnlineFix card, and a MacGameFix card if the game has a matching fix/recomp.
+Each tab has search by name or App ID, install-state pills, Play/Install buttons, detail pages and right-click actions. The macSteam detail page shows the header art, DLC list, Play/Open in Library/Properties/Remove actions, an OnlineFix card, and a MacGameFix card if the game has a matching fix/recomp. Steam-owned game detail pages also include the OnlineFix card, so fixes can be installed from **Your Games** as well as the Store.
 
 ### Settings
 
@@ -605,7 +605,7 @@ A macSteam game detail page contains:
 - **MacGameFix** card when the catalog has a fix or recomp for that AppID.
 - **LuaTools fixes** are on the Store detail and in the game’s Properties window.
 
-A Steam-owned game detail page contains Play/Install, Open in Steam, View on Steam, family-shared badge when applicable, refresh, and a note that the library comes directly from the local Steam client.
+A Steam-owned game detail page contains Play/Install, Open in Steam, View on Steam, family-shared badge when applicable, refresh, a note that the library comes directly from the local Steam client, and the OnlineFix card with install/reinstall/uninstall and progress.
 
 ---
 
@@ -733,8 +733,8 @@ OnlineFix combines a fix-download/install pipeline, an OnlineFix runtime inside 
 
 ### Where OnlineFix appears
 
-- **Store detail** — OnlineFix card: probe whether online-fix.me has a fix, install/reinstall/uninstall, progress, keep-real-AppID/route toggle, warning if the game is native-Mac or may be unsupported.
-- **Games detail** — native `OnlineFixLibraryCard` with status, install/reinstall/uninstall, progress, and explanation.
+- **Store detail** — OnlineFix card: probe whether online-fix.me has a fix, install/reinstall/uninstall, progress, keep-real-AppID/route toggle, and notices for native-Mac builds or Xbox Live / GDK sign-in limitations.
+- **Games detail** — native `OnlineFixLibraryCard` with status, install/reinstall/uninstall, progress, and explanation, on both macSteam game pages and Steam-owned game pages.
 - **Properties → OnlineFix** — same install/uninstall controls plus status and Photon issue warnings.
 - **Steam storefront card** — injected into Steam’s own store page, with the actual install handed off to the windowed app.
 - **OnlineFix manager** — the standalone manager screens were retired in 0.8.58; its headless model still keeps routing entries and `games.json`, synchronized into `config.yaml` on launch and whenever they change.
@@ -912,7 +912,7 @@ Photon is handled as evidence-based routing rather than a single marker:
 
 Current practical caveats:
 
-- PEAK’s OnlineFix is a Microsoft Store/GDK package; on a Steam copy `OF080` blocks it rather than pretending copying files will register the package.
+- PEAK’s OnlineFix is a Microsoft Store/GDK package. The bundled Xbox GDK layer handles its runtime and lets it launch; Xbox Live / Microsoft sign-in is still unavailable under Wine, which the UI states as `this game will launch but u cant sign in due to microsoft sign in stuff`.
 - R.E.P.O. has a known working setup on 9 Dec with the original SomeApp patch/routing, but online behavior still depends on the game build and Photon state.
 - Native Mac PICO PARK 2 has dedicated SomeApp patch support, but live online-lobby connectivity is not something the code can guarantee for every Steam/Photon change.
 - Many other games work through the generic Photon/wine chain or routing; the `OFnnn` findings and logs are the source of truth for a specific failure.
@@ -1381,7 +1381,7 @@ node scripts/tests/hubcap_store_ui.cjs
 - `./build.sh` builds the integrated app at `dist/macSteam.app` using the pinned NotProton components.
 - `./scripts/make-dmg.sh` creates the DMG.
 - `./scripts/appcast-add.sh` signs/prepends the advisory to `appcast.xml`.
-- Version is defined in `src/version.h`; 0.8.60 is the current release.
+- Version is defined in `src/version.h`; 0.8.61 is the current release.
 
 ---
 

@@ -14,9 +14,9 @@ public struct OnlineFixStoreStatus: Codable, Sendable {
     /// store card can say which piece is missing instead of leaving the player with
     /// "CustomAuthenticationError" in game.
     public let photonIssue: String?
-    /// The game ships the Microsoft Store (GDK) runtime, which no OnlineFix or
-    /// LuaTools patch can satisfy under Wine. The card warns and hides the install
-    /// behind a "show me anyway" tick.
+    /// The game ships the Microsoft Store (GDK) runtime / Xbox Live. The game
+    /// launches with the bundled GDK layer, but Microsoft sign-in does not work
+    /// under Wine; the card shows that notice and still allows installing.
     public let gdkRestricted: Bool
     /// Steam installed the native macOS build, which runs as a Mach-O process with
     /// `libsteam_api.dylib`. No OnlineFix file can load into it, so the fix has to be

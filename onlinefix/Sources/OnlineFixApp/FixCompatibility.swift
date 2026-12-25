@@ -18,6 +18,11 @@ public enum FixCompatibilityVerdict: String, Codable, Sendable {
     case unsupported
 }
 
+/// The message shown for Xbox Live / Microsoft Store (GDK) games: the game launches,
+/// but signing in to Microsoft is not possible under Wine.
+public let onlineFixXboxLiveMessage =
+    "this game will launch but u cant sign in due to microsoft sign in stuff"
+
 /// The result of looking at a game before installing an OnlineFix.
 public struct FixCompatibilityCheck: Codable, Sendable {
     public let verdict: String
@@ -43,9 +48,9 @@ enum FixCompatibility {
         "photonvoice.dll", "photonchat.dll",
     ]
 
-    /// The Microsoft Store (GDK) runtime's files. OnlineFix's only package for such a
-    /// game is the GDK build, which needs the Xbox runtime and does not exist under
-    /// Wine; LuaTools fixes patch Steam, not the game's GDK calls.
+    /// The Microsoft Store (GDK) runtime's files. The bundled Xbox GDK layer lets
+    /// these games launch, but Xbox Live / Microsoft sign-in still cannot work under
+    /// Wine, so online play that needs that account is unavailable.
     static let gdkFiles: Set<String> = [
         "unity.microsoft.gdk.dll", "xgameruntime.dll", "gamingservices.dll",
         "gamingservicesnet.dll", "appxmanifest.xml", "gdk_helper.bat",
@@ -108,13 +113,11 @@ enum FixCompatibility {
 
         if found.contains(where: { gdkFiles.contains($0) }) {
             return FixCompatibilityCheck(
-                verdict: .unsupported,
-                title: "This game is like one of the few that aint gonna connect, try if you want ig tho",
-                reason: "\(name) ships the Microsoft Store (GDK) runtime. OnlineFix's only "
-                    + "package for it needs the Xbox GDK runtime (xgameruntime.dll), which does "
-                    + "not exist under Wine, and LuaTools patches Steam rather than the game's "
-                    + "GDK calls. You can still download it, but it will not make the game run "
-                    + "online here.")
+                verdict: .works,
+                title: onlineFixXboxLiveMessage,
+                reason: "\(name) uses the Microsoft Store (GDK) runtime and Xbox Live / "
+                    + "Microsoft sign-in. The game will launch with the bundled Xbox GDK layer, "
+                    + "but signing in to Microsoft does not work under Wine.")
         }
 
         if found.contains(where: { photonAssemblies.contains($0) }) {

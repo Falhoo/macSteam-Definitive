@@ -44,8 +44,8 @@ Automatic updates use Sparkle. The app reads `SUFeedURL` (this repository's `app
 After building and uploading the DMG to a GitHub release:
 
 ```sh
-./scripts/appcast-add.sh macSteam-0.8.60.dmg 0.8.60 \
-  https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.60/macSteam-0.8.60.dmg \
+./scripts/appcast-add.sh macSteam-0.8.61.dmg 0.8.61 \
+  https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.61/macSteam-0.8.61.dmg \
   notes.txt
 ```
 

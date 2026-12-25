@@ -657,6 +657,7 @@ struct GamesPage: View {
                     }
                     .padding(16)
                 }
+                onlineFixCard(appID: game.appID, name: game.name)
             }
             .frame(maxWidth: 1120, alignment: .leading)
             .padding(.horizontal, 32)
@@ -955,7 +956,11 @@ private struct OnlineFixLibraryCard: View {
             if !status.gameInstalled {
                 return "theres no folder right now, install the game first, then we can add the fix"
             }
-            return status.fixInstalled ? "OnlineFix is installed." : "OnlineFix is not installed yet."
+            var text = status.fixInstalled ? "OnlineFix is installed." : "OnlineFix is not installed yet."
+            if status.gdkRestricted {
+                text += " " + onlineFixXboxLiveMessage
+            }
+            return text
         }
         return "Checking OnlineFix…"
     }

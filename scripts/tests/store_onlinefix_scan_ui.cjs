@@ -138,19 +138,26 @@ function page(name = 'Portal 2', status = { inList: true, fixInstalled: false, g
         }
     }
 
-    const gdk = page('GDK Only', { inList: false, fixInstalled: false, gameInstalled: false });
-    await gdk.answer('onlinefix-status', { inList: false, fixInstalled: false, gameInstalled: false });
+    const gdk = page('GDK Only', { inList: false, fixInstalled: false, gameInstalled: true });
+    await gdk.answer('onlinefix-status', { inList: false, fixInstalled: false, gameInstalled: true });
     await gdk.answer('onlinefix-probe', { state: 'gdk_only', available: false, gdk: true,
         folder: 'GDK Only', message: '' });
-    assert.match(text(gdk.verdict()), /only has a GDK package/,
-        'a GDK-only upload is displayed rather than treated as found normally or missing');
-    assert.match(text(gdk.card()), /only has a GDK package.*may not work/,
-        'GDK-only remains a warning in the OnlineFix card');
+    assert.match(text(gdk.verdict()), /this game will launch but u cant sign in due to microsoft sign in stuff/,
+        'a GDK-only upload shows the Xbox Live sign-in notice');
+    assert.match(text(gdk.card()), /this game will launch but u cant sign in due to microsoft sign in stuff/,
+        'the OnlineFix card shows the Xbox Live sign-in notice');
+    assert.doesNotMatch(text(gdk.card()), /Show me anyway|aint gonna connect|only has a GDK package/,
+        'a GDK game no longer shows the old warning or the Show me anyway tick');
+    const gdkInstall = gdk.card().querySelectorAll('button')
+        .find(button => text(button).includes('Install'));
+    assert.ok(gdkInstall, 'a GDK game has an Install button');
+    assert.equal(gdkInstall.disabled, false,
+        'a GDK game can be installed without ticking Show me anyway');
 
     const error = page('Connection Interrupted');
     await error.answer('onlinefix-status', { inList: true, fixInstalled: false, gameInstalled: true });
     await error.answer('onlinefix-probe', { error: 'offline' });
-    assert.match(text(error.verdict()), /Couldn't check online-fix\.me for this game: offline/);
+    assert.match(text(error.verdict()), /the game doesnt have a fix on onlinefix\.me/);
     assert.doesNotMatch(text(error.card()), /No OnlineFix archive was found/,
         'a failed check is never presented as proof that the game has no fix');
     const retry = error.verdict().querySelector('button');

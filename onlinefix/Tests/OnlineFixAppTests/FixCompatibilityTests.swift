@@ -90,8 +90,8 @@ struct FixCompatibilityTests {
         #expect(check.reason.contains("Game.app"))
     }
 
-    /// A GDK game is called out with that sentence and still offered: the tick in
-    /// the store card is the player's choice to download it anyway.
+    /// A GDK / Xbox Live game explains that it launches but Microsoft sign-in does
+    /// not work, and is still installable without a confirmation gate.
     @Test
     func aGDKGameIsCalledOut() throws {
         let root = try folder()
@@ -103,9 +103,9 @@ struct FixCompatibilityTests {
         #expect(FixCompatibility.isGDK(folder: root))
 
         let check = FixCompatibility.check(appID: 3527290, name: "PEAK", folder: root)
-        #expect(check.verdict == FixCompatibilityVerdict.unsupported.rawValue)
-        #expect(check.title == "This game is like one of the few that aint gonna connect, try if you want ig tho")
-        #expect(check.needsConfirmation)
+        #expect(check.verdict == FixCompatibilityVerdict.works.rawValue)
+        #expect(check.title == "this game will launch but u cant sign in due to microsoft sign in stuff")
+        #expect(!check.needsConfirmation)
         #expect(check.reason.contains("GDK"))
 
         let plain = try folder()

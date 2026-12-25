@@ -407,13 +407,6 @@
     }
     function renderFixes(result, statusText, statusColor) {
         if (!root?.isConnected) return;
-        // The OnlineFix card already says a GDK game cannot be patched; a second card
-        // offering a LuaTools patch for it would contradict that. Once the player
-        // ticks "Show me anyway" both patches are on offer, so the card comes back.
-        if (onlineGdk && !onlineConfirmed) {
-            removeFixes();
-            return;
-        }
         // A LuaTools fix patches the game's Windows DLLs. When Steam ships a native
         // macOS build, that Mac app is what launches, so the fix has nothing to
         // patch: the card says so and keeps its fixes behind an opt-in checkbox, for
@@ -676,8 +669,8 @@
         onlineConfirmRow?.remove();
         onlineConfirmRow = null;
     }
-    // One tick for every install the app warns about, GDK or post-check: nothing is
-    // downloaded until it is on.
+    // One tick for an install the app warns about (free games and post-check
+    // confirmations): nothing is downloaded until it is on.
     function showConfirmCheckbox(parent, label) {
         onlineConfirmRow?.remove();
         onlineConfirmRow = document.createElement('label');
@@ -695,16 +688,6 @@
                 if (span) {
                     span.textContent = onlineConfirmed ? 'Install files anyway'
                         : 'Install Windows version';
-                }
-            }
-            // The LuaTools card follows the tick: hidden with the advice, back on
-            // offer once the player accepts that neither patch will work here.
-            if (onlineGdk) {
-                if (onlineConfirmed) {
-                    void loadFixes();
-                } else {
-                    removeFixes();
-                    applyOnlineCard();
                 }
             }
         });
@@ -800,7 +783,7 @@
             return;
         }
         onlineButton.disabled = !onlineGameInstalled
-            || (!onlineConfirmed && (!!onlineGdk || !!onlineFree));
+            || (!onlineConfirmed && !!onlineFree);
     }
     // Keeps the card's description and action in sync with the current state.
     function applyOnlineCard() {
@@ -926,14 +909,6 @@
                 onlineNativeTimer = null;
             }
         }
-        // A GDK game has no usable LuaTools patch either: its card would only offer
-        // something that cannot work, so it stays down until the tick brings it back.
-        if (onlineGdk) {
-            if (onlineConfirmed) void loadFixes();
-            else {
-                removeFixes();
-            }
-        }
         info.append(name, desc);
         const actions = document.createElement('div');
         actions.style.cssText = 'white-space:nowrap';
@@ -960,17 +935,20 @@
         }
         row.append(info, actions);
         onlineRoot.appendChild(row);
-        // A GDK game cannot be fixed by OnlineFix or LuaTools under Wine: the only
-        // package needs the Xbox runtime. Say so up front, and keep the install
-        // behind a tick so it is a deliberate choice, not a surprise. onlineGdk also
-        // covers a game the probe found only a GDK archive for, before any install.
+        // An Xbox Live / GDK game launches with the bundled GDK layer, but
+        // Microsoft sign-in does not work under Wine. Say that plainly; installing
+        // needs no extra tick. onlineGdk also covers a game the probe found only a
+        // GDK archive for, before any install.
         if (onlineGdk) {
-            const warning = document.createElement('div');
-            warning.style.cssText = 'font-size:12px;color:#e8a54b;margin-top:8px;'
-                + 'max-width:560px;line-height:1.45';
-            warning.textContent = 'This game is like one of the few that aint gonna connect, try if you want ig tho';
-            onlineRoot.appendChild(warning);
-            showConfirmCheckbox(onlineRoot);
+            // The scan line already carries the Xbox Live notice for a GDK-only
+            // package; avoid printing the same sentence twice on the card.
+            if (!(onlineScan && onlineScan.state === 'gdk_only')) {
+                const warning = document.createElement('div');
+                warning.style.cssText = 'font-size:12px;color:#e8a54b;margin-top:8px;'
+                    + 'max-width:560px;line-height:1.45';
+                warning.textContent = 'this game will launch but u cant sign in due to microsoft sign in stuff';
+                onlineRoot.appendChild(warning);
+            }
         } else {
             // The switch worked: the folder is the Windows build, which is what the
             // fix can patch. Say so before anything else.
@@ -1244,8 +1222,7 @@
             text = 'the game doesnt have a fix on onlinefix.me';
             color = '#e8a54b';
         } else if (probe.state === 'gdk_only') {
-            text = 'OnlineFix on online-fix.me only has a GDK package for this game; '
-                + 'it may not work.';
+            text = 'this game will launch but u cant sign in due to microsoft sign in stuff';
             color = '#e8a54b';
         } else if (probe.state === 'available') {
             text = 'OnlineFix is available on online-fix.me for this game.';

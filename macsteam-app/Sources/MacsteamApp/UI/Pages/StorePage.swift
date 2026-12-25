@@ -690,20 +690,25 @@ final class StoreModel: ObservableObject {
         if let issue = status.photonIssue {
             text += " " + issue
         }
+        let xboxLive = status.gdkRestricted
+            || onlineProbe?.gdk == true
+            || onlineProbe?.state == "gdk_only"
         if let probe = onlineProbe {
             if probe.state == "error" {
                 text += " the game doesnt have a fix on onlinefix.me"
             } else if probe.state == "gdk_only" {
-                text += " OnlineFix lists only a GDK package for this game, which may not work."
+                // The Xbox Live notice below covers this package.
             } else if !probe.available {
                 text += probe.message.map { " " + $0 }
                     ?? " No OnlineFix archive was found on online-fix.me for this game."
             } else if probe.gdk || status.gdkRestricted {
-                text += " OnlineFix lists a fix, but this game uses the Microsoft Store (GDK) "
-                    + "runtime, so the fix may not work."
+                // The Xbox Live notice below covers this package.
             } else {
                 text += " OnlineFix is available on online-fix.me for this game."
             }
+        }
+        if xboxLive {
+            text += " " + onlineFixXboxLiveMessage
         }
         return text
     }
@@ -714,8 +719,10 @@ final class StoreModel: ObservableObject {
         if status.fixInstalled && status.photonIssue == nil { return .ok }
         if status.photonIssue != nil { return .warn }
         if onlineProbe?.state == "error" { return .warn }
+        if onlineProbe?.gdk == true || onlineProbe?.state == "gdk_only" || status.gdkRestricted {
+            return .neutral
+        }
         if onlineProbe?.available == false { return .warn }
-        if onlineProbe?.gdk == true || status.gdkRestricted { return .warn }
         return .neutral
     }
 
@@ -726,7 +733,7 @@ final class StoreModel: ObservableObject {
     var canInstallOnlineFix: Bool {
         guard let status = onlineStatus else { return false }
         guard status.gameInstalled, !onlineBusy else { return false }
-        if let probe = onlineProbe, !probe.available { return false }
+        if let probe = onlineProbe, !probe.available, probe.state != "gdk_only" { return false }
         return true
     }
 

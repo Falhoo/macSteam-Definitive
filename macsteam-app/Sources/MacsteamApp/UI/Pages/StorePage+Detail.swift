@@ -531,12 +531,12 @@ struct StoreDetailView: View {
                             StorePill(text: "Check failed", symbol: "exclamationmark.triangle",
                                       tint: .orange)
                         } else if probe.state == "gdk_only" {
-                            StorePill(text: "GDK package only", symbol: "exclamationmark.triangle",
-                                      tint: .orange)
+                            StorePill(text: "Xbox Live", symbol: "person.crop.circle.badge.exclamationmark",
+                                      tint: .secondary)
                         } else if probe.available {
-                            StorePill(text: probe.gdk ? "Fix found (GDK)" : "Fix found",
+                            StorePill(text: probe.gdk ? "Fix found (Xbox Live)" : "Fix found",
                                       symbol: "arrow.down.circle.fill",
-                                      tint: probe.gdk ? .orange : .blue)
+                                      tint: probe.gdk ? .secondary : .blue)
                         } else {
                             StorePill(text: "Not found", symbol: "minus", tint: .secondary)
                         }
