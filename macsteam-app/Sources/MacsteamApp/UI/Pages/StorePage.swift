@@ -690,15 +690,19 @@ final class StoreModel: ObservableObject {
         if let issue = status.photonIssue {
             text += " " + issue
         }
+        let xboxLive = status.gdkRestricted
         if let probe = onlineProbe {
             if probe.state == "error" {
                 text += " the game doesnt have a fix on onlinefix.me"
             } else if !probe.available {
                 text += probe.message.map { " " + $0 }
                     ?? " No OnlineFix archive was found on online-fix.me for this game."
-            } else {
+            } else if !xboxLive {
                 text += " OnlineFix is available on online-fix.me for this game."
             }
+        }
+        if xboxLive {
+            text += " " + onlineFixXboxLiveMessage
         }
         return text
     }
@@ -709,8 +713,7 @@ final class StoreModel: ObservableObject {
         if status.fixInstalled && status.photonIssue == nil { return .ok }
         if status.photonIssue != nil { return .warn }
         if onlineProbe?.state == "error" { return .warn }
-        if status.gdkRestricted || onlineProbe?.gdk == true
-            || onlineProbe?.state == "gdk_only" { return .neutral }
+        if status.gdkRestricted { return .neutral }
         if onlineProbe?.available == false { return .warn }
         return .neutral
     }

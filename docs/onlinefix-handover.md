@@ -32,6 +32,7 @@ That is the one open problem.
 | Fix kit: one scan plus findings plus a plan, packed into `<game>/.macsteam-onlinefix/` | done, works for any game, not just Terraria |
 | Install only when the game is actually installed | done, `Store.isInstalled` (manifest `StateFlags` 4 bit plus an exe or `.app`) |
 | Store UI shows what the install is doing, not just `Installing ____.rar` | done |
+| Xbox Live / GDK notice | `this game will launch but u cant sign in due to microsoft sign in stuff` |
 | CrossOver install merged from `macsteam-0.8.5` | done, and the OnlineFix buttons are enabled again |
 | PEAK boots | yes |
 | R.E.P.O. Photon connect | **connects** (9 December): OnlineFix's master, custom auth, a lobby joined and a room made. See "What makes it connect" below |

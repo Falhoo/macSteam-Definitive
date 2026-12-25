@@ -31,6 +31,7 @@
     let onlineInstallTerminal = false;
     // Tick "Show me anyway": the install runs only when it is on.
     let onlineConfirmed = false;
+    let onlineGdk = false;
     let onlineFree = false;
     let onlineOverlay = false;
     // Native macOS build: OnlineFix patches the game's own Photon files; an
@@ -692,7 +693,7 @@
         });
         const text = document.createElement('span');
         text.textContent = label
-            || (onlineFree ? 'just show me anyway goddamn it' : 'Show me anyway');
+            || (onlineFree && !onlineGdk ? 'just show me anyway goddamn it' : 'Show me anyway');
         onlineConfirmRow.append(box, text);
         parent.appendChild(onlineConfirmRow);
     }
@@ -886,6 +887,7 @@
         // The sign-in notice is about the game requiring a Microsoft account,
         // not about an OnlineFix package whose filename contains GDK. PEAK gets
         // a GDK repair package but signs in through Steam/Photon and works.
+        onlineGdk = !!result.gdkRestricted;
         onlineFree = !!freeGame;
         onlineOverlay = !!result.overlayStub;
         // "Windows version installed" only means something for a game Steam also sells
@@ -934,7 +936,22 @@
         }
         row.append(info, actions);
         onlineRoot.appendChild(row);
-        // The switch worked: the folder is the Windows build, which is what the
+        // A game that requires Microsoft sign-in launches with the bundled GDK
+        // layer, but Microsoft sign-in does not work under Wine. Say that plainly;
+        // installing needs no extra tick. A GDK-only package alone is not enough:
+        // PEAK's package is GDK but the game signs in through Steam/Photon.
+        if (onlineGdk) {
+            // The scan line already carries the Xbox Live notice for a GDK-only
+            // package; avoid printing the same sentence twice on the card.
+            if (!(onlineScan && onlineScan.state === 'gdk_only')) {
+                const warning = document.createElement('div');
+                warning.style.cssText = 'font-size:12px;color:#e8a54b;margin-top:8px;'
+                    + 'max-width:560px;line-height:1.45';
+                warning.textContent = 'this game will launch but u cant sign in due to microsoft sign in stuff';
+                onlineRoot.appendChild(warning);
+            }
+        } else {
+            // The switch worked: the folder is the Windows build, which is what the
             // fix can patch. Say so before anything else.
             if (onlineWindows) {
                 const ready = document.createElement('div');
@@ -976,6 +993,7 @@
                 onlineRoot.appendChild(warning);
                 showConfirmCheckbox(onlineRoot);
             }
+        }
         // R.E.P.O.'s Photon app is stored in the game's asset file. When OnlineFix's
         // default app is overloaded, a pair the player supplies can be written there,
         // the same patch the original OnlineFix Manager offers.
@@ -1200,7 +1218,15 @@
         } else if (probe.state === 'error') {
             text = 'the game doesnt have a fix on onlinefix.me';
             color = '#e8a54b';
-        } else if (probe.state === 'gdk_only' || probe.state === 'available') {
+        } else if (probe.state === 'gdk_only') {
+            if (onlineGdk) {
+                text = 'this game will launch but u cant sign in due to microsoft sign in stuff';
+                color = '#e8a54b';
+            } else {
+                text = 'OnlineFix is available on online-fix.me for this game.';
+                color = '#a4d007';
+            }
+        } else if (probe.state === 'available') {
             text = 'OnlineFix is available on online-fix.me for this game.';
             color = '#a4d007';
         } else {
@@ -1787,6 +1813,7 @@
             fixLoading = false;
             onlineLoading = false;
             onlineConfirmed = false;
+            onlineGdk = false;
             onlineFree = false;
             onlineOverlay = false;
             onlineNative = false;

@@ -138,26 +138,38 @@ function page(name = 'Portal 2', status = { inList: true, fixInstalled: false, g
         }
     }
 
-    for (const [name, gdkRestricted] of [['PEAK', false], ['Minecraft Dungeons', true]]) {
-        const gdk = page(name, { inList: false, fixInstalled: false, gameInstalled: true,
-            gdkRestricted });
-        await gdk.answer('onlinefix-status', { inList: false, fixInstalled: false,
-            gameInstalled: true, gdkRestricted });
-        await gdk.answer('onlinefix-probe', { state: 'gdk_only', available: false, gdk: true,
-            folder: name, message: '' });
-        assert.match(text(gdk.verdict()), /OnlineFix is available on online-fix\.me for this game\./,
-            `${name}: a GDK package is shown as an available fix`);
-        assert.doesNotMatch(text(gdk.card()),
-            /this game will launch but u cant sign in due to microsoft sign in stuff/,
-            `${name}: the Microsoft sign-in warning is gone entirely`);
-        assert.doesNotMatch(text(gdk.card()), /Show me anyway|aint gonna connect|only has a GDK package/,
-            `${name}: the old GDK warning and Show me anyway tick stay gone`);
-        const install = gdk.card().querySelectorAll('button')
-            .find(button => text(button).includes('Install'));
-        assert.ok(install, `${name}: has an Install button`);
-        assert.equal(install.disabled, false,
-            `${name}: can be installed without ticking Show me anyway`);
-    }
+    const gdkPeak = page('PEAK', { inList: false, fixInstalled: false, gameInstalled: true });
+    await gdkPeak.answer('onlinefix-status', { inList: false, fixInstalled: false, gameInstalled: true,
+        gdkRestricted: false });
+    await gdkPeak.answer('onlinefix-probe', { state: 'gdk_only', available: false, gdk: true,
+        folder: 'PEAK', message: '' });
+    assert.match(text(gdkPeak.verdict()), /OnlineFix is available on online-fix\.me for this game\./,
+        'a GDK package for a game that signs in through Steam/Photon (PEAK) is just an available fix');
+    assert.doesNotMatch(text(gdkPeak.card()), /this game will launch but u cant sign in due to microsoft sign in stuff/,
+        'PEAK does not show the Microsoft sign-in notice just because its fix is a GDK package');
+    const peakInstall = gdkPeak.card().querySelectorAll('button')
+        .find(button => text(button).includes('Install'));
+    assert.ok(peakInstall, 'PEAK still has an Install button');
+    assert.equal(peakInstall.disabled, false,
+        'PEAK can be installed without ticking Show me anyway');
+
+    const gdkSignIn = page('Minecraft Dungeons', { inList: false, fixInstalled: false,
+        gameInstalled: true, gdkRestricted: true });
+    await gdkSignIn.answer('onlinefix-status', { inList: false, fixInstalled: false,
+        gameInstalled: true, gdkRestricted: true });
+    await gdkSignIn.answer('onlinefix-probe', { state: 'gdk_only', available: false, gdk: true,
+        folder: 'Minecraft Dungeons', message: '' });
+    assert.match(text(gdkSignIn.verdict()), /this game will launch but u cant sign in due to microsoft sign in stuff/,
+        'a game that requires Microsoft sign-in shows the Xbox Live sign-in notice');
+    assert.match(text(gdkSignIn.card()), /this game will launch but u cant sign in due to microsoft sign in stuff/,
+        'the OnlineFix card for a Microsoft sign-in game shows the notice');
+    assert.doesNotMatch(text(gdkSignIn.card()), /Show me anyway|aint gonna connect|only has a GDK package/,
+        'the sign-in card keeps the old warning and Show me anyway tick removed');
+    const signInInstall = gdkSignIn.card().querySelectorAll('button')
+        .find(button => text(button).includes('Install'));
+    assert.ok(signInInstall, 'a Microsoft sign-in game has an Install button');
+    assert.equal(signInInstall.disabled, false,
+        'a Microsoft sign-in game can be installed without ticking Show me anyway');
 
     const error = page('Connection Interrupted');
     await error.answer('onlinefix-status', { inList: true, fixInstalled: false, gameInstalled: true });
@@ -217,6 +229,6 @@ function page(name = 'Portal 2', status = { inList: true, fixInstalled: false, g
     await navigation.answer('onlinefix-status', { inList: true, fixInstalled: false, gameInstalled: true });
     await navigation.answer('onlinefix-probe', { state: 'unavailable', available: false, gdk: false,
         folder: '', message: 'No OnlineFix archive was found on online-fix.me for this game.' });
-    console.log('Store OnlineFix scan UI: passed (on-load scan, available, unavailable, GDK package no-warning, error retry, all install states)');
+    console.log('Store OnlineFix scan UI: passed (on-load scan, available, unavailable, GDK package vs Microsoft sign-in, error retry, all install states)');
     process.exit(0); // pending status/scan requests keep timers alive
 })().catch(error => { console.error(error); process.exit(1); });

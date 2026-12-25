@@ -182,6 +182,9 @@ final class AppsPropertiesModel: ObservableObject {
         if let issue = status.photonIssue {
             text += " " + issue
         }
+        if status.gdkRestricted {
+            text += " " + onlineFixXboxLiveMessage
+        }
         onlineState = text
         onlineStateTone = status.fixInstalled ? .good : .secondary
         // A fix whose Photon chain never loads still counts as installed, but the game

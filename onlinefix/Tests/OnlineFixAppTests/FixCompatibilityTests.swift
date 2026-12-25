@@ -90,29 +90,68 @@ struct FixCompatibilityTests {
         #expect(check.reason.contains("Game.app"))
     }
 
-    /// A game that ships GDK support files (PEAK and other GDK packages) is
-    /// installable normally and gets no sign-in warning or confirmation gate.
+    /// A game that ships Unity's GDK support DLL and gets a GDK fix package (PEAK)
+    /// does not require a Microsoft account: its own code signs in through
+    /// Steam/Photon. It must not get the Microsoft sign-in notice or a gate.
     @Test
-    func aGDKGameIsInstallableWithoutAConfirmationGate() throws {
+    func aGdkPackageWithoutMicrosoftSignInIsNotCalledOut() throws {
         let root = try folder()
         defer { try? FileManager.default.removeItem(at: root) }
-        try write("gdk", to: root.appendingPathComponent(
-            "PEAK_Data/Managed/Unity.Microsoft.GDK.dll"))
+        try write("UMG_XBLLogin Sign in with your Microsoft Account",
+                  to: root.appendingPathComponent("PEAK_Data/Managed/Unity.Microsoft.GDK.dll"))
         try write("Photon", to: root.appendingPathComponent(
             "PEAK_Data/Managed/PhotonRealtime.dll"))
+        try write("game", to: root.appendingPathComponent(
+            "PEAK_Data/Managed/Assembly-CSharp.dll"))
         try write("exe", to: root.appendingPathComponent("PEAK.exe"))
 
         #expect(FixCompatibility.isGDK(folder: root))
+        #expect(!FixCompatibility.requiresMicrosoftSignIn(folder: root))
 
         let check = FixCompatibility.check(appID: 3527290, name: "PEAK", folder: root)
         #expect(check.verdict == FixCompatibilityVerdict.works.rawValue)
         #expect(check.title == "OnlineFix should work")
+        #expect(check.title != onlineFixXboxLiveMessage)
         #expect(!check.needsConfirmation)
 
         let plain = try folder()
         defer { try? FileManager.default.removeItem(at: plain) }
         try write("game", to: plain.appendingPathComponent("Game.exe"))
         #expect(!FixCompatibility.isGDK(folder: plain))
+        #expect(!FixCompatibility.requiresMicrosoftSignIn(folder: plain))
+    }
+
+    /// A game whose own content asks for a Microsoft account / Xbox Live sign-in
+    /// explains that it launches but sign-in does not work, with no confirmation gate.
+    @Test
+    func aGameThatRequiresMicrosoftSignInIsCalledOut() throws {
+        let root = try folder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try write("Sign in with your Microsoft Account to play online",
+                  to: root.appendingPathComponent("Game_Data/Managed/Assembly-CSharp.dll"))
+
+        #expect(FixCompatibility.requiresMicrosoftSignIn(folder: root))
+
+        let check = FixCompatibility.check(appID: 1, name: "Game", folder: root)
+        #expect(check.verdict == FixCompatibilityVerdict.works.rawValue)
+        #expect(check.title == onlineFixXboxLiveMessage)
+        #expect(!check.needsConfirmation)
+        #expect(check.reason.contains("Microsoft Account"))
+    }
+
+    /// Unreal keeps its text tables in .pak files; the Xbox Live login widget in
+    /// Minecraft Dungeons is a strong sign-in requirement marker.
+    @Test
+    func anUnrealXboxLoginPackageIsCalledOut() throws {
+        let root = try folder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try write("padding UMG_XBLLogin padding", to: root.appendingPathComponent(
+            "Dungeons/Content/Paks/pakchunk0-WindowsNoEditor.pak"))
+
+        #expect(FixCompatibility.requiresMicrosoftSignIn(folder: root))
+        let check = FixCompatibility.check(appID: 1672970, name: "Minecraft Dungeons", folder: root)
+        #expect(check.title == onlineFixXboxLiveMessage)
+        #expect(!check.needsConfirmation)
     }
 
     /// Without the game folder there is nothing to check or install.
@@ -121,5 +160,6 @@ struct FixCompatibilityTests {
         let check = FixCompatibility.check(appID: 1, name: "Game", folder: nil)
         #expect(check.verdict == FixCompatibilityVerdict.unsupported.rawValue)
         #expect(!FixCompatibility.isGDK(folder: nil))
+        #expect(!FixCompatibility.requiresMicrosoftSignIn(folder: nil))
     }
 }

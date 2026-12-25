@@ -733,7 +733,7 @@ OnlineFix combines a fix-download/install pipeline, an OnlineFix runtime inside 
 
 ### Where OnlineFix appears
 
-- **Store detail** — OnlineFix card: probe whether online-fix.me has a fix, install/reinstall/uninstall, progress, keep-real-AppID/route toggle, and notices for native-Mac builds.
+- **Store detail** — OnlineFix card: probe whether online-fix.me has a fix, install/reinstall/uninstall, progress, keep-real-AppID/route toggle, and notices for native-Mac builds or Xbox Live / GDK sign-in limitations.
 - **Games detail** — native `OnlineFixLibraryCard` with status, install/reinstall/uninstall, progress, and explanation, on both macSteam game pages and Steam-owned game pages.
 - **Properties → OnlineFix** — same install/uninstall controls plus status and Photon issue warnings.
 - **Steam storefront card** — injected into Steam’s own store page, with the actual install handed off to the windowed app.
@@ -912,7 +912,7 @@ Photon is handled as evidence-based routing rather than a single marker:
 
 Current practical caveats:
 
-- PEAK’s OnlineFix is a Microsoft Store/GDK package. The bundled Xbox GDK layer handles its runtime and lets it launch; PEAK itself signs in through Steam/Photon and does not require a Microsoft account. The old Microsoft sign-in warning was removed entirely, so GDK games (PEAK, Minecraft Dungeons, etc.) show no sign-in notice.
+- PEAK’s OnlineFix is a Microsoft Store/GDK package. The bundled Xbox GDK layer handles its runtime and lets it launch; PEAK itself signs in through Steam/Photon and does not require a Microsoft account, so it does not get the sign-in notice. Games whose own content requires Microsoft Account / Xbox Live sign-in (such as Minecraft Dungeons) still launch but show `this game will launch but u cant sign in due to microsoft sign in stuff`.
 - R.E.P.O. has a known working setup on 9 Dec with the original SomeApp patch/routing, but online behavior still depends on the game build and Photon state.
 - Native Mac PICO PARK 2 has dedicated SomeApp patch support, but live online-lobby connectivity is not something the code can guarantee for every Steam/Photon change.
 - Many other games work through the generic Photon/wine chain or routing; the `OFnnn` findings and logs are the source of truth for a specific failure.
