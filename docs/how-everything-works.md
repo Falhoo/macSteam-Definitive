@@ -912,7 +912,7 @@ Photon is handled as evidence-based routing rather than a single marker:
 
 Current practical caveats:
 
-- PEAK’s OnlineFix is a Microsoft Store/GDK package. The bundled Xbox GDK layer handles its runtime and lets it launch; Xbox Live / Microsoft sign-in is still unavailable under Wine, which the UI states as `this game will launch but u cant sign in due to microsoft sign in stuff`.
+- PEAK’s OnlineFix is a Microsoft Store/GDK package. The bundled Xbox GDK layer handles its runtime and lets it launch; PEAK itself signs in through Steam/Photon and does not require a Microsoft account, so it does not get the sign-in notice. Games whose own content requires Microsoft Account / Xbox Live sign-in (such as Minecraft Dungeons) still launch but show `this game will launch but u cant sign in due to microsoft sign in stuff`.
 - R.E.P.O. has a known working setup on 9 Dec with the original SomeApp patch/routing, but online behavior still depends on the game build and Photon state.
 - Native Mac PICO PARK 2 has dedicated SomeApp patch support, but live online-lobby connectivity is not something the code can guarantee for every Steam/Photon change.
 - Many other games work through the generic Photon/wine chain or routing; the `OFnnn` findings and logs are the source of truth for a specific failure.

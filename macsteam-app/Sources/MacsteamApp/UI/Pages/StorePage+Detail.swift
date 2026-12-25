@@ -531,12 +531,20 @@ struct StoreDetailView: View {
                             StorePill(text: "Check failed", symbol: "exclamationmark.triangle",
                                       tint: .orange)
                         } else if probe.state == "gdk_only" {
-                            StorePill(text: "Xbox Live", symbol: "person.crop.circle.badge.exclamationmark",
-                                      tint: .secondary)
+                            if model.onlineStatus?.gdkRestricted == true {
+                                StorePill(text: "Xbox Live",
+                                          symbol: "person.crop.circle.badge.exclamationmark",
+                                          tint: .secondary)
+                            } else {
+                                StorePill(text: "Fix found", symbol: "arrow.down.circle.fill",
+                                          tint: .blue)
+                            }
                         } else if probe.available {
-                            StorePill(text: probe.gdk ? "Fix found (Xbox Live)" : "Fix found",
+                            StorePill(text: model.onlineStatus?.gdkRestricted == true
+                                      ? "Fix found (Xbox Live)" : "Fix found",
                                       symbol: "arrow.down.circle.fill",
-                                      tint: probe.gdk ? .secondary : .blue)
+                                      tint: model.onlineStatus?.gdkRestricted == true
+                                          ? .secondary : .blue)
                         } else {
                             StorePill(text: "Not found", symbol: "minus", tint: .secondary)
                         }

@@ -844,7 +844,7 @@
             usesSDR: !!result.usesSteamNetworking,
             keepID: !!result.keepRealAppID,
             photon: result.photonIssue || '',
-            gdk: !!result.gdkRestricted || !!onlineGdk,
+            gdk: !!result.gdkRestricted,
             overlayStub: !!result.overlayStub,
             free: !!freeGame,
             name: onlineProbeName,
@@ -884,9 +884,10 @@
         onlineGameInstalled = !!result.gameInstalled;
         onlineUsesSDR = !!result.usesSteamNetworking;
         onlineKeepID = !!result.keepRealAppID;
-        onlineGdk = !!result.gdkRestricted || !!onlineGdk
-            || !!(onlineScan && (onlineScan.gdk || onlineScan.state === 'gdk_only'))
-            || !!onlineProbeCache.get(onlineProbeName)?.gdk;
+        // The sign-in notice is about the game requiring a Microsoft account,
+        // not about an OnlineFix package whose filename contains GDK. PEAK gets
+        // a GDK repair package but signs in through Steam/Photon and works.
+        onlineGdk = !!result.gdkRestricted;
         onlineFree = !!freeGame;
         onlineOverlay = !!result.overlayStub;
         // "Windows version installed" only means something for a game Steam also sells
@@ -935,10 +936,10 @@
         }
         row.append(info, actions);
         onlineRoot.appendChild(row);
-        // An Xbox Live / GDK game launches with the bundled GDK layer, but
-        // Microsoft sign-in does not work under Wine. Say that plainly; installing
-        // needs no extra tick. onlineGdk also covers a game the probe found only a
-        // GDK archive for, before any install.
+        // A game that requires Microsoft sign-in launches with the bundled GDK
+        // layer, but Microsoft sign-in does not work under Wine. Say that plainly;
+        // installing needs no extra tick. A GDK-only package alone is not enough:
+        // PEAK's package is GDK but the game signs in through Steam/Photon.
         if (onlineGdk) {
             // The scan line already carries the Xbox Live notice for a GDK-only
             // package; avoid printing the same sentence twice on the card.
@@ -1158,9 +1159,6 @@
         if (cached) {
             onlineScan = { ...cached };
             onlineProbeName = lookupKey;
-            if (onlineScan.state === 'available' || onlineScan.state === 'gdk_only') {
-                onlineGdk = onlineGdk || onlineScan.gdk;
-            }
             paintOnlineVerdict();
             return;
         }
@@ -1203,7 +1201,6 @@
             onlineProbeForceQueued = false;
             onlineScan = scanned;
             if (onlineScan.state === 'available' || onlineScan.state === 'gdk_only') {
-                onlineGdk = onlineGdk || onlineScan.gdk;
                 paintOnlineVerdict();
                 void loadOnlineFix();
             } else {
@@ -1222,8 +1219,13 @@
             text = 'the game doesnt have a fix on onlinefix.me';
             color = '#e8a54b';
         } else if (probe.state === 'gdk_only') {
-            text = 'this game will launch but u cant sign in due to microsoft sign in stuff';
-            color = '#e8a54b';
+            if (onlineGdk) {
+                text = 'this game will launch but u cant sign in due to microsoft sign in stuff';
+                color = '#e8a54b';
+            } else {
+                text = 'OnlineFix is available on online-fix.me for this game.';
+                color = '#a4d007';
+            }
         } else if (probe.state === 'available') {
             text = 'OnlineFix is available on online-fix.me for this game.';
             color = '#a4d007';
