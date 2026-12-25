@@ -14,11 +14,9 @@ public struct OnlineFixStoreStatus: Codable, Sendable {
     /// store card can say which piece is missing instead of leaving the player with
     /// "CustomAuthenticationError" in game.
     public let photonIssue: String?
-    /// The game requires Microsoft Account / Xbox Live sign-in to play. The game
-    /// launches with the bundled GDK layer, but Microsoft sign-in does not work
-    /// under Wine; the card shows that notice and still allows installing. Games
-    /// that only ship GDK runtime files or a GDK package but sign in through
-    /// Steam/Photon (PEAK) keep this false.
+    /// The game ships Microsoft Store (GDK) runtime files. The bundled GDK layer
+    /// handles them; this flag only controls the routing/identity UI, not a
+    /// sign-in warning.
     public let gdkRestricted: Bool
     /// Steam installed the native macOS build, which runs as a Mach-O process with
     /// `libsteam_api.dylib`. No OnlineFix file can load into it, so the fix has to be

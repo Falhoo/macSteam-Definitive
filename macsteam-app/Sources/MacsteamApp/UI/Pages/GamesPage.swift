@@ -956,11 +956,7 @@ private struct OnlineFixLibraryCard: View {
             if !status.gameInstalled {
                 return "theres no folder right now, install the game first, then we can add the fix"
             }
-            var text = status.fixInstalled ? "OnlineFix is installed." : "OnlineFix is not installed yet."
-            if status.gdkRestricted {
-                text += " " + onlineFixXboxLiveMessage
-            }
-            return text
+            return status.fixInstalled ? "OnlineFix is installed." : "OnlineFix is not installed yet."
         }
         return "Checking OnlineFix…"
     }
