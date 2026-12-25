@@ -32,7 +32,7 @@ state() { sed -n 's/^state=//p' "$DIR/status"; }
 setname aa-edge "DualSense Edge Wireless Controller"; setname bb-ds "DualSense Wireless Controller"
 setname cc-pods "AirPods Pro"; setname dd-car "Car Kit"
 
-check "version" "$("$BIN" --version)" "5"
+check "version" "$("$BIN" --version)" "6"
 # Versions 2 and 3 were an app of their own there: an install takes it away.
 mkdir -p "$MGF_BTLINK_PREFIX/Library/PrivilegedHelperTools/MacGameFix Bluetooth Link.app/Contents"
 "$BIN" --install edge >/dev/null; check "install edge" "$?" "0"

@@ -4545,7 +4545,7 @@ struct BTLinkSection: View {
                       + "pad that name in macOS's list of Bluetooth devices. Games still see a DualSense.")
             Text("Less input delay, and rumble no longer costs frames. It installs a helper that runs as administrator "
                  + "from the Mac's start and keeps the pad's Bluetooth name as \"Car Kit\", also after a macOS update. "
-                 + "macOS asks for your password, and Bluetooth restarts for a few seconds. Then MacGameFix needs Full "
+                 + "macOS asks for your password, and Bluetooth restarts for a few seconds. Then \(BTLink.hostName) needs Full "
                  + "Disk Access, once, in System Settings: the steps show here. Off gives the pads their names back. "
                  + "The pad then sends about 600 reports a second; games under Wine get 250 of them, as on a cable, "
                  + "which Game Feel's Bluetooth input rate can change.")
@@ -4565,16 +4565,18 @@ struct BTLinkSection: View {
                         .disabled(model.busy || (model.btOn.count == 1 && model.btOn.contains(m)))
                     }
                 }
-                Text(BTLink.line(status: model.btStatus, pads: model.btPads, on: model.btOn))
-                    .font(.appNote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                if model.btStatus?.state == "no-access" {
-                    BTLinkAccessSteps(model: model)
-                }
                 if model.btState == .outdated {
-                    LabeledContent("This MacGameFix carries a newer helper") {
+                    LabeledContent("This \(BTLink.hostName) carries a newer helper") {
                         Button("Update…") { model.setBTLink(model.btOn) }.disabled(model.busy)
                     }
                     .foregroundStyle(.orange)
+                    Text("Update the helper first. It fixes how the helper uses \(BTLink.hostName)'s Full Disk Access; if macOS still needs the access, the steps appear here after the update.")
+                        .font(.appNote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Text(BTLink.line(status: model.btStatus, pads: model.btPads, on: model.btOn))
+                    .font(.appNote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if model.btStatus?.state == "no-access" && model.btState != .outdated {
+                    BTLinkAccessSteps(model: model)
                 }
                 HStack {
                     Spacer()
@@ -4589,7 +4591,7 @@ struct BTLinkSection: View {
                               summary: "macOS keeps a controller's Bluetooth link half asleep: rumble then costs frames, and the pad's input pauses every 3 seconds.",
                               count: model.btState == .absent ? "Off" : "On")
         } footer: {
-            Text("DualSense and DualSense Edge. MacGameFix needs Full Disk Access for the helper to change the name. The pad's battery may last less with the link awake.")
+            Text("DualSense and DualSense Edge. \(BTLink.hostName) needs Full Disk Access for the helper to change the name. The pad's battery may last less with the link awake.")
                 .font(.appNote).foregroundStyle(.secondary)
         }
     }
@@ -4605,19 +4607,19 @@ struct BTLinkAccessSteps: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("One more step: Full Disk Access for MacGameFix", systemImage: "lock.shield")
+            Label("One more step: Full Disk Access for \(BTLink.hostName)", systemImage: "lock.shield")
                 .font(.appHeadline).foregroundStyle(.orange)
             Text("Why: macOS keeps the list of Bluetooth devices, where the pad's name is, in a protected file that "
                  + "not even an administrator can change without Full Disk Access. The helper changes only that file, "
-                 + "and keeps a copy of it first. It uses MacGameFix's access, because macOS does not list a helper of "
+                 + "and keeps a copy of it first. It uses \(BTLink.hostName)'s access, because macOS does not list a helper of "
                  + "its own. You can take the access away at any time in the same list; the pad's link then sleeps again.")
                 .font(.appNote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 4) {
                 Text("1. Click Open Full Disk Access. System Settings opens at Privacy & Security › Full Disk Access.")
-                Text("2. Drag the MacGameFix icon below into the list. Or click + under the list, choose MacGameFix "
+                Text("2. Drag the \(BTLink.hostName) icon below into the list. Or click + under the list, choose \(BTLink.hostName) "
                      + "in Applications and click Open. macOS asks for your password or Touch ID.")
-                Text("3. Check that the switch beside MacGameFix is on. If MacGameFix is already in the list, just turn it on.")
-                Text("4. If macOS offers to quit and reopen MacGameFix, Later is fine: the helper needs the access, not this window.")
+                Text("3. Check that the switch beside \(BTLink.hostName) is on. If \(BTLink.hostName) is already listed and on but this warning stays, turn it off and back on (or remove it with – and add it again).")
+                Text("4. If macOS offers to quit and reopen \(BTLink.hostName), Later is fine: the helper needs the access, not this window.")
                 Text("5. Come back here. This message goes away within a minute, when the helper sees the access.")
             }
             .font(.appNote).fixedSize(horizontal: false, vertical: true)
@@ -4625,7 +4627,7 @@ struct BTLinkAccessSteps: View {
                 VStack(spacing: 2) {
                     Image(nsImage: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
                         .resizable().frame(width: 48, height: 48)
-                    Text("MacGameFix").font(.appNote)
+                    Text(BTLink.hostName).font(.appNote)
                 }
                 .onDrag { NSItemProvider(object: Bundle.main.bundleURL as NSURL) }
                 .help("Drag this into the Full Disk Access list.")

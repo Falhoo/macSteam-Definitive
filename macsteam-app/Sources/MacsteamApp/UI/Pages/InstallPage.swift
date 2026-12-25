@@ -97,6 +97,7 @@ final class InstallModel: ObservableObject {
 
     func install() {
         guard let dylib = bundledDylib else { return }
+        guard InstallPermissionCheck.confirmBeforeInstall() else { return }
         Task { @MainActor in
             switch MacCrab.status() {
             case .unsupported(let version):

@@ -60,10 +60,16 @@ Turning it on:
 2. Lists the paired DualSense and DualSense Edge pads. Each pad has its own switch.
 3. Installs the helper, below, as root (macOS asks for the password).
 4. The device list is protected, even from root, so the helper needs Full Disk Access, and on
-   macOS 27 it gets it through MacGameFix (measured 2026-12-17, macOS 27.3):
-   - The helper's program carries an Info.plist that names MacGameFix as its app
-     (`SMAuthorizedClients`). macOS then counts the helper's file access as MacGameFix's, and the
-     person gives **MacGameFix** Full Disk Access. MacGameFix opens that list.
+   macOS 27 it gets it through the host app (measured 2026-12-17, macOS 27.3):
+   - The helper's program carries an Info.plist that names its host app as its app
+     (`SMAuthorizedClients`). In MacGameFix that is MacGameFix; in macSteam's bundled copy `build.sh`
+     rebuilds the helper naming macSteam's bundle ID (`com.macsteam.app`) and status wording. macOS
+     then counts the helper's file access as the host app's, and the person gives that host app
+     Full Disk Access. The host app opens that list.
+   - A helper copied from MacGameFix unchanged keeps asking for MacGameFix's signed identity, so
+     granting macSteam Full Disk Access does nothing (`tccd` logs the `SMAuthorizedClients`
+     requirement not matching an ad-hoc macSteam). Bump the helper version when changing this so
+     the upgrades offer to replace the installed helper.
    - What did not work: the helper as an app of its own. Full Disk Access's + sends it to
      Files & Folders, which asks for a folder; and a Files & Folders grant is the person's, so a
      root daemon gets nothing from it (`tccd`: forwardMessage error, Connection invalid).

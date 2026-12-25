@@ -370,8 +370,43 @@ find "$APP/Contents/Resources" -maxdepth 2 -type f \
     -name 'io.github.macgamefix.*' -print0 \
     | while IFS= read -r -d '' bin; do codesign -f -s - "$bin" >/dev/null 2>&1 || true; done
 
+# Build the Bluetooth link helper for macSteam. MacGameFix's own copy names
+# MacGameFix in its embedded SMAuthorizedClients requirement, so macOS files the
+# helper's file access under MacGameFix rather than macSteam: granting macSteam
+# Full Disk Access then does nothing for the helper. Naming macSteam attributes
+# the helper's access to macSteam, whose Full Disk Access grant then applies.
+say "Building the Bluetooth link helper for macSteam"
+BTL="$APP/Contents/Resources/btlink/io.github.macgamefix.btlink"
+BTL_PLIST="$(mktemp)"
+BTL_VERSION="$(sed -n 's/^#define VERSION \([0-9]*\).*/\1/p' "$ROOT/macgamefix/app/btlink/mgf-btlink.c")"
+cat > "$BTL_PLIST" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>io.github.macgamefix.btlink</string>
+  <key>CFBundleName</key><string>macSteam Bluetooth Link</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleShortVersionString</key><string>$BTL_VERSION</string>
+  <key>CFBundleVersion</key><string>$BTL_VERSION</string>
+  <key>SMAuthorizedClients</key><array>
+    <string>identifier "com.macsteam.app"</string>
+  </array>
+</dict></plist>
+PLIST
+mkdir -p "$(dirname "$BTL")"
+clang -O2 -Wall -Wextra -arch arm64 -mmacosx-version-min=14.0 \
+    -DBTLINK_APP_NAME='"macSteam"' \
+    -o "$BTL" "$ROOT/macgamefix/app/btlink/mgf-btlink.c" \
+    -framework CoreFoundation -Wl,-sectcreate,__TEXT,__info_plist,"$BTL_PLIST"
+rm -f "$BTL_PLIST"
+codesign --force --identifier io.github.macgamefix.btlink --sign - "$BTL" >/dev/null 2>&1
+
 xattr -cr "$APP" 2>/dev/null || true
-codesign -f -s - "$APP"
+# An ad-hoc signature's default designated requirement is its cdhash, which changes
+# every build and makes macOS drop the app's privacy grants on every update. Use the
+# bundle identifier instead so Full Disk Access, App Management and the rest stay
+# granted across updates.
+codesign -f -s - --requirements '=designated => identifier "com.macsteam.app"' "$APP"
 codesign --verify --strict "$APP"
 
 python3 -I - "$APP/Contents/Resources" <<'PY'

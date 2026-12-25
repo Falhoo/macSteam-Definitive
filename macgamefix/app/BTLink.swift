@@ -23,11 +23,20 @@ import Foundation
 enum BTLink {
     static let label = "io.github.macgamefix.btlink"
 
+    /// The app that owns this helper, and the one the person grants Full Disk
+    /// Access to: macSteam when hosted in macSteam, otherwise MacGameFix.
+    static var hostName: String {
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+            ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String)
+            ?? "MacGameFix"
+    }
+
     /// MACGAMEFIX_BTLINK_PREFIX stands in for / in the tests, as MGF_BTLINK_PREFIX does for the helper.
     static var prefix: String { ProcessInfo.processInfo.environment["MACGAMEFIX_BTLINK_PREFIX"] ?? "" }
     /// A bare program, as macOS expects one in PrivilegedHelperTools. Its own Info.plist names
-    /// MacGameFix as its app, so macOS counts its file access as MacGameFix's: MacGameFix is what
-    /// the person gives Full Disk Access (macOS 27 keeps a helper of its own out of that list).
+    /// the host app (macSteam or MacGameFix) as its app, so macOS counts its file access as that
+    /// app's: the host is what the person gives Full Disk Access (macOS 27 keeps a helper of its
+    /// own out of that list).
     static var installed: URL { URL(fileURLWithPath: prefix + "/Library/PrivilegedHelperTools/" + label) }
     static var daemonPlist: URL { URL(fileURLWithPath: prefix + "/Library/LaunchDaemons/" + label + ".plist") }
     static var folder: URL { URL(fileURLWithPath: prefix + "/Library/Application Support/MacGameFix/btlink") }
@@ -131,7 +140,7 @@ enum BTLink {
     /// password. What went wrong, or nil.
     static func change(_ models: Set<Model>) -> String? {
         guard let bundled, FileManager.default.isExecutableFile(atPath: bundled.path) else {
-            return "This build of MacGameFix carries no Bluetooth link helper."
+            return "This build of \(hostName) carries no Bluetooth link helper."
         }
         let args = models.isEmpty ? ["--remove"]
             : ["--install", Model.allCases.filter(models.contains).map(\.rawValue).joined(separator: ",")]
@@ -145,7 +154,7 @@ enum BTLink {
             let quoted = "\"" + program.replacingOccurrences(of: "\\", with: "\\\\")
                 .replacingOccurrences(of: "\"", with: "\\\"") + "\""
             let script = "do shell script (quoted form of \(quoted)) & \" \(args.joined(separator: " "))\" with prompt "
-                + "\"MacGameFix \(models.isEmpty ? "removes" : "installs") the helper that keeps the controller's Bluetooth link awake.\" "
+                + "\"\(hostName) \(models.isEmpty ? "removes" : "installs") the helper that keeps the controller's Bluetooth link awake.\" "
                 + "with administrator privileges"
             (status, output) = run("/usr/bin/osascript", ["-e", script], environment: [:])
         }
@@ -161,7 +170,7 @@ enum BTLink {
         }
     }
 
-    /// MacGameFix in the Finder, to drag into the Full Disk Access list.
+    /// The host app in the Finder, to drag into the Full Disk Access list.
     static func revealHelper() {
         NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
     }

@@ -56,8 +56,13 @@
 #include <unistd.h>
 
 // Raise this when the helper's code changes: two builds of one source differ byte for byte.
-#define VERSION 5
+#define VERSION 6
 #define LABEL "io.github.macgamefix.btlink"
+// The app that owns this helper and is granted Full Disk Access: MacGameFix in its
+// own app, macSteam when the helper is built into macSteam.
+#ifndef BTLINK_APP_NAME
+#define BTLINK_APP_NAME "MacGameFix"
+#endif
 // The helper is a bare program again from version 4, as macOS expects one in PrivilegedHelperTools:
 // its own Info.plist names MacGameFix as its app, and macOS counts its file access as MacGameFix's.
 // Versions 2 and 3 were an app of their own, which macOS 27 kept out of Full Disk Access.
@@ -389,7 +394,7 @@ static int pass(void) {
   int denied = 0;
   CFDictionaryRef devices = read_devices(&denied);
   if (denied) {
-    write_status("no-access", 0, 0, "MacGameFix needs Full Disk Access");
+    write_status("no-access", 0, 0, BTLINK_APP_NAME " needs Full Disk Access");
     return 0;
   }
   struct renamed list[MAX_RENAMED]; int n = read_renamed(list);
@@ -600,7 +605,7 @@ static int remove_it(void) {
       int no_access = st && strstr(st, "state=no-access");
       int waiting = st && strstr(st, "state=waiting-game");
       free(st);
-      fprintf(stderr, "%s\n", no_access ? "MacGameFix has no Full Disk Access, so the helper could not give the pads their names back. "
+      fprintf(stderr, "%s\n", no_access ? BTLINK_APP_NAME " has no Full Disk Access, so the helper could not give the pads their names back. "
                                           "Turn it on in System Settings, then remove the helper again."
                               : waiting ? "A game is running. Close it, then remove the helper again."
                                         : "The pads did not get their names back yet. Try again in a minute.");
