@@ -17,7 +17,7 @@ for onlinefix - if a game has a fix just go to its store page and click add lmao
 
 for cloud redirect just go in app and set it up, kinda simple, google drive might not work btw, i use onedrive
 
-steam family bypass should just work no issues
+steam family bypass should just work no issues, now tested 100% working
 
 MacGameFix - will allow you to patch some games that have some issues (like buckshot roullete having cracking audio and black screen glitches)
 
