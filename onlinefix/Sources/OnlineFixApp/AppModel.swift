@@ -424,7 +424,7 @@ final class AppModel: ObservableObject {
                 usesSteamNetworking: SteamNetworking.uses(appID: appID, gameFolder: folder),
                 keepRealAppID: keepRealAppID,
                 photonIssue: photonIssue,
-                gdkRestricted: FixCompatibility.requiresMicrosoftSignIn(folder: folder),
+                gdkRestricted: FixCompatibility.isGDK(folder: folder),
                 nativeMacBuild: nativeMac,
                 macPatchable: bundle.map { FixService.canPatchNativeMac(appID: appID, bundle: $0) } == true
                     && buildInUse != .windows,
