@@ -5,6 +5,27 @@
     <description>Combined macSteam + NotProton releases. Add each one with scripts/appcast-add.sh.</description>
     <language>en</language>
     <item>
+      <title>Version 0.8.60</title>
+      <pubDate>Fri, 25 Dec 2026 11:34:13 GMT</pubDate>
+      <sparkle:version>0.8.60</sparkle:version>
+      <sparkle:shortVersionString>0.8.60</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<div style="white-space: pre-wrap">macSteam 0.8.60
+
+Xbox GDK / Microsoft Store OnlineFix packages now work through the normal macSteam install path.
+
+- Added the full Xbox GDK runtime layer source (shims, Nexus runtime patches, fixture/registry scripts, tests and README) under gdk/ in the main repository.
+- build.sh stages the prebuilt GDK runtime and shims into the app payload, and macSteam&#x27;s install/repair step deploys them to the NotProton support folder.
+- The NotProton runner detects GDK OnlineFix packages at launch, installs the runtime/WinRT shims into the game prefix, sets up the offline identity and Store licence fixture, and adds the required DLL overrides.
+- GDK OnlineFix packages are no longer blocked by diagnosis; they show a GDK layer notice instead.
+- Photon routing keeps a GDK package&#x27;s own Photon IDs and Steam-auth route when its loader has no Photon patch, so PEAK connects online (verified with the fix enabled).
+- Updated the feature guide and GDK documentation.</div>]]></description>
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.60/macSteam-0.8.60.dmg"
+                 type="application/octet-stream"
+                 sparkle:edSignature="Wr2FDWQtnOYkyqBnl9nblG5/2hepuF0dMHZPnuW17cyvjWP8F5+GIGwdcf4I+1tua6uY4dnjgSk5BmqITtHXCA=="
+                 length="107974651" />
+    </item>
+    <item>
       <title>Version 0.8.59</title>
       <pubDate>Thu, 24 Dec 2026 09:39:26 GMT</pubDate>
       <sparkle:version>0.8.59</sparkle:version>
