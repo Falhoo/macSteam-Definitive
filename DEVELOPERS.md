@@ -10,7 +10,7 @@ Install **Xcode 26** (Swift 6.2+), **CMake** and **Git**, then from the reposito
 
 - resolves the pinned NotProton pair (`notproton/payload-version`, currently **1.3.2**) and applies the integration patches in `patches/`,
 - builds the macSteam dylib (ARM64 C17, Dobby, with a stub for the non-arm64 slice) and ad hoc signs it,
-- stages NotProton's payload and app, OnlineFix's resources, CloudRedirect's runtime (dylib, CLI helpers, credential helper), signatures, and MacGameFix's catalogue and installers into `macSteam.app`,
+- stages NotProton's payload and app (including the Xbox GDK runtime payload from `gdk/`), OnlineFix's resources, CloudRedirect's runtime (dylib, CLI helpers, credential helper), signatures, and MacGameFix's catalogue and installers into `macSteam.app`,
 - writes the bundle's `Info.plist` with the component versions and Sparkle feed/key,
 - verifies the bundled MacGameFix payload hashes,
 - produces the signed app at `dist/macSteam.app`.
@@ -44,8 +44,8 @@ Automatic updates use Sparkle. The app reads `SUFeedURL` (this repository's `app
 After building and uploading the DMG to a GitHub release:
 
 ```sh
-./scripts/appcast-add.sh macSteam-0.8.59.dmg 0.8.59 \
-  https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.59/macSteam-0.8.59.dmg \
+./scripts/appcast-add.sh macSteam-0.8.60.dmg 0.8.60 \
+  https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.60/macSteam-0.8.60.dmg \
   notes.txt
 ```
 

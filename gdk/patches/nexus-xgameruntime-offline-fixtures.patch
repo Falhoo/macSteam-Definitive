@@ -1,0 +1,313 @@
+diff --git a/src/System/Store/PublicMetadata.h b/src/System/Store/PublicMetadata.h
+index 7c528db..01b568f 100644
+--- a/src/System/Store/PublicMetadata.h
++++ b/src/System/Store/PublicMetadata.h
+@@ -174,12 +174,82 @@ done:
+     return result;
+ }
+ 
++inline bool OfflineLicenseDirectory( WCHAR *directory, DWORD capacity )
++{
++    if ( !directory || !capacity ) return false;
++    DWORD length = GetEnvironmentVariableW( L"XODUS_OFFLINE_LICENSE_DIR", directory, capacity );
++    if ( !length || length >= capacity ) return false;
++    while ( length && ( directory[length - 1] == L'\\' || directory[length - 1] == L'/' ) )
++        directory[--length] = 0;
++    return length != 0;
++}
++
++inline HRESULT ReadOfflineLicenseFixture( const WCHAR *name, SIZE_T limit, BYTE **out, SIZE_T *length )
++{
++    WCHAR directory[1024], path[1200];
++    HANDLE file = INVALID_HANDLE_VALUE;
++    LARGE_INTEGER fileSize{};
++    BYTE *buffer = NULL;
++    DWORD read;
++    HRESULT hr = E_UNEXPECTED;
++    *out = NULL;
++    *length = 0;
++    if ( !name || !limit || !OfflineLicenseDirectory( directory, ARRAY_SIZE( directory ) ) )
++        return HRESULT_FROM_WIN32( ERROR_ENVVAR_NOT_FOUND );
++    if ( swprintf( path, ARRAY_SIZE( path ), L"%ls\\%ls", directory, name ) < 0 ) return E_INVALIDARG;
++    file = CreateFileW( path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL );
++    if ( file == INVALID_HANDLE_VALUE ) return HRESULT_FROM_WIN32( GetLastError() );
++    if ( !GetFileSizeEx( file, &fileSize ) )
++    {
++        hr = HRESULT_FROM_WIN32( GetLastError() );
++        goto done;
++    }
++    if ( fileSize.QuadPart <= 0 || ( UINT64 )fileSize.QuadPart > limit )
++    {
++        hr = ( UINT64 )fileSize.QuadPart > limit ? HRESULT_FROM_WIN32( ERROR_INSUFFICIENT_BUFFER )
++                                                 : E_UNEXPECTED;
++        goto done;
++    }
++    if ( !( buffer = static_cast<BYTE *>( calloc( 1, static_cast<SIZE_T>( fileSize.QuadPart ) + 1 ) ) ) )
++    {
++        hr = E_OUTOFMEMORY;
++        goto done;
++    }
++    if ( !ReadFile( file, buffer, static_cast<DWORD>( fileSize.QuadPart ), &read, NULL ) ||
++         read != static_cast<DWORD>( fileSize.QuadPart ) )
++    {
++        hr = HRESULT_FROM_WIN32( GetLastError() ? GetLastError() : ERROR_READ_FAULT );
++        goto done;
++    }
++    *out = buffer;
++    *length = read;
++    buffer = NULL;
++    hr = S_OK;
++done:
++    free( buffer );
++    CloseHandle( file );
++    return hr;
++}
++
+ inline HRESULT FetchPublicMetadata( const WCHAR *host, const WCHAR *path, SIZE_T limit, BYTE **out, SIZE_T *length )
+ {
+     *out = NULL;
+     *length = 0;
+     if ( wcscmp( host, L"licensing.mp.microsoft.com" ) && wcscmp( host, L"displaycatalog.mp.microsoft.com" ) )
+         return E_INVALIDARG;
++    WCHAR offline[1024];
++    if ( OfflineLicenseDirectory( offline, ARRAY_SIZE( offline ) ) )
++    {
++        const WCHAR *name = NULL;
++        if ( !wcscmp( host, L"licensing.mp.microsoft.com" ) &&
++             wcsstr( path, L"/v8.0/licenseToken/fullCertificate/" ) )
++            name = L"cert.json";
++        else if ( !wcscmp( host, L"displaycatalog.mp.microsoft.com" ) &&
++                  wcsstr( path, L"/v7.0/products?" ) )
++            name = L"metadata.json";
++        if ( !name ) return E_ACCESSDENIED;
++        return ReadOfflineLicenseFixture( name, limit, out, length );
++    }
+     return PublicFetchWithRetry( [&] { return PublicFetchOnce( host, path, limit, out, length ); },
+                                  [] { return GetTickCount64(); }, []( DWORD delay ) { Sleep( delay ); } );
+ }
+diff --git a/src/System/Store/Receipts.h b/src/System/Store/Receipts.h
+index c6f758f..01c5fd5 100644
+--- a/src/System/Store/Receipts.h
++++ b/src/System/Store/Receipts.h
+@@ -684,7 +684,8 @@ static HRESULT entitled_fetch( const char *request, LONG *canceled, struct entit
+     struct receipt_license licenses[ENTITLED_MAX_PRODUCTS];
+     receipt_certificate_cache certificate_cache = {};
+     UINT32 count = 0, license_count = 0, i, j, batch;
+-    BOOL check_preview = FALSE;
++    BOOL check_preview = FALSE, offlineFixture = FALSE;
++    WCHAR offlineDirectory[1024];
+     UINT64 kinds, expiry, inventory_expiry = UINT64_MAX, receipt_expiry = UINT64_MAX, proof_until = 0;
+     char session_binding[257] = { 0 };
+     ULONGLONG deadline = GetTickCount64() + 120000;
+@@ -728,6 +729,7 @@ static HRESULT entitled_fetch( const char *request, LONG *canceled, struct entit
+         if ( !( ( language[i] >= 'A' && language[i] <= 'Z' ) || ( language[i] >= 'a' && language[i] <= 'z' ) ||
+                 ( language[i] >= '0' && language[i] <= '9' ) || language[i] == '-' ) )
+             goto done;
++    offlineFixture = nexus::store::OfflineLicenseDirectory( offlineDirectory, ARRAY_SIZE( offlineDirectory ) );
+     for ( batch = 0; batch < count; batch += 64 )
+     {
+         BYTE random[32];
+@@ -745,21 +747,60 @@ static HRESULT entitled_fetch( const char *request, LONG *canceled, struct entit
+             hr = HRESULT_FROM_WIN32( ERROR_TIMEOUT );
+             goto done;
+         }
+-        if ( BCryptGenRandom( NULL, random, sizeof( random ), BCRYPT_USE_SYSTEM_PREFERRED_RNG ) )
++        if ( offlineFixture )
+         {
+-            hr = E_FAIL;
+-            goto done;
++            BYTE *fixtureBytes = NULL;
++            SIZE_T fixtureSize = 0;
++            hr = nexus::store::ReadOfflineLicenseFixture( L"nonce.txt", 64, &fixtureBytes, &fixtureSize );
++            if ( SUCCEEDED( hr ) )
++            {
++                if ( !fixtureSize || fixtureSize >= sizeof( nonce ) ||
++                     memchr( fixtureBytes, 0, fixtureSize ) )
++                    hr = E_UNEXPECTED;
++                else
++                {
++                    memcpy( nonce, fixtureBytes, fixtureSize );
++                    nonce[fixtureSize] = 0;
++                    while ( fixtureSize && ( nonce[fixtureSize - 1] == '\r' || nonce[fixtureSize - 1] == '\n' ) )
++                        nonce[--fixtureSize] = 0;
++                    if ( !fixtureSize ) hr = E_UNEXPECTED;
++                }
++            }
++            free( fixtureBytes );
++            fixtureBytes = NULL;
++            fixtureSize = 0;
++            if ( SUCCEEDED( hr ) )
++                hr = nexus::store::ReadOfflineLicenseFixture( L"receipt.jwt", 48000, &fixtureBytes, &fixtureSize );
++            if ( SUCCEEDED( hr ) )
++            {
++                if ( !fixtureSize || memchr( fixtureBytes, 0, fixtureSize ) )
++                    hr = E_UNEXPECTED;
++                else
++                {
++                    jwt = reinterpret_cast<char *>( fixtureBytes );
++                    fixtureBytes = NULL;
++                }
++            }
++            free( fixtureBytes );
+         }
+-        for ( j = 0; j < 32; j++ )
+-            sprintf( nonce + j * 2, "%02x", random[j] );
+-        hr = xodus_store_license_body( ( const char ** )&ids[batch], std::min<UINT32>( 64, count - batch ), nonce,
+-                                       &body, include_collection_data || check_preview );
+-        if ( SUCCEEDED( hr ) )
++        else
+         {
+-            if ( include_collection_data || check_preview )
+-                hr = xodus_store_license_xml( body, strlen( body ), &jwt, canceled, deadline, &collection );
+-            else
+-                hr = xodus_store_license_xml( body, strlen( body ), &jwt, canceled, deadline );
++            if ( BCryptGenRandom( NULL, random, sizeof( random ), BCRYPT_USE_SYSTEM_PREFERRED_RNG ) )
++            {
++                hr = E_FAIL;
++                goto done;
++            }
++            for ( j = 0; j < 32; j++ )
++                sprintf( nonce + j * 2, "%02x", random[j] );
++            hr = xodus_store_license_body( ( const char ** )&ids[batch], std::min<UINT32>( 64, count - batch ), nonce,
++                                           &body, include_collection_data || check_preview );
++            if ( SUCCEEDED( hr ) )
++            {
++                if ( include_collection_data || check_preview )
++                    hr = xodus_store_license_xml( body, strlen( body ), &jwt, canceled, deadline, &collection );
++                else
++                    hr = xodus_store_license_xml( body, strlen( body ), &jwt, canceled, deadline );
++            }
+         }
+         free( body );
+         if ( SUCCEEDED( hr ) && InterlockedCompareExchange( canceled, 0, 0 ) ) hr = E_ABORT;
+diff --git a/src/System/User/OfflineIdentity.h b/src/System/User/OfflineIdentity.h
+index 48e6d9a..a98ea38 100644
+--- a/src/System/User/OfflineIdentity.h
++++ b/src/System/User/OfflineIdentity.h
+@@ -95,6 +95,8 @@ struct OfflineIdentity
+     unsigned ageGroup{};
+     UINT64 savedAt{};
+     std::string gamertag, modernGamertag, modernGamertagSuffix, uniqueModernGamertag;
++    /* Optional cached privilege IDs from the last authenticated claim. */
++    std::string privileges;
+ };
+ 
+ inline bool PrintableText( std::string_view text ) noexcept
+@@ -113,11 +115,15 @@ inline std::optional<std::string> FormatOfflineIdentity( const OfflineIdentity &
+     for ( auto text : { &identity.gamertag, &identity.modernGamertag, &identity.modernGamertagSuffix,
+                         &identity.uniqueModernGamertag } )
+         if ( !PrintableText( *text ) ) return std::nullopt;
++    if ( identity.privileges.size() > 512 ) return std::nullopt;
++    for ( char c : identity.privileges )
++        if ( c != ' ' && ( c < '0' || c > '9' ) ) return std::nullopt;
+     return "schema=" + std::to_string( OfflineIdentitySchema ) + "\nxuid=" + std::to_string( identity.xuid ) +
+            "\nageGroup=" + std::to_string( identity.ageGroup ) + "\nsavedAt=" + std::to_string( identity.savedAt ) +
+            "\ngamertag=" + identity.gamertag + "\nmodernGamertag=" + identity.modernGamertag +
+            "\nmodernGamertagSuffix=" + identity.modernGamertagSuffix +
+-           "\nuniqueModernGamertag=" + identity.uniqueModernGamertag + "\n";
++           "\nuniqueModernGamertag=" + identity.uniqueModernGamertag +
++           ( identity.privileges.empty() ? std::string() : "\nprivileges=" + identity.privileges ) + "\n";
+ }
+ 
+ // Parses a stored identity and accepts it only while it is younger than the
+@@ -153,11 +159,15 @@ inline std::optional<OfflineIdentity> ParseOfflineIdentity( std::string_view tex
+         if ( key == "modernGamertag" ) identity.modernGamertag = value;
+         if ( key == "modernGamertagSuffix" ) identity.modernGamertagSuffix = value;
+         if ( key == "uniqueModernGamertag" ) identity.uniqueModernGamertag = value;
++        if ( key == "privileges" ) identity.privileges = value;
+     }
+     if ( schema != OfflineIdentitySchema || !identity.xuid || identity.gamertag.empty() ||
+          identity.gamertag.size() >= 16 || identity.modernGamertag.size() >= 97 ||
+          identity.modernGamertagSuffix.size() >= 15 || identity.uniqueModernGamertag.size() >= 101 )
+         return std::nullopt;
++    if ( identity.privileges.size() > 512 ||
++         identity.privileges.find_first_not_of( "0123456789 ", 0 ) != std::string::npos )
++        return std::nullopt;
+     if ( !identity.savedAt || now < identity.savedAt || now - identity.savedAt > OfflineIdentityMaxAge )
+         return std::nullopt;
+     return identity;
+diff --git a/src/System/XUser.cpp b/src/System/XUser.cpp
+index 010d5a8..6b5de31 100644
+--- a/src/System/XUser.cpp
++++ b/src/System/XUser.cpp
+@@ -1475,6 +1475,44 @@ void XUser::ResetNetworkState() noexcept
+     policiesLen = 0;
+ }
+ 
++static std::string format_offline_privileges( const BYTE ( &granted )[256] )
++{
++    static constexpr UINT32 known[] = { 185, 188, 189, 190, 196, 198, 203, 207,
++                                        208, 209, 220, 247, 252, 254, 255 };
++    std::string result;
++    for ( UINT32 id : known )
++    {
++        if ( !granted[id] || id >= 256 ) continue;
++        if ( !result.empty() ) result += ' ';
++        result += std::to_string( id );
++    }
++    return result;
++}
++
++static HRESULT parse_offline_privileges( UINT64 xuid, const char *claims, BYTE ( &verified )[256] )
++{
++    if ( !xuid || !claims ) return E_INVALIDARG;
++    memset( verified, 0, sizeof( verified ) );
++    for ( const char *at = claims; *at; )
++    {
++        if ( *at == ' ' ) { ++at; continue; }
++        UINT64 value = 0;
++        const char *start = at;
++        while ( *at && *at != ' ' )
++        {
++            if ( *at < '0' || *at > '9' ||
++                 value > ( static_cast<UINT64>( UINT32_MAX ) - static_cast<UINT32>( *at - '0' ) ) / 10 )
++                return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
++            value = value * 10 + static_cast<UINT32>( *at - '0' );
++            ++at;
++        }
++        if ( at == start ) return HRESULT_FROM_WIN32( ERROR_INVALID_DATA );
++        if ( value < 256 && privilege_valid( static_cast<XUserPrivilege>( value ) ) )
++            verified[value] = 1;
++    }
++    return S_OK;
++}
++
+ /* After a complete network sign-in: keep the identity only when the backend
+  * says Microsoft issued this device an offline lease on this launch; remove
+  * it when offline play is not (or no longer) granted. */
+@@ -1493,6 +1531,14 @@ void XUser::RememberOfflineIdentity( const BYTE *defaults, SIZE_T defaultsSize,
+         }
+         nexus::user::OfflineIdentity identity{ xuid, static_cast<unsigned>( age_group ), nexus::user::FileTimeNow(),
+                                                gamertag, modernGamertag, modernGamertagSuffix, uniqueModernGamertag };
++        if ( privilegesKnown )
++        {
++            BYTE current[256]{};
++            AcquireSRWLockShared( &privilegeLock );
++            memcpy( current, grantedPrivileges, sizeof( current ) );
++            ReleaseSRWLockShared( &privilegeLock );
++            identity.privileges = format_offline_privileges( current );
++        }
+         if ( !store->Save( identity, std::string_view( reinterpret_cast<const char *>( defaults ), defaultsSize ),
+                            std::string_view( reinterpret_cast<const char *>( current ), currentSize ) ) )
+             WARN( "offline identity not stored.\n" );
+@@ -1531,6 +1577,20 @@ HRESULT XUser::SignInOffline( HRESULT failure ) noexcept
+         lstrcpynA( modernGamertag, identity.modernGamertag.c_str(), sizeof( modernGamertag ) );
+         lstrcpynA( modernGamertagSuffix, identity.modernGamertagSuffix.c_str(), sizeof( modernGamertagSuffix ) );
+         lstrcpynA( uniqueModernGamertag, identity.uniqueModernGamertag.c_str(), sizeof( uniqueModernGamertag ) );
++        if ( !identity.privileges.empty() )
++        {
++            BYTE verified[256]{};
++            if ( FAILED( parse_offline_privileges( identity.xuid, identity.privileges.c_str(), verified ) ) )
++            {
++                ResetNetworkState();
++                return failure;
++            }
++            AcquireSRWLockExclusive( &privilegeLock );
++            memcpy( grantedPrivileges, verified, sizeof( verified ) );
++            privilegesCheckedAt = GetTickCount64();
++            privilegesKnown = TRUE;
++            ReleaseSRWLockExclusive( &privilegeLock );
++        }
+         offline = true;
+         WARN( "Microsoft is unreachable (hr %#lx); continuing with the cached offline identity.\n", failure );
+         return S_OK;

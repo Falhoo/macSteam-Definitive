@@ -191,6 +191,23 @@ if [ -f "$RUNNER_PATCH" ]; then
 fi
 grep -q 'np_launch_exe=' "$PAYLOAD_DEST/run"     || die "The NotProton runner is missing the whole-path launch fix."
 grep -q 'np_nested_onlinefix' "$PAYLOAD_DEST/run" || die "The NotProton runner is missing the nested OnlineFix scan."
+grep -q 'np_gdk_envs' "$PAYLOAD_DEST/run"         || die "The NotProton runner is missing the GDK runtime layer."
+
+# The GDK runtime pieces are shipped with macSteam and staged into the app payload,
+# so installing or repairing macSteam also deploys them to the support folder.
+GDK_DIR="$ROOT/gdk"
+GDK_PAYLOAD_FILES="xgameruntime.dll gdk_shim.dll windows.applicationmodel.dll windows.data.json.dll api-ms-win-appmodel-unlock-l1-1-0.dll make-fixture.py patch-registry.py"
+rm -rf "$PAYLOAD_DEST/gdk"
+mkdir -p "$PAYLOAD_DEST/gdk"
+for f in xgameruntime.dll gdk_shim.dll windows.applicationmodel.dll windows.data.json.dll api-ms-win-appmodel-unlock-l1-1-0.dll; do
+    [ -f "$GDK_DIR/prebuilt/$f" ] || die "GDK runtime payload is missing $f (expected in gdk/prebuilt)."
+    cp "$GDK_DIR/prebuilt/$f" "$PAYLOAD_DEST/gdk/$f"
+done
+for f in make-fixture.py patch-registry.py; do
+    [ -f "$GDK_DIR/scripts/$f" ] || die "GDK script is missing $f (expected in gdk/scripts)."
+    cp "$GDK_DIR/scripts/$f" "$PAYLOAD_DEST/gdk/$f"
+    chmod +x "$PAYLOAD_DEST/gdk/$f"
+done
 
 # ---------------------------------------------------------------- 4. macSteam dylib
 say "Building macSteam's dylib (this downloads and compiles Dobby, a few minutes the first time)"
@@ -232,6 +249,16 @@ for lproj in "$NP_BUNDLE"/Contents/Resources/*.lproj; do
 done
 [ -f "$APP/Contents/Resources/NotProtonApp_NotProtonApp.bundle/Contents/Resources/payload/notproton.dylib" ] \
     || die "NotProton's components didn't make it into the app."
+# Keep the app bundle's runner and GDK layer in sync with the staged payload above,
+# even when SwiftPM reuses a cached resource bundle.
+NP_PAYLOAD_IN_APP="$APP/Contents/Resources/NotProtonApp_NotProtonApp.bundle/Contents/Resources/payload"
+cp "$PAYLOAD_DEST/run" "$NP_PAYLOAD_IN_APP/run"
+chmod +x "$NP_PAYLOAD_IN_APP/run"
+mkdir -p "$NP_PAYLOAD_IN_APP/gdk"
+cp -p "$PAYLOAD_DEST/gdk/"* "$NP_PAYLOAD_IN_APP/gdk/"
+for f in $GDK_PAYLOAD_FILES; do
+    [ -f "$NP_PAYLOAD_IN_APP/gdk/$f" ] || die "GDK runtime payload didn't make it into the app ($f)."
+done
 
 # OnlineFix Manager's parts: My Games and Add Games are compiled into the app; its
 # dylib, 7-Zip and Steam build profiles are installed by the OnlineFix script.

@@ -146,7 +146,41 @@ struct PhotonRouteTests {
         #expect(route.kind == .onlineFix)
         #expect(route.installsOnlineFix)
     }
-}
+
+    /// PEAK's OnlineFix package is a GDK fix: OnlineFix64.dll is its payload
+    /// loader, with no Custom.dll or BepInEx chain, and the game takes its own
+    /// Steam Photon ticket. The bare loader must not swap its own app ids onto
+    /// OnlineFix's shared app, which Photon answers with 32755.
+    @Test
+    func aGDKLoaderWithoutAPhotonPatchKeepsSteamAuth() {
+        let peakRealtime = "2be03cc8-3633-4033-a22e-7ef1c243b1fd"
+        let route = PhotonRoute.decide(
+            isPhoton: true, packagePresent: true,
+            packageSaysPhoton: true, packageHasCustom: false, packageHasChain: false,
+            vendorLoader: true,
+            candidates: [candidate(peakRealtime)],
+            usesSteamNetworking: true, log: ticket)
+        #expect(route.kind == .steamAuth)
+        #expect(!route.installsOnlineFix)
+        #expect(!route.swapsIDs)
+        #expect(route.ownIDs == [peakRealtime])
+    }
+
+    /// The same GDK package before the first log exists: its own ids and Steam
+    /// networking still put it on the Steam-auth route, not OnlineFix's shared app.
+    @Test
+    func aGDKLoaderWithSteamNetworkingKeepsOwnPhotonIDs() {
+        let peakRealtime = "2be03cc8-3633-4033-a22e-7ef1c243b1fd"
+        let route = PhotonRoute.decide(
+            isPhoton: true, packagePresent: true,
+            packageSaysPhoton: true, packageHasCustom: false, packageHasChain: false,
+            vendorLoader: true,
+            candidates: [candidate(peakRealtime)],
+            usesSteamNetworking: true)
+        #expect(route.kind == .steamAuth)
+        #expect(!route.installsOnlineFix)
+        #expect(route.requestsSteamTicket == false)
+    }
 
     /// Not owned: the game's own app cannot validate a ticket, so its ids go and
     /// custom auth is written, whatever the ticket line says.
@@ -192,4 +226,5 @@ struct PhotonRouteTests {
                                       kind: .guid, offset: 0, settings: true),
             ])
         #expect(decision.kind == .steamAuth)
+}
 }

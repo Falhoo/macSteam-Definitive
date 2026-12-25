@@ -516,24 +516,10 @@ enum FixInstaller {
     /// (`xgameruntime.dll`), which is not part of Wine: the game stops at start with
     /// "Failed to load xgameruntime.dll. Error code: 126".
     static func gdkIssue(for fix: FixRecord) -> String? {
-        guard isGDKFix(fix) else { return nil }
-        // A fix that carries Steam's API as well belongs to a game that runs as the
-        // Steam build, which is what PEAK does: its GDK files are the runtime the game
-        // looks for, not a sign that it cannot start. Only a fix with no Steam side is
-        // the Microsoft Store one that stops at error 126.
-        let names = Set(fix.files.map { ($0 as NSString).lastPathComponent.lowercased() })
-        guard !names.contains("steam_api64.dll"), !names.contains("steam_api.dll") else {
-            return nil
-        }
-        return "This is the Microsoft Store (GDK) version of the fix, and it needs the Xbox GDK "
-            + "runtime (xgameruntime.dll), which only exists on Windows. The game stops with "
-            + "error 126 while loading it. Remove the fix and play the Steam build as itself."
-    }
-
-    private static func isGDKFix(_ fix: FixRecord) -> Bool {
-        let names = Set(fix.files.map { ($0 as NSString).lastPathComponent.lowercased() })
-        return names.contains("gdk_helper.bat")
-            || names.contains("wdapp.exe")
-            || names.contains("xsapi.dll")
+        // The NotProton build stages xgameruntime.dll, the WinRT shims and
+        // the offline identity/store fixtures when a GDK package launches, so the fix is
+        // not warned about as unsupported here.
+        _ = fix
+        return nil
     }
 }

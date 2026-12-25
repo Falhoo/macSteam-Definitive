@@ -1,0 +1,48 @@
+diff --git a/src/Runtime/Configuration.cpp b/src/Runtime/Configuration.cpp
+index 24bf604..a84076f 100644
+--- a/src/Runtime/Configuration.cpp
++++ b/src/Runtime/Configuration.cpp
+@@ -124,7 +124,7 @@ static HRESULT LoadDefaultConfiguration( GameConfiguration &config )
+     for ( ;; )
+     {
+         auto slash = executable.find_last_of( L"\\/" );
+-        if ( slash == std::wstring::npos ) return E_GAME_MISSING_GAME_CONFIG;
++        if ( slash == std::wstring::npos ) break;
+         executable.resize( slash );
+         std::wstring file = executable + L"\\MicrosoftGame.config";
+         DWORD attributes = GetFileAttributesW( file.c_str() );
+@@ -135,6 +135,34 @@ static HRESULT LoadDefaultConfiguration( GameConfiguration &config )
+             return ReadXmlFile( file, config.game );
+         }
+     }
++    // Experimental NotProton runner stages a MicrosoftGame.config in the prefix for
++    // Steam installs. GDK_SHIM_CONFIG names that file, used only when the game tree
++    // has no MicrosoftGame.config of its own.
++    {
++        std::wstring env_config( 32768, L'\0' );
++        DWORD env_len = GetEnvironmentVariableW( L"GDK_SHIM_CONFIG", env_config.data(),
++                                                 static_cast<DWORD>( env_config.size() ) );
++        if ( env_len > 0 && env_len < env_config.size() )
++        {
++            env_config.resize( env_len );
++            DWORD attributes = GetFileAttributesW( env_config.c_str() );
++            if ( attributes != INVALID_FILE_ATTRIBUTES )
++            {
++                if ( attributes & FILE_ATTRIBUTE_DIRECTORY ) return E_GAMERUNTIME_GAMECONFIG_BAD_FORMAT;
++                std::wstring absolute( 32768, L'\0' );
++                DWORD length = GetFullPathNameW( env_config.c_str(),
++                                                  static_cast<DWORD>( absolute.size() ),
++                                                  absolute.data(), nullptr );
++                if ( length && length < absolute.size() )
++                {
++                    absolute.resize( length );
++                    config.directory = absolute.substr( 0, absolute.find_last_of( L"\\/" ) );
++                }
++                return ReadXmlFile( env_config, config.game );
++            }
++        }
++    }
++    return E_GAME_MISSING_GAME_CONFIG;
+ }
+ 
+ static HRESULT load( GameConfiguration &config, const INITIALIZE_OPTIONS *options )

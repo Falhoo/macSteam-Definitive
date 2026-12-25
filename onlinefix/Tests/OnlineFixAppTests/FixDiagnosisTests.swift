@@ -141,15 +141,16 @@ struct FixDiagnosisTests {
     }
 
     @Test
-    func aMicrosoftStoreBuildIsRefused() throws {
-        // No Steam API at all: nothing on this Mac can supply the Xbox runtime.
+    func aMicrosoftStoreBuildUsesGDKLayer() throws {
+        // The build supplies the Xbox GDK runtime and offline fixtures.
         let root = try game("gdk", withAPI: false)
         defer { try? FileManager.default.removeItem(at: root) }
         try write("gdk", to: root.appendingPathComponent("Game_Data/Managed/Unity.Microsoft.GDK.dll"))
         let scan = GameScan.read(folder: root, appID: 1, name: "Game")
         let diagnosis = FixDiagnosis.run(scan: scan, package: nil)
-        #expect(diagnosis.isBlocked)
+        #expect(!diagnosis.isBlocked)
         #expect(codes(diagnosis).contains("OF003"))
+        #expect(diagnosis.findings.first { $0.code == "OF003" }?.level == .notice)
     }
 
     /// PEAK: the Steam build ships the GDK runtime as well, and it runs. That is not
@@ -174,7 +175,7 @@ struct FixDiagnosisTests {
     /// it into the Steam install cannot register the Appx manifest, and Photon still
     /// sees a Steam ticket.
     @Test
-    func aStoreRegistrationFixIsRefusedForASteamCopy() throws {
+    func aStoreRegistrationFixIsAllowedForGDKLayer() throws {
         let root = try game("gdk-steam-fix")
         let packageRoot = try folder("gdk-package")
         defer {
@@ -196,9 +197,9 @@ struct FixDiagnosisTests {
         #expect(!scan.hasStoreManifest)
 
         let diagnosis = FixDiagnosis.run(scan: scan, package: package)
-        #expect(diagnosis.isBlocked)
+        #expect(!diagnosis.isBlocked)
         #expect(codes(diagnosis).contains("OF080"))
-        #expect(diagnosis.findings.first { $0.code == "OF080" }?.level == .blocking)
+        #expect(diagnosis.findings.first { $0.code == "OF080" }?.level == .notice)
     }
 
     @Test

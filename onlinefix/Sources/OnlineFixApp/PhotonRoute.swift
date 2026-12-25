@@ -78,6 +78,7 @@ enum PhotonRoute {
         let own = candidates.filter { !$0.isOnlineFixShared }
         let hasPatch = packageHasCustom || packageHasChain || packageSaysPhoton
             || installedChain
+        let carriesPatch = packageHasCustom || packageHasChain || installedChain
         let photon = isPhoton || hasPatch || !shared.isEmpty
         let ticket = log?.requestsSteamTicket == true
         // A game this account does not own cannot pass Photon's Steam-ticket check:
@@ -91,6 +92,14 @@ enum PhotonRoute {
             candidate.id.caseInsensitiveCompare(PhotonIDs.gamesOwnRealtime) == .orderedSame
                 || candidate.id.caseInsensitiveCompare(PhotonIDs.gamesOwnVoice) == .orderedSame
         }
+        // A vendor loader is only evidence of OnlineFix's Photon patch when the
+        // package actually carries that patch (Custom.dll, BepInEx, or an installed
+        // chain). A GDK package (PEAK) ships OnlineFix64.dll as its payload but no
+        // Photon patch at all: the game asks Steam for its own ticket and uses Steam
+        // networking, and swapping its Photon ids to OnlineFix's shared app makes
+        // Photon answer 32755 (error response from Steam).
+        let ownSteamNetworking = usesSteamNetworking && !own.isEmpty
+        let steamEvidence = ticket || steamAuthPair || ownSteamNetworking
 
         var reasons: [String] = []
         if vendorLoader { reasons.append("OnlineFix's own loader is in the game folder") }
@@ -116,15 +125,15 @@ enum PhotonRoute {
             // install, so the loader is there either way, and it must not drag a
             // ticket-based game back onto the ticket.
             kind = .customUnlicensed
-        } else if vendorLoader {
-            // OnlineFix's own loader is the chain that replaces Photon's Steam
-            // ticket with its custom auth: the launch log shows WINMM.dll,
-            // OnlineFix64.dll and the game's own Mono loading as native modules,
-            // for R.E.P.O. and PICO PARK 2 alike. A ticket request, or the game's
-            // own realtime/voice pair, is the request this payload answers, so it
-            // cannot outrank it.
+        } else if vendorLoader && (carriesPatch || !steamEvidence) {
+            // OnlineFix's own loader runs inside the game and replaces Photon's
+            // Steam ticket with its custom auth when it carries the Photon patch:
+            // the launch log shows WINMM.dll, OnlineFix64.dll and the game's own
+            // Mono loading as native modules, for R.E.P.O. and PICO PARK 2 alike.
+            // Without the patch (a GDK package, PEAK), the loader does not touch
+            // Photon, so a Steam ticket or Steam networking still decides the route.
             kind = .onlineFix
-        } else if ticket || steamAuthPair {
+        } else if ticket || steamAuthPair || (vendorLoader && usesSteamNetworking) {
             // The ticket is the strongest evidence. A package that also carries
             // Custom.dll cannot make a Steam ticket valid for OnlineFix's app.
             kind = .steamAuth

@@ -305,6 +305,13 @@ enum FixService {
             authWritten = try PhotonAuth.setEnabled(true, in: folder, mode: mode)
             photonWritten += authWritten
         }
+        // A route that keeps the game's own Photon app must not inherit ids an
+        // earlier pass swapped to OnlineFix's shared app. Put the backups back and
+        // clear the master file, exactly as uninstalling that swap would.
+        if finalRoute.isSteamAuth || finalRoute.kind == .nativeCustom {
+            let restored = restoreOwnPhotonIDs(in: folder, outcome: &outcome)
+            if !restored.isEmpty { outcome.photonTargets = [] }
+        }
 
         var recipe = FixRecipe(
             appID: appID, name: name, installedAt: Date(),
@@ -365,6 +372,93 @@ enum FixService {
         return outcome
     }
 
+    // MARK: - Kept Photon ids
+
+    /// Puts the game's own Photon app ids back from any backups an earlier swap left.
+    /// A GDK package's OnlineFix64.dll is its payload loader, not a Photon patch:
+    /// swapping PEAK's ids onto OnlineFix's shared app makes Photon answer 32755
+    /// (error response from Steam) because the ticket is for PEAK's own app, not
+    /// OnlineFix's. SomeAppOnlineFix leaves a game with no explicit Photon patch on
+    /// its own ids; this is the same rule for the automatic pass.
+    @discardableResult
+    private static func restoreOwnPhotonIDs(in folder: URL,
+                                            outcome: inout Outcome) -> [String] {
+        let restored = (try? PhotonPatch.restore(in: folder)) ?? []
+        PhotonMaster.remove(from: folder)
+        if !restored.isEmpty {
+            let names = restored.map { URL(fileURLWithPath: $0).lastPathComponent }
+            let note = "Put the game's own Photon app ids back in "
+                + names.joined(separator: ", ")
+                + "; a Steam-auth Photon game keeps them."
+            if !outcome.notes.contains(note) { outcome.notes.append(note) }
+        }
+        return restored
+    }
+
+    /// Re-reads the evidence a repair has and decides the Photon route the same way
+    /// FixAudit does. Used to take a stale shared-app swap back off a game that the
+    /// current rules route to Steam auth.
+    private static func currentPhotonRoute(folder: URL, appID: Int, name: String,
+                                           recipe: FixRecipe) -> PhotonRoute.Decision {
+        let scan = GameScan.read(folder: folder, appID: appID, name: name)
+        let candidates = PhotonPatch.scan(in: folder)
+        let log = PhotonLog.read(gameFolder: scan.folder, prefix: scan.prefix)
+        return PhotonRoute.decide(
+            isPhoton: scan.isPhoton || recipe.photonSwap
+                || !(recipe.photonPatched ?? []).isEmpty,
+            packagePresent: true,
+            packageSaysPhoton: false,
+            packageHasCustom: false,
+            packageHasChain: false,
+            installedChain: PhotonFix.status(gameFolder: scan.launchFolder,
+                                             fixInstalled: true).isPhoton,
+            vendorLoader: PhotonChain.hasVendorLoader(in: scan.launchFolder, exe: scan.exe),
+            candidates: candidates,
+            usesSteamNetworking: scan.usesSteamNetworking,
+            ownsApp: PhotonLog.ownsApp(appID: appID, folder: scan.folder, prefix: scan.prefix),
+            log: log)
+    }
+
+    /// Repair counterpart of the install-time restore: if the game is now on the
+    /// Steam-auth (or native custom) route, put its own ids back and clear any old
+    /// shared-route recipe bookkeeping. Returns true when game files were restored.
+    @discardableResult
+    private static func restoreSteamAuthPhoton(appID: Int, name: String, folder: URL,
+                                               recipe: inout FixRecipe,
+                                               outcome: inout Outcome) -> Bool {
+        let route = currentPhotonRoute(folder: folder, appID: appID, name: name, recipe: recipe)
+        guard route.isSteamAuth || route.kind == .nativeCustom else { return false }
+        let restored = restoreOwnPhotonIDs(in: folder, outcome: &outcome)
+        var changed = !restored.isEmpty
+        if recipe.photonSwap || !(recipe.photonPatched ?? []).isEmpty
+            || !(recipe.photonIDs ?? []).isEmpty
+            || recipe.photonRoute != route.kind.rawValue {
+            recipe.photonSwap = false
+            recipe.photonPatched = []
+            recipe.photonIDs = []
+            recipe.photonFileIDs = [:]
+            recipe.photonRoute = route.kind.rawValue
+            changed = true
+        }
+        // A stale OF109 warning came from the old vendor-loader route treating a
+        // GDK loader as a Photon patch. Drop it once the route is Steam auth.
+        let stale = recipe.findings.filter {
+            $0.code == "OF109" && $0.title == "Photon is not switched on in OnlineFix.ini"
+        }
+        if !stale.isEmpty {
+            recipe.findings.removeAll { finding in
+                stale.contains { $0.code == finding.code && $0.title == finding.title }
+            }
+            outcome.findings.removeAll { finding in
+                stale.contains { $0.code == finding.code && $0.title == finding.title }
+            }
+            recipe.notes.removeAll { $0.hasPrefix("OF109:") }
+            changed = true
+        }
+        if changed { try? FixPack.write(recipe, in: folder) }
+        return !restored.isEmpty
+    }
+
     /// Puts the Photon auth patch back if a Steam verify replaced the assembly.
     /// Photon's own answer decides the auth type. Every game ships a different app,
     /// and nothing on disk says which auth that app is registered for; the log does.
@@ -373,6 +467,12 @@ enum FixService {
     @discardableResult
     static func learnPhotonAuth(appID: Int, folder: URL, recipe: inout FixRecipe,
                                         outcome: inout Outcome) -> Bool {
+        // A Steam-auth game keeps its own Photon app; changing its auth type to make
+        // OnlineFix's shared app accept the ticket is the opposite of the route.
+        if recipe.photonRoute == PhotonRoute.Kind.steamAuth.rawValue
+            || recipe.photonRoute == PhotonRoute.Kind.nativeCustom.rawValue {
+            return false
+        }
         // The game's own log is the only answer now that launch tests are retired.
         guard let evidence = PhotonLog.read(gameFolder: folder, prefix: nil),
               evidence.isFailure else { return false }
@@ -546,6 +646,8 @@ enum FixService {
             prepareLaunchOverrides(recipe: recipe, folder: folder)
             clearLaunchWarning(recipe: &recipe, outcome: &outcome, folder: folder)
             auditRepair(&recipe, folder: folder, appID: appID, name: name, outcome: &outcome)
+            let photonRestored = restoreSteamAuthPhoton(appID: appID, name: name, folder: folder,
+                                                        recipe: &recipe, outcome: &outcome)
             recordPhotonPatch(&recipe, folder: folder)
             let macPatched = repatchMacBuild(recipe, folder: folder, outcome: &outcome)
             let authPatched = repatchPhotonAuth(recipe, folder: folder, outcome: &outcome)
@@ -558,7 +660,7 @@ enum FixService {
                                outcome: &outcome) {
                 try? FixPack.write(recipe, in: folder)
             }
-            if !macPatched, !authPatched {
+            if !macPatched, !authPatched, !photonRestored {
                 outcome.notes.append("Every file the fix put in place is still there.")
             }
             return outcome
@@ -571,6 +673,8 @@ enum FixService {
         refreshEntries(outcome.repaired, recipe: &recipe, folder: folder)
         try? FixPack.write(recipe, in: folder)
         auditRepair(&recipe, folder: folder, appID: appID, name: name, outcome: &outcome)
+        _ = restoreSteamAuthPhoton(appID: appID, name: name, folder: folder,
+                                   recipe: &recipe, outcome: &outcome)
         recordPhotonPatch(&recipe, folder: folder)
         repatchMacBuild(recipe, folder: folder, outcome: &outcome)
         ensurePhotonMaster(&recipe, folder: folder, outcome: &outcome)
@@ -969,7 +1073,7 @@ enum FixService {
             guard parts.count == 2 else { continue }
             let dll = parts[0] + (parts[0].lowercased().hasSuffix(".dll") ? "" : ".dll")
             let modes = parts[1].split(separator: ",").map { String($0).lowercased() }
-            let native = !modes.contains("b") || modes.first == "n"
+            let native = !modes.contains("b")
             _ = WineOverride.ensure(appID: appID, dll: dll, native: native)
         }
         for dll in recipe.wineDLLs {

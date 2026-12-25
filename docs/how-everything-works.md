@@ -1,6 +1,6 @@
 # How macSteam Definitive Works
 
-**Version covered:** 0.8.59 (`main`)  
+**Version covered:** 0.8.60 (`main`)
 **Scope:** the native companion app, the libraries it injects into Steam, and the embedded NotProton, OnlineFix, MacGameFix and CloudRedirect components.
 
 This is the “everything in one place” explanation. It covers what each feature looks like in the app, what happens behind the scenes, where files live, and where the sharp edges are.
@@ -877,6 +877,16 @@ OnlineFix’s proxy DLLs only load when Wine prefers the copies beside the game.
 - On uninstall, removes only the OnlineFix assignments, preserving the player’s own options.
 - `LaunchOptionsRepair` runs at app launch to clear stale `WINEDLLOVERRIDES`/NotProton-only options when a game has gone back to native Mac launch (otherwise macOS Steam reports `OS error 260`).
 
+### Xbox GDK layer
+
+OnlineFix Microsoft Store packages (PEAK and similar GDK titles) are handled by the Xbox GDK runtime layer in `gdk/`:
+
+- `gdk/src/` holds the C shims for package identity (`gdk_shim.dll`), `Windows.ApplicationModel`, `Windows.Data.Json`, the appmodel unlock shim and the probe helper; `gdk/patches/` holds the Nexus `xgameruntime.dll` patches; `gdk/scripts/` and `gdk/tests/` hold the fixture, registry, wdapp and smoke helpers.
+- `gdk/prebuilt/` ships the compiled runtime/shims. The repository `build.sh` stages them plus `make-fixture.py` and `patch-registry.py` into the app payload `payload/gdk/`.
+- Installing or repairing NotProton in the app copies that payload to `~/Library/Application Support/notproton/gdk/` (`DeploymentContent`).
+- At launch, the NotProton runner detects a GDK OnlineFix package (`.macsteam-gdk`, `GDK_Helper.bat`, `wdapp.exe`, `xsapi.dll` or a 12-character `ProductId`), copies the runtime/shims into the game prefix `system32`, patches the WinRT activation registry entries and writes offline identity/Store licence fixtures plus a prefix `MicrosoftGame.config`. It exports `XODUS_OFFLINE_*` and `GDK_SHIM_CONFIG` and adds the `windows.applicationmodel=n;windows.data.json=n` overrides.
+- `NOTPROTON_GDK_EXPERIMENT=1` forces the layer for a launch, `0` disables it; `.macsteam-gdk-off` opts a game out. PEAK uses its own Photon IDs and Steam-auth route with the layer enabled.
+
 ### Photon: route, IDs, auth and chain
 
 Photon is handled as evidence-based routing rather than a single marker:
@@ -1371,7 +1381,7 @@ node scripts/tests/hubcap_store_ui.cjs
 - `./build.sh` builds the integrated app at `dist/macSteam.app` using the pinned NotProton components.
 - `./scripts/make-dmg.sh` creates the DMG.
 - `./scripts/appcast-add.sh` signs/prepends the advisory to `appcast.xml`.
-- Version is defined in `src/version.h`; 0.8.59 is the current release.
+- Version is defined in `src/version.h`; 0.8.60 is the current release.
 
 ---
 
@@ -1381,7 +1391,7 @@ node scripts/tests/hubcap_store_ui.cjs
 2. **Manifest/CDN dependency.** Steam can download only while Valve’s CDN serves the exact depot manifests and macSteam can obtain keys/request codes. A delisted depot, removed CDN file, changed manifest, failed provider or changed Steam build can break an add/download.
 3. **Account risk.** The README says everything added is local and usually not noticed, but downloading content from Valve’s CDN through a modified client still carries risk. This is not a guarantee.
 4. **OnlineFix and anti-cheat.** OnlineFix is experimental. Kernel/server anti-cheat (EAC/BattlEye) and protected backends can refuse or ban; macSteam diagnosis flags some of these (`OF004`) but cannot make them accept. Don’t use it in competitive/protected games you care about.
-5. **OnlineFix/Photon changes.** OnlineFix fixes come from a third-party file server and game updates can break routing/auth. The pipeline supports diagnosis, backups, repair and native Mac patches, but live online play is not guaranteed for every title. PEAK’s Steam copy is blocked by `OF080` because its fix is a Microsoft Store/GDK package; R.E.P.O. and PICO PARK 2 have dedicated patch paths but depend on the game’s current files and Photon app registration.
+5. **OnlineFix/Photon changes.** OnlineFix fixes come from a third-party file server and game updates can break routing/auth. The pipeline supports diagnosis, backups, repair and native Mac patches, but live online play is not guaranteed for every title. Microsoft Store/GDK fixes such as PEAK’s are allowed with the bundled Xbox GDK runtime layer; PEAK keeps its own Photon IDs and Steam-auth route. R.E.P.O. and PICO PARK 2 have dedicated patch paths but depend on the game’s current files and Photon app registration.
 6. **Family bypass is protocol-level.** It drops specific Steam messages and alters ownership expiry fields in memory. It works in testing for concurrent play, but Valve can change Steam Families or detect the modified client. It does not change the actual family licence/server state.
 7. **Pinned Steam build.** Steam must stay on build `1794536281` while using macSteam; a new Valve client requires a new macSteam signature build. The update block is there for that reason.
 8. **Cloud provider caveats.** CloudRedirect depends on the provider setup and credentials; Google Drive/OneDrive/R2/S3 setups can fail or need re-auth. This document does not assume unsupported fast-fail or retry behavior beyond the provider code. Legacy snapshot cloud is a fallback and is turned off when CloudRedirect is active.
@@ -1401,6 +1411,7 @@ The repository has deeper historical and implementation notes alongside this gui
 - [`docs/onlinefix-handover.md`](onlinefix-handover.md) — OnlineFix history, Photon findings, R.E.P.O./PEAK notes, routing and test data paths.
 - [`docs/onlinefix-errors.md`](onlinefix-errors.md) — `OF001`–`OF113` finding/remediation table.
 - [`docs/luatools-fixes.md`](luatools-fixes.md) — LuaTools manifest/fix archive structure and categories.
+- [`gdk/README.md`](../gdk/README.md) — Xbox GDK runtime layer, prebuilt payload, shims and tests.
 - [`vendor/cloudredirect/MACOS-PORT.md`](../vendor/cloudredirect/MACOS-PORT.md) — CloudRedirect macOS port, runtime/installer behavior and update rules.
 - [`macgamefix/docs/app.md`](../macgamefix/docs/app.md), [`fixes/`](../macgamefix/docs/fixes/), [`engine`](../macgamefix/docs/engine/), [`recomp.md`](../macgamefix/docs/recomp.md), [`notproton.md`](../macgamefix/docs/notproton.md) — MacGameFix catalog, fixes, engine, recomp and NotProton behavior.
 - [`src/`](../src/) — the native dylib source; [`macsteam-app/Sources/MacsteamApp/`](../macsteam-app/Sources/MacsteamApp/) — the companion app.

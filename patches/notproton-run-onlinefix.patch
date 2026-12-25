@@ -6,7 +6,7 @@
  launch_args="$*"
 +# The first argument is the game executable. Keep it whole: joining the arguments
 +# with "$*" loses where a path with spaces ends, and the OnlineFix scan below then
-+# reads only "How to Fish" from "/…/How to Fish/How to Fish.exe" and finds no
++# reads only "How to Fish" from "/.../How to Fish/How to Fish.exe" and finds no
 +# loader beside it.
 +np_launch_exe=""
 +for np_arg in "$@"; do
@@ -19,7 +19,16 @@
  
  case "$verb" in
    getcompatpath)
-@@ -3707,6 +3719,56 @@
+@@ -18,6 +30,8 @@
+ esac
+ 
+ np_support="$HOME/Library/Application Support/notproton"
++# Filled in by the OnlineFix block when a GDK package asks for the Xbox GDK runtime.
++np_gdk_envs=""
+ # Kept in sync with np_config_path in file.c.
+ np_config="${XDG_CONFIG_HOME-}"
+ case "$np_config" in (/*) ;; (*) np_config="$HOME/.config" ;; esac
+@@ -3707,6 +3721,245 @@
    # If the same DLL appears twice in WINEDLLOVERRIDES, the last entry wins.
    vc_overrides=$(native_vc_runtime)
    export WINEDLLOVERRIDES="${vc_overrides}${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES;}steamclient=n;steamclient64=n;lsteamclient=b"
@@ -64,9 +73,198 @@
 +          printf "%s=%s;", name, value
 +        }
 +      ' "$np_reg")
-+      [ -n "$np_reg_overrides" ] && export WINEDLLOVERRIDES="$WINEDLLOVERRIDES;$np_reg_overrides"
++      if [ -n "$np_reg_overrides" ]; then
++        np_reg_overrides=$(printf '%s' "$np_reg_overrides" | awk -v active="$WINEDLLOVERRIDES" '
++          BEGIN {
++            n = split(tolower(active), parts, ";")
++            for (i = 1; i <= n; i++) {
++              split(parts[i], kv, "=")
++              name = kv[1]; sub(/\.dll$/, "", name)
++              if (name != "") have[name] = 1
++            }
++          }
++          {
++            n = split($0, parts, ";")
++            out = ""
++            for (i = 1; i <= n; i++) {
++              if (parts[i] == "") continue
++              split(parts[i], kv, "=")
++              raw = kv[1]; mode = kv[2]
++              name = tolower(raw); sub(/\.dll$/, "", name)
++              if (name in have) continue
++              if (name == "winmm" || name == "winhttp" || name == "version" || name == "dinput8") {
++                if (mode == "n") mode = "n,b"
++              }
++              if (out != "") out = out ";"
++              out = out raw "=" mode
++              have[name] = 1
++            }
++            if (out != "") print out
++          }')
++        [ -n "$np_reg_overrides" ] && export WINEDLLOVERRIDES="$WINEDLLOVERRIDES;$np_reg_overrides"
++      fi
 +    fi
 +    printf 'onlinefix overrides: %s\n' "$WINEDLLOVERRIDES" >> "$log" 2>&1 || true
++  fi
++  # Xbox GDK runtime layer, for OnlineFix Microsoft Store packages.
++  # It is opt-in per game with .macsteam-gdk in the OnlineFix folder, or automatic
++  # when the package carries GDK_Helper.bat / wdapp.exe / xsapi.dll / a ProductId.
++  # The files are copied from this app's bundled payload into the game prefix
++  # without touching the live Steam game folder.
++  if [ -n "$np_onlinefix_dir" ]; then
++    np_gdk_want=0
++    case "${NOTPROTON_GDK_EXPERIMENT-}" in
++      1) np_gdk_want=1 ;;
++      0) np_gdk_want=0 ;;
++      *)
++        if [ -f "$np_onlinefix_dir/.macsteam-gdk" ]; then
++          np_gdk_want=1
++        fi
++        np_gdk_scan="$np_onlinefix_dir"
++        np_gdk_i=0
++        while [ "$np_gdk_i" -lt 6 ]; do
++          if [ -f "$np_gdk_scan/GDK_Helper.bat" ] || [ -f "$np_gdk_scan/wdapp.exe" ] \
++            || [ -f "$np_gdk_scan/xsapi.dll" ]; then
++            np_gdk_want=1
++            np_gdk_root="$np_gdk_scan"
++            break
++          fi
++          np_gdk_parent=$(dirname "$np_gdk_scan" 2>/dev/null || printf '.')
++          [ "$np_gdk_parent" != "$np_gdk_scan" ] || break
++          np_gdk_scan="$np_gdk_parent"
++          np_gdk_i=$((np_gdk_i + 1))
++        done
++        if [ "$np_gdk_want" = 0 ] && [ -f "$np_onlinefix_dir/OnlineFix.ini" ]; then
++          np_gdk_product=$(awk -F= 'tolower($1) ~ /productid/ { gsub(/[ \r\t]/,"",$2); print $2; exit }' \
++            "$np_onlinefix_dir/OnlineFix.ini" 2>/dev/null || true)
++          case "$np_gdk_product" in
++            ????????????)
++              case "$np_gdk_product" in
++                *[!A-Za-z0-9]*) ;;
++                *) np_gdk_want=1 ;;
++              esac
++              ;;
++          esac
++        fi
++        ;;
++    esac
++    [ -f "$np_onlinefix_dir/.macsteam-gdk-off" ] && np_gdk_want=0
++    if [ "$np_gdk_want" = 1 ]; then
++      np_gdk_src=""
++      np_gdk_script_dir=$(CDPATH= cd -- "$(dirname "$0" 2>/dev/null)" 2>/dev/null && pwd || true)
++      for np_gdk_cand in "${NOTPROTON_GDK_DIR-}" "$np_support/gdk" \
++        "${np_gdk_script_dir:+$np_gdk_script_dir/gdk}"; do
++        [ -n "$np_gdk_cand" ] || continue
++        if [ -f "$np_gdk_cand/xgameruntime.dll" ] && [ -f "$np_gdk_cand/gdk_shim.dll" ]; then
++          np_gdk_src="$np_gdk_cand"
++          break
++        fi
++      done
++      if [ -z "$np_gdk_src" ]; then
++        np_gdk_app_exec=$(cat "$np_support/app-executable" 2>/dev/null || true)
++        case "$np_gdk_app_exec" in
++          */Contents/MacOS/*)
++            np_gdk_cand="${np_gdk_app_exec%/Contents/MacOS/*}/Contents/Resources/NotProtonApp_NotProtonApp.bundle/Contents/Resources/payload/gdk"
++            if [ -f "$np_gdk_cand/xgameruntime.dll" ]; then
++              np_gdk_src="$np_gdk_cand"
++            fi
++            ;;
++        esac
++      fi
++      if [ -z "$np_gdk_src" ]; then
++        printf 'gdk layer: runtime payload not found; skipping\n' >> "$log" 2>&1 || true
++      else
++        np_gdk_sys32="$WINEPREFIX/drive_c/windows/system32"
++        mkdir -p "$np_gdk_sys32" 2>/dev/null || true
++        np_gdk_ok=1
++        for np_gfile in xgameruntime.dll gdk_shim.dll windows.applicationmodel.dll windows.data.json.dll api-ms-win-appmodel-unlock-l1-1-0.dll; do
++          if [ ! -f "$np_gdk_src/$np_gfile" ]; then
++            np_gdk_ok=0
++            printf 'gdk layer: missing %s\n' "$np_gfile" >> "$log" 2>&1 || true
++            break
++          fi
++          if ! cmp -s "$np_gdk_src/$np_gfile" "$np_gdk_sys32/$np_gfile" 2>/dev/null; then
++            if ! cp -f "$np_gdk_src/$np_gfile" "$np_gdk_sys32/$np_gfile" 2>/dev/null; then
++              np_gdk_ok=0
++              printf 'gdk layer: could not copy %s\n' "$np_gfile" >> "$log" 2>&1 || true
++              break
++            fi
++          fi
++        done
++        np_gdk_py=""
++        if [ -x /usr/bin/python3 ]; then np_gdk_py=/usr/bin/python3
++        elif command -v python3 >/dev/null 2>&1; then np_gdk_py=$(command -v python3)
++        fi
++        if [ "$np_gdk_ok" = 1 ]; then
++          if [ -n "$np_gdk_py" ] && [ -f "$np_gdk_src/patch-registry.py" ] && [ -f "$WINEPREFIX/system.reg" ]; then
++            PATH="/usr/bin:/bin:${PATH-}" "$np_gdk_py" "$np_gdk_src/patch-registry.py" "$WINEPREFIX" \
++              >> "$log" 2>&1 || printf 'gdk layer: registry patch failed\n' >> "$log" 2>&1 || true
++          fi
++          np_gdk_store="${GDK_STORE_ID-}"
++          case "$np_gdk_store" in
++            ????????????) ;;
++            *) np_gdk_store="" ;;
++          esac
++          if [ -z "$np_gdk_store" ] && [ -f "$np_onlinefix_dir/OnlineFix.ini" ]; then
++            np_gdk_store=$(awk -F= 'tolower($1) ~ /productid/ { gsub(/[ \r\t]/,"",$2); print $2; exit }' \
++              "$np_onlinefix_dir/OnlineFix.ini" 2>/dev/null || true)
++          fi
++          if [ -z "$np_gdk_store" ] && [ -n "${np_gdk_root-}" ] && [ -f "$np_gdk_root/MicrosoftGame.config" ]; then
++            np_gdk_store=$(sed -n 's/.*<StoreId>\([A-Za-z0-9]\{12\}\)<\/StoreId>.*/\1/p' \
++              "$np_gdk_root/MicrosoftGame.config" 2>/dev/null | head -n 1 || true)
++          fi
++          case "$np_gdk_store" in
++            ????????????) case "$np_gdk_store" in *[!A-Za-z0-9]*) np_gdk_store="" ;; esac ;;
++            *) np_gdk_store="" ;;
++          esac
++          [ -n "$np_gdk_store" ] || np_gdk_store="9AAAAAAAAAAA"
++          np_gdk_sku="${GDK_SKU_ID:-0001}"
++          case "$np_gdk_sku" in
++            ????) case "$np_gdk_sku" in *[!A-Za-z0-9]*) np_gdk_sku="0001" ;; esac ;;
++            *) np_gdk_sku="0001" ;;
++          esac
++          np_gdk_hash="${XODUS_ACCOUNT_HASH:-0123456789abcdef}"
++          np_gdk_cfg_dir="$WINEPREFIX/drive_c/users/crossover/AppData/Local/Xodus Nexus"
++          np_gdk_cfg_win='C:\users\crossover\AppData\Local\Xodus Nexus\MicrosoftGame.config'
++          mkdir -p "$np_gdk_cfg_dir" 2>/dev/null || true
++          if [ -d "$np_gdk_cfg_dir" ]; then
++            {
++              printf '<?xml version="1.0" encoding="utf-8"?>\n'
++              printf '<Game configVersion="1">\n'
++              printf '  <Identity Name="Game%s" Publisher="CN=OfflineFixture" Version="1.0.0.0"/>\n' "$np_gdk_store"
++              printf '  <StoreId>%s</StoreId>\n' "$np_gdk_store"
++              printf '  <TitleId>00001234</TitleId>\n'
++              printf '  <MSAAppId>0000000000000000</MSAAppId>\n'
++              printf '  <ShellVisuals DefaultDisplayName="Offline Game" PublisherDisplayName="OfflineFixture" Description="Offline GDK fixture"/>\n'
++              printf '</Game>\n'
++            } > "$np_gdk_cfg_dir/MicrosoftGame.config" 2>/dev/null || true
++          fi
++          if [ -n "$np_gdk_py" ] && [ -f "$np_gdk_src/make-fixture.py" ]; then
++            if ! PATH="/usr/bin:/bin:${PATH-}" "$np_gdk_py" "$np_gdk_src/make-fixture.py" \
++              "$WINEPREFIX" "$np_gdk_hash" "1234567890123456" "OfflineProbe" \
++              "$np_gdk_store" "$np_gdk_sku" >> "$log" 2>&1; then
++              printf 'gdk layer: offline fixture failed\n' >> "$log" 2>&1 || true
++            fi
++          fi
++          np_gdk_license_dir='C:\users\crossover\AppData\Local\Xodus Nexus\offline-license'
++          export XODUS_OFFLINE_IDENTITY=use
++          export XODUS_FORCE_OFFLINE=1
++          export XODUS_ACCOUNT_HASH="$np_gdk_hash"
++          export XODUS_OFFLINE_LICENSE_DIR="$np_gdk_license_dir"
++          export XODUS_SAVE_SYNC=none
++          export GDK_SHIM_CONFIG="$np_gdk_cfg_win"
++          np_gdk_envs="XODUS_OFFLINE_IDENTITY=use
++XODUS_FORCE_OFFLINE=1
++XODUS_ACCOUNT_HASH=$np_gdk_hash
++XODUS_OFFLINE_LICENSE_DIR=$np_gdk_license_dir
++XODUS_SAVE_SYNC=none
++GDK_SHIM_CONFIG=$np_gdk_cfg_win"
++          export WINEDLLOVERRIDES="$WINEDLLOVERRIDES;windows.applicationmodel=n;windows.data.json=n"
++          printf 'gdk layer: runtime=%s store=%s sku=%s\n' \
++            "$np_gdk_src" "$np_gdk_store" "$np_gdk_sku" >> "$log" 2>&1 || true
++        fi
++      fi
++    fi
 +  fi
 +  # A marker in the game folder asks for Wine's loader trace in this log.
 +  if [ -n "$np_onlinefix_dir" ] && [ -f "$np_onlinefix_dir/.macsteam-winelog" ]; then
@@ -76,3 +274,27 @@
    native_client="$STEAM_COMPAT_CLIENT_INSTALL_PATH"
    if [ -z "$native_client" ]; then
      native_client="$HOME/Library/Application Support/Steam/Steam.AppBundle/Steam/Contents/MacOS"
+@@ -4357,6 +4610,7 @@
+ "
+         done <<NP_FEAT_PAIRS
+ $np_feat_envs
++$np_gdk_envs
+ NP_FEAT_PAIRS
+         ;;
+     esac
+@@ -4533,6 +4787,7 @@
+      [ -z "$np_feat_pair" ] || set -- "$np_feat_pair" "$@"
+    done <<NP_FEAT_PAIRS
+ $np_feat_envs
++$np_gdk_envs
+ NP_FEAT_PAIRS
+    for name in $np_env_names; do
+      eval "value=\$NOTPROTON_ENV_$name"
+@@ -4552,6 +4807,7 @@
+     [ -n "$np_feat_env" ] && set -- --env "$np_feat_env" "$@"
+   done <<NP_FEAT_ENVS
+ $np_feat_envs
++$np_gdk_envs
+ NP_FEAT_ENVS
+   for name in $np_env_names; do
+     eval "value=\$NOTPROTON_ENV_$name"

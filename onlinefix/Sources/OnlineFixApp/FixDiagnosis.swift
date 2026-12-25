@@ -75,38 +75,34 @@ struct FixDiagnosis: Sendable {
                 remedy: remedy + "."))
             return diagnosis
         }
-        // OF003: a Microsoft Store (GDK) build needs the Xbox GDK runtime, which only
-        // exists on Windows. A game that ships Steam's API as well is the Steam build
-        // with GDK support compiled in, and those files alone do not make it packaged.
-        // OF080: the fix is the other kind, a GDK package that installs by registering
-        // an Appx manifest. Its files can be copied into a Steam install, but nothing
-        // registers it, so it keeps authenticating as Steam and Photon refuses the
-        // handoff. PEAK is this case: its OnlineFix is the Microsoft Store fix.
+        // OF003/OF080: a Microsoft Store (GDK) package normally needs the Xbox GDK
+        // runtime, which only exists on Windows. This build stages an
+        // offline GDK runtime and WinRT shims in the game's prefix from the NotProton
+        // runner, so the package is allowed with a notice instead of being blocked.
         let gdk = scan.isGDK || package?.isGDK == true
         let hasSteamAPI = !scan.apiDLLs.isEmpty || package?.apiItems.isEmpty == false
         let storeFixInSteamGame = package?.requiresGDKRegistration == true
             && !scan.hasStoreManifest && !scan.apiDLLs.isEmpty
         if storeFixInSteamGame {
             diagnosis.add(FixFinding(
-                code: "OF080", level: .blocking,
-                title: "Microsoft Store fix, Steam copy",
-                detail: "This fix installs by registering a Microsoft Store (GDK) package with "
-                    + "GDK_Helper and an Appx manifest. The game in this folder is a Steam "
-                    + "install and has no Appx manifest, so copying the files cannot register "
-                    + "it. The game still authenticates as Steam, and Photon answers the "
-                    + "handoff with 32755 (error response from Steam).",
-                remedy: "Use the Microsoft Store build with GDK_Helper, or a Steam fix for this "
-                    + "game. Nothing was copied."))
+                code: "OF080", level: .notice,
+                title: "Microsoft Store fix with GDK layer",
+                detail: "This fix carries the Microsoft Store (GDK) package files. The "
+                    + "NotProton build stages its offline GDK runtime, Appx registration "
+                    + "shim and offline licence fixture in the game prefix at launch.",
+                remedy: "Install the fix; the GDK layer will be used when the "
+                    + "game launches through NotProton."))
         } else if gdk, !hasSteamAPI {
             let why = package?.isGDK == true
                 ? "this fix is the Microsoft Store (GDK) package"
                 : "this game ships the Microsoft Store (GDK) runtime"
             diagnosis.add(FixFinding(
-                code: "OF003", level: .blocking,
-                title: "Cannot work under Wine (Microsoft Store build)",
-                detail: "\(why.capitalized). It needs the Xbox GDK runtime (xgameruntime.dll), "
-                    + "which only exists on Windows, and the fix stops at error 126 loading it.",
-                remedy: "Copy nothing. Play the Steam build as itself without the fix."))
+                code: "OF003", level: .notice,
+                title: "Microsoft Store build with GDK layer",
+                detail: "\(why.capitalized). This NotProton build supplies "
+                    + "xgameruntime.dll and offline Xbox identity/store fixtures at launch.",
+                remedy: "Install the fix; the GDK layer will be staged when the "
+                    + "game launches through NotProton."))
         } else if gdk {
             diagnosis.add(FixFinding(
                 code: "OF003", level: .notice,

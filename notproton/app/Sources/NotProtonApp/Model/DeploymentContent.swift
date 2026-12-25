@@ -187,6 +187,17 @@ enum DeploymentContent {
             File(source: payload.run, destination: compatTools.appending(path: "\($0.name)/run"),
                  name: "\($0.name)/run", executable: true)
         }
+        // Xbox GDK runtime layer, available to the runner for OnlineFix
+        // packages. Kept beside the NotProton support files so a launch can find it.
+        let gdkRoot = payload.run.deletingLastPathComponent().appending(path: "gdk")
+        let gdkFiles = (try? FileManager.default.contentsOfDirectory(at: gdkRoot, includingPropertiesForKeys: nil)) ?? []
+        files += gdkFiles
+            .filter { $0.pathExtension.lowercased() == "dll" || $0.pathExtension.lowercased() == "py" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            .map {
+                File(source: $0, destination: SupportPaths.support.appending(path: "gdk/\($0.lastPathComponent)"),
+                     name: "gdk/\($0.lastPathComponent)", executable: $0.pathExtension.lowercased() == "py")
+            }
         for build in Set(tools.map(\.build)).sorted() {
             let root = SupportPaths.clonedRoot(forBuild: build, runners: runners)
             for builtin in RunnerPatcher.builtins(in: root) {
