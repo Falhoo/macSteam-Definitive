@@ -5,6 +5,25 @@
     <description>Combined macSteam + NotProton releases. Add each one with scripts/appcast-add.sh.</description>
     <language>en</language>
     <item>
+      <title>Version 0.8.61</title>
+      <pubDate>Fri, 25 Dec 2026 12:05:27 GMT</pubDate>
+      <sparkle:version>0.8.61</sparkle:version>
+      <sparkle:shortVersionString>0.8.61</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<div style="white-space: pre-wrap">macSteam 0.8.61
+
+OnlineFix is available again from the Games tab, and Xbox Live / GDK games now show the correct sign-in notice.
+
+- Games tab: Steam-owned game detail pages now include the OnlineFix card, so you can install, reinstall or uninstall OnlineFix straight from Your Games (and All).
+- GDK / Xbox Live games now say &quot;this game will launch but u cant sign in due to microsoft sign in stuff&quot; instead of the old warning, the Show me anyway tick, and the GDK-only warning.
+- GDK OnlineFix installs no longer sit behind that extra confirmation gate.
+- Updated Store detail wording and documentation.</div>]]></description>
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.61/macSteam-0.8.61.dmg"
+                 type="application/octet-stream"
+                 sparkle:edSignature="r8KdZIU/zTFU5d5yzYzCsn7xCobTbQdf63nSm8nB0WahvZQiGNeagsp062QLxIPpxJLDYjApH7qBPCGPOmWWBQ=="
+                 length="107976575" />
+    </item>
+    <item>
       <title>Version 0.8.60</title>
       <pubDate>Fri, 25 Dec 2026 11:34:13 GMT</pubDate>
       <sparkle:version>0.8.60</sparkle:version>
