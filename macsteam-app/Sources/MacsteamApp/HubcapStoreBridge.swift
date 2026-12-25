@@ -248,8 +248,28 @@ private final class HubcapStorePage {
                 #endif
                 guard let file else { throw HubcapStoreError(message: "Hubcap Store script is missing from the app.") }
                 let source = try String(contentsOf: file, encoding: .utf8)
-                _ = try await call("Page.addScriptToEvaluateOnNewDocument", ["source": source])
-                let result = try await call("Runtime.evaluate", ["expression": source])
+                let token = Self.scriptToken(source)
+                let taggedSource = "window.__macsteamHubcapVersion = \"\(token)\"\n" + source
+                // A page already open when the app updated still has the old script's
+                // closure and DOM. The script's own guard would make the new copy a
+                // no-op, leaving the old card (and its old wording) on screen forever.
+                // Compare the version stamped by the new script and reload an old page
+                // once so the new card is injected into a fresh document.
+                let state = try await call("Runtime.evaluate", [
+                    "expression": "JSON.stringify([window.__macsteamHubcapVersion || '', !!window.__macsteamHubcap])",
+                    "returnByValue": true
+                ])
+                let stateJSON = (state["result"] as? [String: Any])?["value"] as? String ?? "[]"
+                let info = (try? JSONSerialization.jsonObject(with: Data(stateJSON.utf8))) as? [Any] ?? []
+                let currentVersion = info.first as? String ?? ""
+                let installed = info.count > 1 ? (info[1] as? Bool ?? false) : false
+                _ = try await call("Page.addScriptToEvaluateOnNewDocument", ["source": taggedSource])
+                if installed && currentVersion != token {
+                    _ = try await call("Page.reload", ["ignoreCache": true])
+                    return
+                }
+                if installed && currentVersion == token { return }
+                let result = try await call("Runtime.evaluate", ["expression": taggedSource])
                 if result["exceptionDetails"] != nil {
                     throw HubcapStoreError(message: "Steam rejected the Hubcap Store script.")
                 }
@@ -258,6 +278,17 @@ private final class HubcapStorePage {
                 close()
             }
         }
+    }
+
+    /// Fingerprint of the bundled script, so any script change invalidates a page
+    /// that already has an older copy injected.
+    private static func scriptToken(_ source: String) -> String {
+        var hash: UInt64 = 0xcbf29ce484222325
+        for byte in source.utf8 {
+            hash ^= UInt64(byte)
+            hash &*= 0x100000001b3
+        }
+        return String(hash, radix: 16)
     }
 
     func close() {
