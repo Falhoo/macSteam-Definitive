@@ -1,6 +1,7 @@
 # How macSteam Definitive Works
 
 **Version covered:** 0.8.61 (`main`)
+**Last reviewed:** 26 December 2026
 **Scope:** the native companion app, the libraries it injects into Steam, and the embedded NotProton, OnlineFix, MacGameFix and CloudRedirect components.
 
 This is the “everything in one place” explanation. It covers what each feature looks like in the app, what happens behind the scenes, where files live, and where the sharp edges are.
@@ -74,7 +75,7 @@ OnlineFix’s active runtime is **inside `macsteam.dylib`**. A separate `onlinef
 
 ## 2. What the app window contains
 
-The app is a Liquid Glass `NavigationSplitView` shell with a fixed sidebar. The sidebar has these sections in 0.8.58:
+The app is a Liquid Glass `NavigationSplitView` shell with a fixed sidebar. The sidebar has these sections in 0.8.61:
 
 | Section | Pages |
 |---|---|
@@ -83,7 +84,7 @@ The app is a Liquid Glass `NavigationSplitView` shell with a fixed sidebar. The 
 | **NotProton** | **Status**, **Prefixes**, **Prefix Backups**, **Bridge Play** |
 | **MacGameFix** | **Game Fixes**, **Improvements**, **Recomp**, **Game Feel** |
 
-The retired hidden pages and dead OnlineFix manager sidebar were removed in 0.8.58. OnlineFix actions live on Store/Game detail cards and in a configured game’s **Properties** window; import actions are reached from the Store/File menu.
+The retired hidden pages and dead OnlineFix manager sidebar were removed in 0.8.58, and the current sidebar keeps those four sections. OnlineFix actions live on Store/Game detail cards and in a configured game’s **Properties** window; LuaTools fix actions live on Store detail, Games detail, Properties and the injected Steam store card; import actions are reached from the Store/File menu.
 
 ### InstallGate
 
@@ -93,7 +94,7 @@ On launch, `InstallGate` checks whether a usable `macsteam.dylib` is deployed in
 
 - Searches/trends the **Steam storefront** directly for game metadata, artwork, descriptions, tags, screenshots and prices, with prices converted from USD into the currency selected in Settings.
 - Adds games using the selected **Lua source**: LuaTools (Discord sign-in) or Hubcap (`smm_…` API key).
-- Game detail page has the Steam metadata, a DRM warning when external DRM/anti-cheat is detected, aging/resolution details, screenshots, **Add to Library** or **In Library** actions, **Open in Steam**, **Remove**, an **OnlineFix** card, a **LuaTools fixes** card and a **MacGameFix** card when applicable.
+- Game detail page has the Steam metadata, a DRM warning when external DRM/anti-cheat is detected, aging/resolution details, screenshots, **Add to Library** or **In Library** actions, **Open in Steam**, **Remove**, an **OnlineFix** card, a **LuaTools fixes** card (OnlineFix-tagged LuaTools fixes are filtered out of that card and belong to the OnlineFix card) and a **MacGameFix** card when applicable. The LuaTools card hides Windows fixes for a native Mac build; the injected Steam store card keeps them behind an opt-in checkbox for the Windows build under NotProton.
 - Shows a one-time welcome sheet explaining that the Store is a shortcut and that the native Steam client can also add games/fixes.
 - Has an import action (`File → Import Zip…` or the Store’s import button) for `.lua`, `.zip` and folders.
 - Can inject a macSteam card into Steam’s own store pages through the local store bridge.
@@ -106,21 +107,20 @@ The single Games page has three tabs:
 - **Your Games** — only real, owned games from the Steam client currently signed in on this Mac. Family-shared copies and games added by macSteam are filtered out.
 - **macSteam Games** — the configured `Apps` list, including DLC nested under parents.
 
-Each tab has search by name or App ID, install-state pills, Play/Install buttons, detail pages and right-click actions. The macSteam detail page shows the header art, DLC list, Play/Open in Library/Properties/Remove actions, an OnlineFix card, and a MacGameFix card if the game has a matching fix/recomp. Steam-owned game detail pages also include the OnlineFix card, so fixes can be installed from **Your Games** as well as the Store.
+Each tab has search by name or App ID, install-state pills, Play/Install buttons, detail pages and right-click actions. The macSteam detail page shows the header art, DLC list, Play/Open in Library/Properties/Remove actions, an **OnlineFix** card, a **LuaTools Fixes** card, and a **MacGameFix** card if the game has a matching fix/recomp. Steam-owned game detail pages include the **OnlineFix** card and the **LuaTools Fixes** card, so both kinds of fix can be installed from **Your Games** as well as from the Store. The LuaTools card lists the game’s fixes, shows Applied/Changed pills and **Install manifest**, **Install fix**/**Reinstall fix** and **Uninstall** buttons, and refreshes the game/store state after a change.
 
 ### Settings
 
-- Choose the Lua source and sign in to LuaTools or save a Hubcap key.
-- Choose the Store currency.
-- Refresh the local Steam library snapshot used by **Your Games**.
-- Toggle **Hide What’s New shelf**.
-- Toggle **Hide Steam Cloud errors** (presentation only).
-- Sparkle update switches and update status/check button.
-- No Steam username or SteamDB sign-in is used; the library comes from the signed-in local Steam client.
+- **Lua Source** — choose the provider for adding games/fixes (LuaTools or Hubcap), sign in/out of LuaTools with Discord, and connect/save/remove a Hubcap API key (with a **Get API key…** link). LuaTools fix downloads use this same Discord session.
+- **Store** — choose the currency used for converted prices.
+- **Steam Library** — **Load from Steam** / **Refresh from Steam** updates the local library snapshot used by **Your Games**.
+- **General** — toggle **Hide What’s New shelf** and **Hide Steam Cloud errors** (the Cloud toggle is presentation only).
+- **macSteam Updates** — automatic check/download toggles, update status and the **Check for Updates…** / **Restart to Update…** button.
+- No Steam username or SteamDB sign-in is used; the library comes from the signed-in local Steam client. There is no MacGameFix section in the macSteam Settings sidebar; MacGameFix’s embedded module has its own Settings screen but macSteam surfaces only Game Fixes, Improvements, Recomp and Game Feel.
 
 ### Other content
 
-- **Install** — state, Install/Update/Reinstall, Uninstall, Open Steam, and explicit CrossOver install/activation.
+- **Install** — state, Install/Update/Reinstall, Uninstall, Open Steam, explicit CrossOver install/activation, and the install permission preflight for App Management / Full Disk Access (§3).
 - **Repair Steam** — downloads a clean Valve Steam bundle and pins it back to the supported build.
 - **Cloud Saves** — CloudRedirect runtime install/update/remove, provider picker, folder picker, and opening the full CloudRedirect window.
 - **NotProton pages** — Status, Prefixes, Prefix Backups, Bridge Play.
@@ -139,15 +139,14 @@ Each tab has search by name or App ID, install-state pills, Play/Install buttons
 1. Enforces a single normal app instance (helper processes such as `--mgf-agent` and `--hubcap-store-bridge` are excluded from that check).
 2. Loads config and pushes the OnlineFix manager’s routing into `config.yaml`.
 3. Registers the headless Hubcap store bridge helper.
-4. Starts Sparkle.
-5. Re-activates CrossOver if it is present but unactivated (`CrossOverCrack.activateIfNeeded`).
-6. Protects Bridgeplay’s separate support folder from an older migration.
-7. Starts NotProton logging/state.
-8. Disables MacGameFix’s menu-bar agent inside macSteam.
-9. Off the main actor, runs `SteamReleaseCoordinator.synchronize()` so a Steam update or a macSteam update does not leave Steam on an unsupported build.
-10. Runs the launch-options repair pass after synchronization.
-11. Ensures NotProton’s generated runner and Wine’s lsteamclient bridge exist.
-12. Builds the menu, sets up the window, and shows the first-run Lua-source prompt once.
+4. Starts the Sparkle updater.
+5. Asynchronously re-activates CrossOver if it is present but unactivated (`CrossOverCrack.activateIfNeeded`).
+6. Protects Bridgeplay’s separate support folder from an older migration (`BridgeplayFiles.protectAtLaunch`).
+7. Starts NotProton logging/state (`NotProtonEmbed.start`).
+8. Calls `MacGameFixEmbed.startBackground()`. Inside macSteam this always forces MacGameFix’s menu-bar agent off (`macGameFixAgentOff`), removes any old LaunchAgent, and makes an old `--mgf-agent` job exit immediately.
+9. Starts a detached `SteamReleaseCoordinator.synchronize()` and refreshes `InstallGate` when it finishes. If Steam replaced itself and macOS will not let the app write, it shows the App Management alert; other failures show a Steam setup warning. `LaunchOptionsRepair.run()` runs behind synchronization (and after a failed sync) to clear stale Windows-only launch options.
+10. Ensures NotProton’s generated compatibility runner and Wine’s `lsteamclient` bridge exist (`CompatibilityRunner.ensure`, `SteamInstaller.ensureClientBridge`).
+11. Builds the menu, registers the Fixes and OnlineFix install handoff observers, creates the window, warms up the shared MacGameFix model and shows the one-time first-run Lua-source sign-in prompt (`FirstRunSignIn.askIfNeeded`).
 
 ### The pinned Steam build
 
@@ -189,25 +188,30 @@ During a forced repair, it temporarily writes only `BootStrapperInhibitUpdateOnL
 
 ### The Install button
 
-The Install page order is deliberate:
+Before any stage starts, clicking **Install** calls `InstallPermissionCheck.confirmBeforeInstall()` (`InstallPermissions.swift`):
+
+- **App Management** is checked with `SteamInstaller.ensureModifiable()`, which tries to write a `.macsteam-write-probe` file in Steam.app. If Steam.app is not present yet, this probe also reports App Management as missing.
+- **Full Disk Access** is checked by opening `/Library/Application Support/com.apple.TCC/TCC.db` read-only. If that probe path does not exist, it is treated as available.
+- If either permission is missing, an alert lists each missing permission and what it is for. Its buttons are **Open App Management…** / **Open Full Disk Access…** (for the missing ones), **Install Anyway** and **Cancel**. The Open buttons use the modern System Settings URLs (`x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AppBundles` and `...?Privacy_AllFiles`) and return without starting the install. **Install Anyway** continues; **Cancel** stops.
+- The alert also tells the user to turn macSteam off and back on (or remove it and add it again) when it is already listed and on, because macOS can keep an old ad-hoc build’s permission decision, and to reopen macSteam if macOS offers after a permission change.
+
+Once the preflight passes (or the user chooses Install Anyway), the Install page runs the stages in this order:
 
 1. **CrossOver** — NotProton needs it. If CrossOver is missing, the app asks before downloading it; if it is present but unactivated, the app attempts activation. If CrossOver cannot be fixed, the user can choose to install macSteam without the Windows tool.
 2. **NotProton** — installs NotProton’s dylib, compatibility tool, runner support, signatures and related Steam changes.
 3. **macSteam** — deploys `macsteam.dylib`, signatures, CloudRedirect and OnlineFix support files.
-4. **NotProton plugins** — MacGameFix’s plugin set is installed. The installer checks which plugins are already in place first; if all are current it returns quickly instead of doing a long install.
+4. **NotProton plugins** — MacGameFix’s plugin set is installed. The installer checks which plugins are already in place first through `MacGameFixEmbed.installAllNotProtonPlugins`; if all are current it returns quickly instead of doing a long install.
 5. **Display strings** — the progress lines describe the actual stage rather than only saying “installing NotProton plugins”.
 
 `SteamInstaller.install` itself:
 
-- Checks Steam’s build.
-- Ensures the Steam client bridge.
-- Tries to write Steam.app directly; if macOS App Management permission denies it, reruns the same file/plist/sign operations through an authorized elevated shell.
+- Checks Steam’s pinned build.
+- Ensures the Steam client bridge and checks write access with `ensureModifiable()`. If App Management denies direct writing, it runs the same file/plist/sign operations through an authorized elevated shell (`installElevated`, using an administrator password prompt).
 - Stops Steam and updates the native bootstrapper.
-- Restores NotProton’s dylib if a Steam update removed it.
-- Copies `macsteam.dylib` into `/Applications/Steam.app/Contents/MacOS/`.
+- Restores NotProton’s dylib if needed.
+- Copies `macsteam.dylib` into `/Applications/Steam.app/Contents/MacOS/` and writes `dylib.version`.
 - Deploys signature databases into `~/Library/Application Support/macsteam/signatures`.
-- Installs CloudRedirect.
-- Deploys OnlineFix’s optional legacy dylib/profiles and writes the OnlineFix environment keys.
+- Installs CloudRedirect and deploys OnlineFix’s optional legacy dylib/profiles and environment keys.
 - Writes `LSEnvironment:DYLD_INSERT_LIBRARIES` with, in order:
 
   ```text
@@ -274,6 +278,7 @@ Details:
   - `KeepRealAppID` — keep the real AppID for Steam client/session/relay purposes (default off).
   - `StartupAppID`, `OverlayAppID`, `InputAppID`, `StatsAppID` — control which of OnlineFix’s universal AppID-480 patches are enabled for that game (default on).
 - `HideWhatsNew` and `HideCloudErrors` are top-level presentation switches.
+- There is no stored family-bypass flag: the family packet filter and ownership rules run for configured apps automatically (see §9).
 - The app’s parser is intentionally lenient and never executes anything; it reads the C config subset.
 
 ### Atomic writes, backups and conflicts
@@ -375,16 +380,13 @@ For each configured AppID:
 - `GetSubscribedApps` injects the AppID into Steam’s subscription response (and grows the response when needed).
 - `BIsSubscribedApp` returns true even if Steam’s original answer was false.
 - `BIsAppOwnedForDepot` returns true for depots belonging to a configured app.
-- `CheckAppOwnership` rewrites `CAppOwnershipInfo` to look owned:
-  - owner becomes the logged-in account (fallback `1`),
-  - `releaseState` released,
-  - expired/canceled/recurring flags cleared,
-  - `expireTime` cleared,
-  - `ownsLicense = 1`,
-  - region/low-violence/trial/free-weekend flags cleared,
-  - subscription ID becomes the first configured package when not borrowed.
+- `CheckAppOwnership` rewrites `CAppOwnershipInfo`:
+  - **Normal added app:** owner becomes the logged-in account (fallback `1`), `familyShared = 0`, `subId` becomes the first configured `PackageIds` entry (or `0`), `purchaseTime` becomes the fake purchase time, `licensePermanent = 1`, `freeLicense = 0`.
+  - **Family-shared app (`familyShared` already set):** keeps Steam’s borrowed `owner`, `familyShared`, `subId` and `purchaseTime` provenance, but sets `licensePermanent = 0`, `freeLicense = 1` and `ownsLicense = 1`.
+  - **Both:** `releaseState` becomes released, `ownsLicense = 1`, `expireTime = 0`, and `licenseExpired`, `recurring`, `canceled`, `lowViolence`, `regionRestricted`, `trialTime` and `fromFreeWeekend` are cleared. Unrelated native fields (`retailLicense`, `autoGrant`, `pendingGift`, `siteLicense`) are left untouched.
+- The ownership rewrite runs even when Steam already said the app was owned, and a missing ownership pointer does not crash. An AppID not in `Apps` keeps Steam’s answer.
 
-For an app Steam already knows as **family-shared**, the code deliberately **keeps the borrowed owner fields** so the client still shows it as a family copy, but still marks the licence owned and removes expiry/cancellation fields. That matters for the family bypass (see §9).
+For a family-shared app the borrowed provenance is deliberately kept so Steam’s client still knows it is a family copy, while the license/expiry fields that drive the client’s stop timer are neutralized. That works with the family packet filter in §9.
 
 Ownership spoofing arms only after the subscription list has been populated; late injection calls `sx_apps_force_ready()` so a game added mid-session is still unlocked.
 
@@ -524,13 +526,21 @@ The import flow supports drag/drop, file picker, per-item review, keyboard navig
 
 ### LuaTools fixes
 
-`LuaToolsFixesClient` lists/applies public LuaTools fixes:
+`LuaToolsFixesClient` and `HubcapStoreFixes` implement LuaTools’ per-game fixes:
 
-- Listings/details come from LuaTools’ public service.
-- Downloads use signed R2 slots and require a LuaTools login.
-- A fix can contain a manifest, game files, or both; `HubcapStoreFixes` handles `fix-manifest`, `fix-install`, `fix-undo` and `fix-open`.
-- Native Mac builds suppress Windows LuaTools fixes (the Lua card says so).
-- Fixes installed beside a game keep `.macsteam-fix` backups/state so Undo can restore the original files.
+- Listings/details come from LuaTools’ public fix service for the AppID.
+- Downloading a fix or its manifest requires the Discord session created in **Settings → Lua Source** (`LuaToolsAuth`; PKCE loopback on port `53789`, token stored mode `0600` in `lua-tools-auth.json`). The API returns a short-lived signed R2 URL; LuaTools enforces its own daily download limit (25, reported as “daily download limit reached”).
+- **Fix download limit:** `LuaToolsFixesClient.maxDownloadBytes` is **1 GiB** (`1024 * 1024 * 1024`). The old 256 MiB guard rejected fixes such as Persona 5 Royal’s 268,598,862-byte archive; the client logs the downloaded byte count before checking the cap. The separate manifest ZIP download used by the Add flow still has a 256 MiB cap.
+- A fix can carry a manifest, game files, or both. A row shows an **OnlineFix** pill when the fix is OnlineFix-tagged (ID starts with `online-fix:` or a tag slug/name is “Online Fix”); the Store detail LuaTools card filters those out because the OnlineFix card owns them.
+- `HubcapStoreFixes` handles `fix-manifest`, `fix-install`, `fix-undo` and `fix-open`; the store bridge maps `fix-permissions` to `HubcapStoreFixes.openPrivacyPane`:
+  - **`fix-manifest` / Install manifest** — downloads the fix’s manifest ZIP (or Lua) and installs it through `LuaToolsManifestInstaller`: writes the Lua to `macsteam/lua/<appid>.lua`, copies manifests into `depotcache`, merges the plan into `config.yaml`, and removes copied files again if the config write fails. The button then shows **Manifest installed**.
+  - **`fix-install` / Install fix** — checks write access to the game folder first (`SteamFixInstaller.ensureWritable`), downloads the ZIP, extracts with `/usr/bin/unzip` and applies transactionally. Replaced files are backed up under `<game folder>/.macsteam-fix/<fix key>/` with `record.json` and `.bak` copies; a failed install rolls back touched files. If the fix’s files drifted after a game update, the card offers **Reinstall fix**.
+  - **`fix-undo` / Uninstall** — restores originals or removes added files; if files drifted, it reverts only files that still match the fix and leaves changed files as the game has them.
+  - **`fix-open`** — hands off to macSteam on the game in Games. **`fix-permissions`** opens the macOS privacy pane requested by the card.
+- Write failures return an error; permission failures also carry the macOS privacy pane and the card shows **Open <pane>**.
+- Natively built Mac games hide Windows LuaTools fixes in the native card with a message that the Mac build launches instead. The injected Steam store card keeps them behind an opt-in checkbox for the Windows build under NotProton. Installing a game-file fix still requires the game to be installed in Steam.
+- If a card action finds no LuaTools session, `HubcapStoreFixes` calls `FixesHandoff.open(appID:)` (opens/activates macSteam on the game in **Games**) and returns “Discord is not connected…”. Sign in from **Settings → Lua Source**, then press Install fix again.
+- Fixes appear on **Store detail**, **Games detail** (`LuaToolsLibraryCard` on both macSteam and Steam-owned games), **Properties → LuaTools**, and the injected Steam store card. The old visible Fixes catalog page is retired; `FixesPage.swift` remains as a legacy/hidden model used by the handoff.
 
 ### Steam storefront bridge
 
@@ -539,7 +549,8 @@ The app can also augment Steam’s own Store pages:
 - A local CEF DevTools bridge (`HubcapStoreBridge`) listens on port `8080` and injects `hubcap-store.js` into `store.steampowered.com` pages. It validates the page host and AppID.
 - A headless helper (`MacsteamApp --hubcap-store-bridge`) owns the bridge; stale helper PIDs/start times are cleaned up.
 - The injected card shows macSteam status and actions: Add to library, Remove, OnlineFix probe/route/status/install/uninstall/keep-real-AppID, LuaTools fixes, and MacGameFix fix/recomp controls.
-- Installing OnlineFix from the store card runs in the headless helper, so it hands the actual work to the windowed app through `OnlineFixInstallHandoff` (Distributed Notification) and relays progress back to the card. The same handoff pattern is used for fix installs (`FixesHandoff`).
+- Installing OnlineFix from the store card runs in the headless helper, so it hands the actual work to the windowed app through `OnlineFixInstallHandoff`: request/progress/response files under `~/Library/Application Support/macsteam/onlinefix-install/` plus a Distributed Notification, with progress relayed back to the card. For LuaTools fix sign-in/location issues the helper uses `FixesHandoff` (`fixes-request.json` + notification) to bring macSteam to the game in Games.
+- The injected OnlineFix card has no Microsoft/Xbox sign-in warning; it shows the free-game confirmation and LuaTools-conflict warning only. GDK fixes install through the normal OnlineFix flow and the bundled GDK layer stages at launch.
 
 ---
 
@@ -601,11 +612,11 @@ A macSteam game detail page contains:
 - Header art and app name, with a **View on Steam** link.
 - Included DLC list, with Properties/Remove per DLC.
 - The library action card: Play/Install, Open in Library, Properties, Remove from Library.
-- **OnlineFix** card: current state, install/reinstall/uninstall, progress and messages, native-Mac note.
+- **OnlineFix** card (`OnlineFixLibraryCard`): current state, install/reinstall/uninstall, progress and messages, native-Mac note.
+- **LuaTools Fixes** card (`LuaToolsLibraryCard`): lists the game’s LuaTools fixes (including an OnlineFix pill for OnlineFix-tagged rows), Install manifest / Manifest installed, Install fix / Reinstall fix, Uninstall, Open permission pane, native-Mac message and status. A successful manifest/fix action refreshes the Store, config, apps and library state.
 - **MacGameFix** card when the catalog has a fix or recomp for that AppID.
-- **LuaTools fixes** are on the Store detail and in the game’s Properties window.
 
-A Steam-owned game detail page contains Play/Install, Open in Steam, View on Steam, family-shared badge when applicable, refresh, a note that the library comes directly from the local Steam client, and the OnlineFix card with install/reinstall/uninstall and progress.
+A Steam-owned game detail page contains Play/Install, Open in Steam, View on Steam, family-shared badge when applicable, refresh, a note that the library comes directly from the local Steam client, an **OnlineFix** card with install/reinstall/uninstall and progress, and a **LuaTools Fixes** card with the same fix/manifest/uninstall controls.
 
 ---
 
@@ -693,37 +704,44 @@ The patches preserve byte length and keep recovery copies/hashes so a Steam bund
 
 ## 9. Steam Families bypass
 
-Steam Families allows a shared copy to run for one member/one instance. When a borrower starts a shared game, Steam can:
+Steam Families gives a shared game one running copy across the family group. When a member who borrows a game starts it, Steam can:
 
-- show “will close in N minutes” / a borrowed-licence timer,
-- start a 180-second countdown sent as `CMsgClientSharedLibraryStopPlaying` (`EMsg 9406`),
-- stop the game when the owner also starts it,
-- notify the group that a shared copy is running (`FamilyGroupsClient.NotifyRunningApps#1`).
+- show a “will close in N minutes” countdown,
+- start its 180-second borrowed-licence timer with `CMsgClientSharedLibraryStopPlaying` (`EMsg 9406`),
+- stop the borrower’s game when the owner starts the same title,
+- tell the group that a shared copy is running with `FamilyGroupsClient.NotifyRunningApps#1`.
 
-macSteam uses the SLSsteam approach in two layers.
+macSteam implements the SLSsteam approach in two runtime layers, plus related local UI/achievement behavior. There is no `FamilyBypass` config key or per-game switch in current builds: both layers run inside `macsteam.dylib` whenever it is injected. The old sharing-log/manifest discovery code was removed.
 
-### 1. Drop the family packets
+### 1. Drop the family network messages
 
-`src/feats/family.c`, hooked through `CCMInterface::RecvPkt`, inspects raw `CNetPacket` bodies **before protobuf decoding**:
+`src/feats/family.c`, called from the `CCMInterface::RecvPkt` hook, checks raw `CNetPacket` bodies **before protobuf decoding**:
 
-- Drops `EMsg 9406` (`CMsgClientSharedLibraryStopPlaying`) — this removes the borrowed-licence timer and the “game will close” termination.
-- For protobuf service-method messages (`EMsg` service method), scans up to 4096 body bytes for the exact method string `FamilyGroupsClient.NotifyRunningApps#1` and drops that packet too.
+- The packet must have a body, `8 < size <= 1 MiB`, and the protobuf flag (`0x80000000`) set.
+- The EMsg is the low 31 bits of the type word.
+- It drops `EMsg 9406` (`CMsgClientSharedLibraryStopPlaying`). This is the server’s borrowed-licence timer: dropping it removes both the two-minute warning and the termination when the owner starts the game too.
+- For protobuf `EMSG_SERVICE_METHOD` packets it scans up to 4096 bytes after the 8-byte network header for the exact method string `FamilyGroupsClient.NotifyRunningApps#1` and drops that packet. Other messages, and the same text in a different EMsg, are left alone.
 
-The match is on the raw packet because the message type is only resolved after parsing; the strings are specific enough and a false positive would only drop one notification.
+The filter runs on the receive path while the hook is active; it is not restricted to configured AppIDs. Because the method name is only resolved after protobuf parsing, the raw scan is specific enough that a false positive would drop only one notification. `tests/family_probe.c` (`make test-family`) covers matching, non-family EMsgs, non-protobuf traffic, undersized/missing packets, and the 9406 timer.
 
 ### 2. Unlock ownership fields
 
-`src/feats/apps.c` runs its ownership unlock for every configured app, including apps Steam already reports as owned or family-shared:
+`src/feats/apps.c` (`sx_apps_spoof_ownership`) rewrites the ownership record for every configured AppID, including family-shared games and apps Steam already reports as owned:
 
-- For normal added apps, it fills owner, subscription, purchase time and clears expiration/restriction flags.
-- For a family-shared app (`familyShared` is set), it **preserves the owner/family-shared fields**, so the client still shows the borrowed copy as borrowed, but it:
-  - clears `expireTime`, `licenseExpired`, `recurring`, `canceled`,
-  - sets `ownsLicense = 1`,
-  - sets release state released,
-  - clears region/low-violence/trial/free-weekend restrictions.
-- This stops the client’s shared-copy timer path while keeping the visual family ownership state.
+- **Non-family-shared app:** owner becomes the logged-in account (fallback `1`), `familyShared = 0`, `subId` becomes the first configured `PackageIds` entry (or `0`), `purchaseTime` becomes the fake purchase time, `licensePermanent = 1`, `freeLicense = 0`.
+- **Family-shared app (`familyShared` already set):** keeps Steam’s borrowed `owner`, `familyShared`, `subId` and `purchaseTime` provenance, but sets `licensePermanent = 0`, `freeLicense = 1` and `ownsLicense = 1`.
+- **Both:** `releaseState` becomes released, `ownsLicense = 1`, `expireTime = 0`, and `licenseExpired`, `recurring`, `canceled`, `lowViolence`, `regionRestricted`, `trialTime` and `fromFreeWeekend` are cleared. Unrelated native fields (`retailLicense`, `autoGrant`, `pendingGift`, `siteLicense`) are left untouched.
+- A missing record pointer does not crash; the helper still reports unlocked. An AppID not in `Apps` keeps Steam’s original answer.
 
-Together, dropping the notifications/timer and neutralizing the expiry fields lets borrower and owner play concurrently without the two-minute warning or termination, as tested. It is still a local client patch; Valve can change the protocol, and it does not change the actual family licence on Valve’s servers.
+`GetSubscribedApps` injects configured AppIDs into the subscription response and turns ownership spoofing on (`sx_apps_force_ready()` when needed); `BIsSubscribedApp` and `BIsAppOwnedForDepot` also report configured apps/depots. That makes a borrowed game appear owned in the client while keeping its family-shared provenance. The matching local UI patch hides the shared-library owner row and the legacy-sharing notice (see §14), and borrowed progress is purged from achievements/caches (§8).
+
+### What this means in practice
+
+The packet drop and ownership rewrite let borrower and owner play the same shared game concurrently without the two-minute warning or termination; this has been tested end-to-end. It is still a local client modification:
+
+- Valve’s servers still record the real family licence and ownership; nothing is granted server-side.
+- Valve can change the family protocol or detect a modified client in a future update.
+- If a configured game is still warned about or stopped, confirm its AppID is in `config.yaml` `Apps`; if it was just added, let the live refresh pick it up or restart Steam after manually editing the config.
 
 ---
 
@@ -733,10 +751,10 @@ OnlineFix combines a fix-download/install pipeline, an OnlineFix runtime inside 
 
 ### Where OnlineFix appears
 
-- **Store detail** — OnlineFix card: probe whether online-fix.me has a fix, install/reinstall/uninstall, progress, keep-real-AppID/route toggle, and notices for native-Mac builds.
-- **Games detail** — native `OnlineFixLibraryCard` with status, install/reinstall/uninstall, progress, and explanation, on both macSteam game pages and Steam-owned game pages.
+- **Store detail** — OnlineFix card: probe whether online-fix.me has a fix, install/reinstall/uninstall, progress, keep-real-AppID/route toggle, and notices for native-Mac builds. No Microsoft/GDK sign-in warning is shown.
+- **Games detail** — native `OnlineFixLibraryCard` with status, install/reinstall/uninstall, progress, and explanation, on both macSteam game pages and Steam-owned game pages. A `LuaToolsLibraryCard` sits alongside it for LuaTools fixes.
 - **Properties → OnlineFix** — same install/uninstall controls plus status and Photon issue warnings.
-- **Steam storefront card** — injected into Steam’s own store page, with the actual install handed off to the windowed app.
+- **Steam storefront card** — injected into Steam’s own store page, with the actual install handed off to the windowed app; no Microsoft/GDK sign-in warning.
 - **OnlineFix manager** — the standalone manager screens were retired in 0.8.58; its headless model still keeps routing entries and `games.json`, synchronized into `config.yaml` on launch and whenever they change.
 
 ### Fix source and probing
@@ -752,10 +770,19 @@ with a `Fix Repair/` subfolder holding the small fix archive. Full-game archives
 Probing reports:
 
 - exact/available fix,
-- GDK-only package,
+- GDK package (installable; the bundled Xbox GDK runtime layer handles it),
 - no upload folder,
 - ambiguous matching names (asks the user),
 - explicit check failure (network/auth/rate limit) — a non-404 failure is never treated as “no fix”.
+
+Before anything is downloaded, `FixCompatibility.check` gives a verdict from the installed game files:
+
+- no game folder → `unsupported` (“Install the game in Steam first”),
+- native Mac bundle → `works` when the bundle can be patched natively (the patch goes into the Mac bundle), otherwise `unsupported` with instructions to force the Windows version in Steam,
+- anti-cheat files (Easy Anti-Cheat/BattlEye) → `risky` with a confirmation,
+- GDK files (`xgameruntime.dll`, `wdapp.exe`, `xsapi.dll`, etc.) → `works` (“OnlineFix should work”; bundled GDK layer handles them),
+- Photon assemblies (Photon Realtime/Unity/Voice/Chat) → `risky` with a “runs on Photon” heads-up confirmation,
+- otherwise → `works` (“The game is a Windows build and nothing in its files blocks the fix”).
 
 ### Installing a fix
 
@@ -766,15 +793,15 @@ Probing reports:
 3. Extract the fix archive to a temp directory.
 4. Read the package (`FixPackage`): files, payload markers, `OnlineFix.ini` values, Photon integration flags, GDK flags, API DLLs.
 5. Scan the game (`GameScan`): engine, 32/64-bit, .NET, Unity version, API DLL location, Photon presence, Steam networking, anti-cheat, GDK, Mac bundle.
-6. Run diagnosis (`FixDiagnosis`) producing coded findings (`OF001`–`OF113`), for example:
+6. Run diagnosis (`FixDiagnosis`) producing coded findings (`OF001`–`OF113`; retired codes such as `OF114` remain decodable from old recipes), for example:
    - `OF002` Mac build,
-   - `OF003` Microsoft Store/GDK runtime can’t work under Wine,
+   - `OF003` Microsoft Store/GDK build with the bundled GDK layer — **notice**, not blocking; the layer stages at launch,
    - `OF004` unsupported anti-cheat,
    - `OF030`/`OF031` Steam relay vs Spacewar routing,
    - `OF040` missing VC++ runtime,
    - `OF056`/`OF061` 32-bit .NET loader issue,
    - `OF070`/`OF071`/`OF073` Photon log/auth failures,
-   - `OF080` a GDK/Microsoft Store fix being applied to a Steam copy (blocking; PEAK’s case).
+   - `OF080` Microsoft Store fix with GDK layer — **notice**, not blocking; allowed and staged at launch (PEAK’s case).
 7. Build a plan (`FixPlan`):
    - copy payload/loader/proxy/API DLLs,
    - restore files that must stay the game’s own,
@@ -842,11 +869,11 @@ This enables:
 
 - `CUser::SpawnProcess` (instrumented)
 - `CUser::BuildSpawnEnvBlock` (overlay env)
-- `CUser::` input hook
+- `CSteamController::OptedInMask` (input)
 - `CSteamEngine::SetAppIDForCurrentPipe`
 - `IClientUtils::__ipc_server_dispatch` (identity)
 - `IClientNetworkingSocketsSerialized::__ipc_server_dispatch`
-- stats hook
+- `CSteamEngine::PostCallbackToPipe` (stats)
 
 All targets must resolve and hook successfully before `of_ready` is published. If any required hook fails, all installed OnlineFix hooks remain in passthrough mode. This all-or-nothing approach is why the separate dylib was retired: as a separate injection its launch hook installed after Steam had already taken the path and never routed anything.
 
@@ -886,6 +913,7 @@ OnlineFix Microsoft Store packages (PEAK and similar GDK titles) are handled by 
 - Installing or repairing NotProton in the app copies that payload to `~/Library/Application Support/notproton/gdk/` (`DeploymentContent`).
 - At launch, the NotProton runner detects a GDK OnlineFix package (`.macsteam-gdk`, `GDK_Helper.bat`, `wdapp.exe`, `xsapi.dll` or a 12-character `ProductId`), copies the runtime/shims into the game prefix `system32`, patches the WinRT activation registry entries and writes offline identity/Store licence fixtures plus a prefix `MicrosoftGame.config`. It exports `XODUS_OFFLINE_*` and `GDK_SHIM_CONFIG` and adds the `windows.applicationmodel=n;windows.data.json=n` overrides.
 - `NOTPROTON_GDK_EXPERIMENT=1` forces the layer for a launch, `0` disables it; `.macsteam-gdk-off` opts a game out. PEAK uses its own Photon IDs and Steam-auth route with the layer enabled.
+- The OnlineFix/store UI deliberately shows no Microsoft/Xbox sign-in warning for GDK packages. Titles that genuinely require a Microsoft account sign-in still cannot sign in through the offline fixtures; PEAK does not need one because it authenticates through Steam/Photon.
 
 ### Photon: route, IDs, auth and chain
 
@@ -980,7 +1008,7 @@ Prefix Backups page lists backups, sizes and dates, and lets you reveal or delet
 ### Plugins and per-game options
 
 - NotProton plugin files declare metadata like `name`, `label`, `group`, `apps`, `requires`. The plugin host loads libraries for matching games.
-- Plugins can be toggled/removed from NotProton’s Plugins page internally; in macSteam the visible plugin workflow is primarily the Install page’s automatic plugin install and MacGameFix’s plugin rows.
+- Plugins can be toggled/removed from NotProton’s Plugins page internally; in macSteam there is no standalone Plugins sidebar page. The visible plugin workflow is the Install page’s automatic plugin install — which checks already-installed plugins first and reports descriptive per-plugin progress — plus MacGameFix’s Improvements → NotProton plugins rows and per-game rows.
 - Per-game launch options use `NOTPROTON_ENV_<NAME>=value` rows. `NotProtonCompatibility` exposes those rows in a game’s Properties → Compatibility tab, editing Steam’s launch options live or scheduling a save when Steam is unavailable/open.
 - MacGameFix creates many of these rows for game fixes, performance counts, frame caps, ray tracing, NVIDIA driver version, controller modules, video/codec fixes, pipeline cache and fan control.
 
@@ -1040,11 +1068,25 @@ Features:
 This is the part that changes CrossOver/NotProton/runtime modules, not the game folder:
 
 - **DualSense controllers** — patched Wine modules for haptics (cable and Bluetooth), Bluetooth pad as wired, XInput, trigger effects, pad audio through SetupAPI/XAudio2, Edge/pad emulation, etc., for supported CrossOver Preview builds / NotProton runners.
-- **NotProton plugins** — installs/repairs MacGameFix’s plugin set; the Install page uses the same logic and checks already-installed state first.
+- **NotProton plugins** — installs/repairs MacGameFix’s plugin set; the Install page uses the same logic (`MacGameFixEmbed.installAllNotProtonPlugins`) and checks already-installed state first.
 - **Fans** — optional privileged LaunchDaemon helper that runs the Mac’s fans at maximum while a NotProton/recomp game is running, and returns them to macOS when no game runs. Per-game “Leave the fans to macOS” row/`MGF_FANS=0`. Only for Macs with fans.
+- **Bluetooth controller** — optional privileged helper for DualSense/DualSense Edge that keeps the controller’s Bluetooth link out of macOS’s power-saving mode; see the subsection below.
 - **Shaders** — per-game compiled shader cache handling / pipeline cache modules and Metal HUD/shader options for recomp ports.
 - Other runtime rows: Unreal video NV12 fix, D3DMetal freeze fix, D3DMetal video crash fix, Red Dead Online TCP_NOOPT, DualSense controller library, pipeline cache.
 - Update buttons for CrossOver/runners/apps when maintained versions are available; unsupported older CrossOver/Preview builds are marked as no longer kept up with options to take out earlier files.
+
+### Bluetooth controller helper
+
+`BTLink.swift` backs the **Improvements → Bluetooth controller** section. It targets paired DualSense and DualSense Edge controllers (by USB product ID) and is off by default. macOS normally puts a controller’s Bluetooth link into sniff/power-saving mode after each transfer, leaving roughly 5 KB/s: rumble costs frames, haptics are choppy, and input pauses for about 73 ms every 3 seconds. `bluetoothd` leaves a device remembered as “Car Kit” awake, so the helper gives the pad that device-list name while leaving its HID identity as a DualSense.
+
+How it works:
+
+- **Install:** switching it on runs the bundled helper with `--install` through macOS’s administrator password prompt (`osascript`); a game must not be running, because the install restarts Bluetooth and drops the controller for a few seconds. Switching it off runs `--remove`, which restores the pads’ own names first (using the installed helper, which already has access) and then removes the daemon.
+- **Files:** helper binary `/Library/PrivilegedHelperTools/io.github.macgamefix.btlink`, LaunchDaemon `/Library/LaunchDaemons/io.github.macgamefix.btlink.plist` (`--pass` at load, every 60 seconds, watching the Bluetooth device list and `pads` file), and state folder `/Library/Application Support/MacGameFix/btlink/` (`pads`, `status`, `renamed`, `restarts`, `devices-before.plist`, `asked`).
+- **Helper version 6:** reads/writes `/Library/Bluetooth/Library/Preferences/com.apple.MobileBluetooth.devices.plist`; renames only pads it renamed itself and remembers their original names; waits while a game runs before restarting Bluetooth; restarts `bluetoothd` at most three times per hour (otherwise writes `state=held` until the hour passes); saves a `devices-before.plist` copy; never renames a real car kit. It records `status` with `state=no-access|awake|asleep|no-pad|no-list|waiting-game|held|error|off`, counts, version and a note.
+- **macSteam attribution:** in the standalone MacGameFix build the helper’s embedded `Info.plist` names `identifier "io.github.macgamefix" and anchor apple generic and certificate leaf[subject.OU] = "8S57F2XC5G"` as its `SMAuthorizedClients`. `build.sh` rebuilds the copy bundled in macSteam with `-DBTLINK_APP_NAME='"macSteam"'` and an embedded `Info.plist` whose `SMAuthorizedClients` is just `identifier "com.macsteam.app"`, signs it ad hoc as `io.github.macgamefix.btlink`, and signs the outer app with the stable designated requirement `identifier "com.macsteam.app"`. macOS therefore files the helper’s protected-file access under macSteam, and **macSteam’s** Full Disk Access grant is the one that applies. The UI reads the host app name from `CFBundleDisplayName`/`CFBundleName` (`BTLink.hostName`).
+- **Full Disk Access flow:** the device list is protected even from root, so the helper writes `state=no-access` until macSteam has Full Disk Access. The Bluetooth section then shows five numbered steps plus a draggable macSteam icon, **Show in Finder**, **Open Full Disk Access…** (opens Privacy & Security → Full Disk Access) and **Check Again** buttons: drag the macSteam icon into the list or use `+` → Applications → macSteam, check that the switch is on and toggle off/on if it is stale, accept “Later” if macOS offers to restart the app, and return to Improvements. While the message is shown the UI polls helper status every 5 seconds; the helper itself looks again every minute, so the message clears once access is seen. If the installed helper is older than the bundled version, the section shows “This macSteam carries a newer helper” with an **Update…** button before showing the Full Disk Access steps.
+- **Result:** the pad reports about 600 reports/second instead of about 60; Wine games receive 250/second as on a cable, adjustable in Game Feel’s Bluetooth input rate. Battery life may be shorter with the link kept awake.
 
 ### Recomp
 
@@ -1075,7 +1117,7 @@ MacGameFix’s module also contains Report and Settings screens (used inside its
 
 In embedded macSteam:
 
-- MacGameFix’s menu-bar background agent is **always disabled**. The app removes any old LaunchAgent and exits immediately if an old `--mgf-agent` job starts.
+- MacGameFix’s menu-bar background agent is **always disabled**. `MacGameFixEmbed.startBackground()` sets the `macGameFixAgentOff` default, removes any old LaunchAgent, and an old `--mgf-agent` job exits immediately. The standalone module’s Settings switch for the agent remains in the embedded module but cannot turn it on inside macSteam.
 - Fixes are installed from the **Game Fixes** page, the **Store/Game detail MacGameFix card**, or the Install page’s plugin install, rather than automatically by a menu-bar agent.
 - The Store and Games cards can install/remove a game’s fix and trigger a recomp installer.
 
@@ -1222,6 +1264,7 @@ UI patches run at loader startup and again from installed-bundle paths where nee
 - The toolbar `UpdateBadge` mirrors Sparkle states: idle, checking, up-to-date, available, downloading, ready, failed.
 - Network failures during background checks do not produce a scary badge; manual checks do report failures.
 - `scripts/appcast-add.sh` signs and prepends a release to the Sparkle appcast. `scripts/make-dmg.sh` packages the release.
+- `build.sh` signs the built app ad hoc with the stable designated requirement `=designated => identifier "com.macsteam.app"` instead of the changing cdhash. That lets macOS keep App Management and Full Disk Access grants attached to macSteam across rebuilds; after replacing an older build, if a permission still looks stale, toggle macSteam off/on in System Settings or remove and re-add it.
 
 A macSteam app update also brings the bundled NotProton build and the rest of the embedded packages. On next launch, the startup coordinator re-syncs the deployed dylibs/Steam pin if needed.
 
@@ -1261,6 +1304,8 @@ A macSteam app update also brings the bundled NotProton build and the rest of th
 | `~/Library/Application Support/macsteam/hubcap-refresh.ack` | Refresh acknowledgement |
 | `~/Library/Application Support/macsteam/hubcap-runtime.apps` | Running Steam PID + active apps |
 | `~/Library/Application Support/macsteam/dylib.version` | Deployed dylib version marker |
+| `~/Library/Application Support/macsteam/onlinefix-install/` | Store-card → windowed app OnlineFix install handoff (`*.request.json`, `*.progress.log`, `*.response.json`) |
+| `~/Library/Application Support/macsteam/fixes-request.json` | Store-card → macSteam Games/LuaTools-fix handoff request |
 
 ### Steam and injected libraries
 
@@ -1281,6 +1326,7 @@ A macSteam app update also brings the bundled NotProton build and the rest of th
 | `~/Library/Application Support/Steam/steamapps/libraryfolders.vdf` | Library roots |
 | `~/Library/Application Support/Steam/steamapps/appmanifest_<appid>.acf` | Installed app state |
 | `~/Library/Application Support/Steam/steamapps/compatdata/<appid>/pfx` | NotProton/Wine prefix |
+| `<game folder>/.macsteam-fix/<fix key>/record.json` and `*.bak` | LuaTools game-file fix undo record and backups |
 
 ### OnlineFix
 
@@ -1310,7 +1356,12 @@ A macSteam app update also brings the bundled NotProton build and the rest of th
 | `~/Library/Application Support/CloudRedirect/config.json` | CloudRedirect provider/config |
 | `~/Library/Application Support/CrossOver/` | CrossOver bottles/application support |
 | `~/Library/Application Support/Bridgeplay/` | Bridgeplay support |
+| `~/Library/Application Support/notproton/gdk/` | Staged Xbox GDK runtime/shims/fixture scripts from the app payload |
 | `/Library/PrivilegedHelperTools/io.github.macgamefix.fans` | Optional fans helper (only if installed) |
+| `/Library/PrivilegedHelperTools/io.github.macgamefix.btlink` | Optional Bluetooth link helper daemon (version 6) |
+| `/Library/LaunchDaemons/io.github.macgamefix.btlink.plist` | Bluetooth link LaunchDaemon (load, every 60 s, watches device list/pads) |
+| `/Library/Application Support/MacGameFix/btlink/` | Bluetooth helper state (`pads`, `status`, `renamed`, `restarts`, `devices-before.plist`, `asked`) |
+| `/Library/Bluetooth/Library/Preferences/com.apple.MobileBluetooth.devices.plist` | Protected Bluetooth device list; helper changes selected pad names to “Car Kit” |
 | `~/Library/Caches/notproton/` | Valve package/winetricks download cache |
 
 ---
@@ -1373,12 +1424,14 @@ python3 scripts/tests/achievui_page.py
 python3 scripts/tests/stats_owner_limit.py
 python3 scripts/tests/ui_patch_order.py
 node scripts/tests/store_onlinefix_scan_ui.cjs
+node scripts/tests/store_fixes_ui.cjs
 node scripts/tests/hubcap_store_ui.cjs
+zsh macgamefix/app/test-btlink.sh
 ```
 
 ### Building a release
 
-- `./build.sh` builds the integrated app at `dist/macSteam.app` using the pinned NotProton components.
+- `./build.sh` builds the integrated app at `dist/macSteam.app` using the pinned NotProton components, stages the GDK payload, rebuilds the Bluetooth link helper for macSteam (`SMAuthorizedClients` naming `com.macsteam.app`) and signs the app with the stable `identifier "com.macsteam.app"` designated requirement.
 - `./scripts/make-dmg.sh` creates the DMG.
 - `./scripts/appcast-add.sh` signs/prepends the advisory to `appcast.xml`.
 - Version is defined in `src/version.h`; 0.8.61 is the current release.
@@ -1391,13 +1444,13 @@ node scripts/tests/hubcap_store_ui.cjs
 2. **Manifest/CDN dependency.** Steam can download only while Valve’s CDN serves the exact depot manifests and macSteam can obtain keys/request codes. A delisted depot, removed CDN file, changed manifest, failed provider or changed Steam build can break an add/download.
 3. **Account risk.** The README says everything added is local and usually not noticed, but downloading content from Valve’s CDN through a modified client still carries risk. This is not a guarantee.
 4. **OnlineFix and anti-cheat.** OnlineFix is experimental. Kernel/server anti-cheat (EAC/BattlEye) and protected backends can refuse or ban; macSteam diagnosis flags some of these (`OF004`) but cannot make them accept. Don’t use it in competitive/protected games you care about.
-5. **OnlineFix/Photon changes.** OnlineFix fixes come from a third-party file server and game updates can break routing/auth. The pipeline supports diagnosis, backups, repair and native Mac patches, but live online play is not guaranteed for every title. Microsoft Store/GDK fixes such as PEAK’s are allowed with the bundled Xbox GDK runtime layer; PEAK keeps its own Photon IDs and Steam-auth route. R.E.P.O. and PICO PARK 2 have dedicated patch paths but depend on the game’s current files and Photon app registration.
-6. **Family bypass is protocol-level.** It drops specific Steam messages and alters ownership expiry fields in memory. It works in testing for concurrent play, but Valve can change Steam Families or detect the modified client. It does not change the actual family licence/server state.
+5. **OnlineFix/Photon changes.** OnlineFix fixes come from a third-party file server and game updates can break routing/auth. The pipeline supports diagnosis, backups, repair and native Mac patches, but live online play is not guaranteed for every title. Microsoft Store/GDK fixes such as PEAK’s are allowed with the bundled Xbox GDK runtime layer and show no Microsoft/Xbox sign-in warning; PEAK keeps its own Photon IDs and Steam-auth route. Titles that require a real Microsoft/Xbox account sign-in (for example Minecraft Dungeons) still cannot sign in through the offline GDK fixtures. R.E.P.O. and PICO PARK 2 have dedicated patch paths but depend on the game’s current files and Photon app registration.
+6. **Family bypass is protocol-level.** It drops family packets (`EMSg 9406` and the group running-apps service method) and rewrites ownership/expiry fields in memory for configured apps. It works in testing for concurrent play without the warning or termination, but Valve can change Steam Families or detect the modified client. It does not change the actual family licence/server state. Check that the AppID is in `Apps` if a shared game is still stopped.
 7. **Pinned Steam build.** Steam must stay on build `1794536281` while using macSteam; a new Valve client requires a new macSteam signature build. The update block is there for that reason.
 8. **Cloud provider caveats.** CloudRedirect depends on the provider setup and credentials; Google Drive/OneDrive/R2/S3 setups can fail or need re-auth. This document does not assume unsupported fast-fail or retry behavior beyond the provider code. Legacy snapshot cloud is a fallback and is turned off when CloudRedirect is active.
 9. **CrossOver activation.** CrossOver activation is a file-based experimental patch and is not a purchased licence. If CrossOver is updated/reinstalled or the activation file is removed, the app tries to reapply it at launch; NotProton still needs a working CrossOver build to make its compatibility tool.
-10. **MacGameFix and plugin limits.** MacGameFix’s menu-bar agent is disabled inside macSteam, so fixes are installed manually from Game Fixes/Store cards or the Install flow, not automatically in the background. Some fixes require a first game launch so NotProton creates the prefix. Only supported catalog games are handled. Fans helper requires admin install and must be removed before deleting MacGameFix.
-11. **App update / rebuild.** Ad-hoc signed local builds may lose macOS App Management permission after a rebuild; Install falls back to an authorized shell. macOS 26/Apple Silicon is required.
+10. **MacGameFix and plugin limits.** MacGameFix’s menu-bar agent is disabled inside macSteam, so fixes are installed manually from Game Fixes/Store cards or the Install flow, not automatically in the background. Some fixes require a first game launch so NotProton creates the prefix. Only supported catalog games are handled. Fans and Bluetooth helpers require an administrator install and must be removed before deleting MacGameFix. The Bluetooth helper additionally needs Full Disk Access for macSteam (the helper is attributed to macSteam in the macSteam build); without it the helper reports `no-access` and leaves pad names alone.
+11. **App update / rebuild.** `build.sh` signs macSteam with the stable designated requirement `identifier "com.macsteam.app"`, so App Management and Full Disk Access can persist across updates. A build from before that change, or a macOS that still shows a stale entry, may need the permission toggled off/on or macSteam removed and re-added. If direct writes to Steam are denied, Install falls back to an authorized shell. macOS 26/Apple Silicon is required.
 
 ---
 
@@ -1409,9 +1462,9 @@ The repository has deeper historical and implementation notes alongside this gui
 - [`DEVELOPERS.md`](../DEVELOPERS.md) — build/test/release workflow and Sparkle publishing.
 - [`docs/codebase-guide.md`](codebase-guide.md) — detailed source architecture, hook walkthroughs, OnlineFix pipeline, CloudRedirect, MacGameFix/NotProton integration and invariants.
 - [`docs/onlinefix-handover.md`](onlinefix-handover.md) — OnlineFix history, Photon findings, R.E.P.O./PEAK notes, routing and test data paths.
-- [`docs/onlinefix-errors.md`](onlinefix-errors.md) — `OF001`–`OF113` finding/remediation table.
+- [`docs/onlinefix-errors.md`](onlinefix-errors.md) — historical `OFnnn` finding/remediation reference; `onlinefix/Sources/OnlineFixApp/FixDiagnosis.swift` is authoritative for current levels (GDK notices, retired codes).
 - [`docs/luatools-fixes.md`](luatools-fixes.md) — LuaTools manifest/fix archive structure and categories.
 - [`gdk/README.md`](../gdk/README.md) — Xbox GDK runtime layer, prebuilt payload, shims and tests.
 - [`vendor/cloudredirect/MACOS-PORT.md`](../vendor/cloudredirect/MACOS-PORT.md) — CloudRedirect macOS port, runtime/installer behavior and update rules.
-- [`macgamefix/docs/app.md`](../macgamefix/docs/app.md), [`fixes/`](../macgamefix/docs/fixes/), [`engine`](../macgamefix/docs/engine/), [`recomp.md`](../macgamefix/docs/recomp.md), [`notproton.md`](../macgamefix/docs/notproton.md) — MacGameFix catalog, fixes, engine, recomp and NotProton behavior.
+- [`macgamefix/docs/app.md`](../macgamefix/docs/app.md), [`fixes/`](../macgamefix/docs/fixes/), [`engine`](../macgamefix/docs/engine/), [`recomp.md`](../macgamefix/docs/recomp.md), [`notproton.md`](../macgamefix/docs/notproton.md), [`bluetooth-link.md`](../macgamefix/docs/bluetooth-link.md) — MacGameFix catalog, fixes, engine, recomp, NotProton and Bluetooth-helper behavior.
 - [`src/`](../src/) — the native dylib source; [`macsteam-app/Sources/MacsteamApp/`](../macsteam-app/Sources/MacsteamApp/) — the companion app.
