@@ -93,6 +93,11 @@ final class LuaToolsFixesTests: XCTestCase {
                        "https://lua.tools/fixes?appid=470220")
     }
 
+    func testLargeLuaToolsFixIsAccepted() {
+        // Persona 5 Royal's fix ZIP is 268,598,862 bytes, just over the old 256 MiB cap.
+        XCTAssertGreaterThanOrEqual(LuaToolsFixesClient.maxDownloadBytes, 268_598_862)
+    }
+
     @MainActor
     func testManifestInstall() throws {
         let fm = FileManager.default

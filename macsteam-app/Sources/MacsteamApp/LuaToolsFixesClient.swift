@@ -114,6 +114,11 @@ enum LuaToolsFixesError: LocalizedError {
 actor LuaToolsFixesClient {
     static let shared = LuaToolsFixesClient()
 
+    /// LuaTools fix archives can be large game-data zips (Persona 5 Royal's is
+    /// about 268 MB), so keep a generous guard against runaway responses while
+    /// still accepting real fixes.
+    static let maxDownloadBytes = 1024 * 1024 * 1024
+
     static let webURL = URL(string: "https://lua.tools/fixes")!
     static func webURL(appID: String) -> URL {
         URL(string: "https://lua.tools/fixes?appid=\(appID)") ?? webURL
@@ -222,10 +227,10 @@ actor LuaToolsFixesClient {
         guard (200..<300).contains(http.statusCode) else {
             throw LuaToolsFixesError.http(http.statusCode, "")
         }
-        guard file.count <= 256 * 1024 * 1024 else {
+        LuaToolsLog.write("Downloaded \(file.count) bytes for fix \(fixID) (\(slot)).")
+        guard file.count <= Self.maxDownloadBytes else {
             throw LuaToolsFixesError.downloadTooLarge
         }
-        LuaToolsLog.write("Downloaded \(file.count) bytes for fix \(fixID) (\(slot)).")
         return file
     }
 

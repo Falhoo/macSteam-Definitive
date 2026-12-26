@@ -489,6 +489,7 @@ struct GamesPage: View {
                 }
                 actionCard(appID: appID, name: name, game: game)
                 onlineFixCard(appID: appID, name: name)
+                luaToolsFixCard(appID: appID)
                 macGameFixCard(appID: appID)
             }
             .frame(maxWidth: 1120, alignment: .leading)
@@ -658,6 +659,7 @@ struct GamesPage: View {
                     .padding(16)
                 }
                 onlineFixCard(appID: game.appID, name: game.name)
+                luaToolsFixCard(appID: game.appID)
             }
             .frame(maxWidth: 1120, alignment: .leading)
             .padding(.horizontal, 32)
@@ -830,6 +832,16 @@ struct GamesPage: View {
     @ViewBuilder
     private func onlineFixCard(appID: Int, name: String) -> some View {
         OnlineFixLibraryCard(appID: appID, name: name)
+    }
+
+    @ViewBuilder
+    private func luaToolsFixCard(appID: Int) -> some View {
+        LuaToolsLibraryCard(appID: appID, onChanged: {
+            model.store.load()
+            apps.reloadFromStore()
+            library.updateExcludedAppIDs(SteamLibraryModel.macSteamAddedAppIDs(from: model.store.config))
+            installCache.refresh()
+        })
     }
 
     @ViewBuilder
