@@ -5,6 +5,24 @@
     <description>Combined macSteam + NotProton releases. Add each one with scripts/appcast-add.sh.</description>
     <language>en</language>
     <item>
+      <title>Version 0.8.62</title>
+      <pubDate>Sat, 26 Dec 2026 05:17:05 GMT</pubDate>
+      <sparkle:version>0.8.62</sparkle:version>
+      <sparkle:shortVersionString>0.8.62</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<div style="white-space: pre-wrap">macSteam 0.8.62
+
+LuaTools fixes and download fixes.
+
+- The Games tab now shows LuaTools fixes on both macSteam games and Steam-owned games, with install/uninstall and manifest controls right on the game page.
+- LuaTools fix downloads are no longer rejected as “too large”: the limit was raised from 256 MiB to 1 GiB (fixes like Persona 5 Royal’s 268 MB archive now install).
+- Updated the full “How macSteam Definitive Works” documentation, including Steam Families bypass, LuaTools fixes, OnlineFix/GDK, install permissions and the Bluetooth controller helper.</div>]]></description>
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.62/macSteam-0.8.62.dmg"
+                 type="application/octet-stream"
+                 sparkle:edSignature="ZO8fhBQQxzxsEh2Jf4knPpTd2c/a0pFO3CQB6OzARUV5srYamH0Y1FcWJbe9FCKMduOnhyoTES/ugT2AGJLoCw=="
+                 length="107977058" />
+    </item>
+    <item>
       <title>Version 0.8.61</title>
       <pubDate>Fri, 25 Dec 2026 12:05:27 GMT</pubDate>
       <sparkle:version>0.8.61</sparkle:version>

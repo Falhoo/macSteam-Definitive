@@ -1,6 +1,6 @@
 # How macSteam Definitive Works
 
-**Version covered:** 0.8.61 (`main`)
+**Version covered:** 0.8.62 (`main`)
 **Last reviewed:** 26 December 2026
 **Scope:** the native companion app, the libraries it injects into Steam, and the embedded NotProton, OnlineFix, MacGameFix and CloudRedirect components.
 
@@ -75,7 +75,7 @@ OnlineFix’s active runtime is **inside `macsteam.dylib`**. A separate `onlinef
 
 ## 2. What the app window contains
 
-The app is a Liquid Glass `NavigationSplitView` shell with a fixed sidebar. The sidebar has these sections in 0.8.61:
+The app is a Liquid Glass `NavigationSplitView` shell with a fixed sidebar. The sidebar has these sections in 0.8.62:
 
 | Section | Pages |
 |---|---|
@@ -1434,7 +1434,7 @@ zsh macgamefix/app/test-btlink.sh
 - `./build.sh` builds the integrated app at `dist/macSteam.app` using the pinned NotProton components, stages the GDK payload, rebuilds the Bluetooth link helper for macSteam (`SMAuthorizedClients` naming `com.macsteam.app`) and signs the app with the stable `identifier "com.macsteam.app"` designated requirement.
 - `./scripts/make-dmg.sh` creates the DMG.
 - `./scripts/appcast-add.sh` signs/prepends the advisory to `appcast.xml`.
-- Version is defined in `src/version.h`; 0.8.61 is the current release.
+- Version is defined in `src/version.h`; 0.8.62 is the current release.
 
 ---
 
