@@ -28,7 +28,7 @@ real quick
 
 will you get banned?
 
-**probably not, everything that gets added is locally on steam, nothing is uploaded to valve, however you are still downloading the game from them, so theres always a risk, but 99.99999999999999999% they dont really care, also you wont get banned from using the onlinefix**
+**probably not, everything that gets added is locally on steam, nothing is uploaded to valve, however you are still downloading the game from them, so theres always a risk, but 99.99999999999999999% they dont really care, also you wont get banned from using the onlinefix** (be risk of family bypass, im not sure but messing with that might get you banned, however i havent tested long enough to know)
 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 real quick
