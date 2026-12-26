@@ -109,7 +109,7 @@ here are some quick credits, and thanks, not possible without chyall :)
 - @ElfariaKensington (ty for the cloudredirect port)
 - @NotProtonNot (notproton is such a fucking cool software, thank you)
 - @MathiasKowoll (MacGameFix is so so cool thanks for making that)
-- @SkillzNoLogic (idk why hes credited so much, he made the ui i supose lol)
+- @SkillzNoLogic (i woulda just stopped development if i had no one to talk to about, lmao thanks ag)
 
 thanks guys, even tho i didnt ask for permission lol
 
