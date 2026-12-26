@@ -8,7 +8,20 @@ macSteam Definitive works with the native steam app for mac. use lua games and a
 
 (if you want a beta version for every build, just download the source of the most recent commit, it gets updated every time i make a change)
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+heres a quick list of features!
 
+- adding lua games to library (achivements work perfectly, so cool)
+- cloud saves
+- notproton
+- macgamefix
+- steam family bypassing (you can play your families games at the same time as them)
+- crossover licence crack
+- complete onlinefix (archives from online-fix.me (everything works))
+- luatools fixes
+- liquid glass ui
+- store page cards
+
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 alr the rest is kinda boring heres some quick steps
 
 to add games - go on the steam store page of ur desired game, and click add to library lmao
