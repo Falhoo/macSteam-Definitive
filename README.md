@@ -31,10 +31,8 @@ will you get banned?
 **probably not, everything that gets added is locally on steam, nothing is uploaded to valve, however you are still downloading the game from them, so theres always a risk, but 99.99999999999999999% they dont really care, also you wont get banned from using the onlinefix** (be risk of family bypass, im not sure but messing with that might get you banned, however i havent tested long enough to know)
 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-real quick
-**[⬇ Download the latest version](https://github.com/Falhoo/macSteam-Definitive/releases/latest)**
 
-macSteam Definitive is a fork of [macSteam](https://github.com/crghofficial/macsteam) with NotProton, OnlineFix, MacGameFix and CloudRedirect built in, a Liquid Glass shell, and fixes and performance work on top. Credit and thanks to [Selectively11](https://github.com/crghofficial/macsteam), [NotProtonNot](https://github.com/NotProtonNot/NotProton), [MathiasKowoll](https://github.com/MathiasKowoll/MacGameFix) and [ElfariaKensington](https://github.com/ElfariaKensington).
+macSteam Definitive is a fork of [macSteam](https://github.com/crghofficial/macsteam) with NotProton, OnlineFix, MacGameFix and CloudRedirect built in, a Liquid Glass shell, and fixes and performance work on top. 
 
 > [!IMPORTANT]
 > Requires **Apple silicon** and **macOS 26 or later**. A Steam installation at `/Applications/Steam.app` is required for everything macSteam installs into Steam. 
