@@ -125,7 +125,7 @@ here are some quick credits, and thanks, not possible without chyall :)
 - @MathiasKowoll (MacGameFix is so so cool thanks for making that)
 - @SkillzNoLogic (i woulda just stopped development if i had no one to talk to about, lmao thanks ag)
 
-thanks guys, even tho i didnt ask for permission lol
+thanks guys lmao
 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 e-2.0); see `LICENSE` and the `LICENSE` files inside each component folder for details.
