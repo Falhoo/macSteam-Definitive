@@ -6,7 +6,6 @@
 
 macSteam Definitive works with the native steam app for mac. use lua games and add games directly to your library (we even have a complete onlinefix, wink wink)
 
-(if you want a beta version for every build, just download the source of the most recent commit, it gets updated every time i make a change)
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 heres a quick list of features!
 
@@ -114,6 +113,8 @@ macSteam Definitive is a fork of [macSteam](https://github.com/crghofficial/macs
 build from source
 
 run ./build.sh in terminal (cd to source directory)
+
+(if you want a beta version for every build, just download the source of the most recent commit, it gets updated every time i make a change)
 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 here are some quick credits, and thanks, not possible without chyall :)
