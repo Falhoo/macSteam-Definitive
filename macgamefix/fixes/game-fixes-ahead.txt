@@ -27,6 +27,7 @@
 # (store.steampowered.com/app/<id>).
 2916700|install-aot3-fix.sh|A.O.T. 3
 4517540|install-aot3-fix.sh|A.O.T. 3 DEMO
+1152300|install-ayesha-bridge.sh|Atelier Ayesha: The Alchemist of Dusk DX
 2835570|install-buckshot-fix.sh|Buckshot Roulette
 3669870|install-ctl-fix.sh|CONTROL Resonant
 2384580|install-dwo-bridge.sh|DYNASTY WARRIORS: ORIGINS|libxess.dll
@@ -47,6 +48,7 @@
 4115450|install-pbz-fix.sh|Phantom Blade Zero
 4084710|install-rayman-retold-fix.sh|Rayman Legends Retold
 2713000|install-resonance-fix.sh|RESONANCE: A PLAGUE TALE LEGACY
+1358700|install-sop-bridge.sh|STRANGER OF PARADISE FINAL FANTASY ORIGIN
 2584270|install-runtime-fix.sh|Mortal Shell 2|Engine/Binaries/ThirdParty/Ogg/Win64/libogg/libogg_64.dll
 2001760|install-runtime-fix.sh|Beast of Reincarnation|Engine/Binaries/ThirdParty/Ogg/Win64/libogg/libogg_64.dll
 2624870|install-runtime-fix.sh|Life is Strange: Reunion|Engine/Binaries/ThirdParty/Ogg/Win64/libogg/libogg_64.dll

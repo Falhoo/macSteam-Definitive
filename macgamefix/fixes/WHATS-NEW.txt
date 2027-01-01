@@ -3,4 +3,5 @@
 # catalog.json as "notes"; the app shows them with the update and the agent in its
 # notification. Rewrite them with every change to the fixes: what stays here is said
 # again with the next catalog. Lines that start with # are not carried.
-Installing a fix that sets launch options: the install no longer stops with "Ambiguous or malformed Steam config" when Steam keeps a very long text in its settings, such as a long set of launch options for another game. The text is now read whatever its length, and the settings are written back as they were. This was Forza Horizon 6's install in the report, and it applies to every fix that turns on NotProton rows.
+NotProton 1.3.3 brings a runner for CrossOver Preview 27.0.0.41531. The fixes for F1 25, EA SPORTS FC 27, Forza Horizon 5, Forza Horizon 6, Phantom Blade Zero and Red Dead Online now install on that runner, on Rosetta, as they did on 41428's. Before, MacGameFix said they could not be installed there.
+Forza Horizon 5 and 6 on NotProton 1.3.3: taking one game's fix out no longer removes a file the other game's fix still uses.

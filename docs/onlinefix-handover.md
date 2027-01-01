@@ -130,10 +130,11 @@ come from NotProton, so "support the newest Steam" means "ship the newest NotPro
 `build.sh` now asks GitHub for the newest release (`NP_TAG="auto"`, falling back to the pinned
 tag), a local NotProton only replaces the bundled parts when it is actually newer, and a
 version that is merely different no longer stops the build or the install. The bundled parts
-are 1.3.2, whose `Resources/detour*` bins cover Steam builds 41069, 41073, 41303 and 41428
-plus CrossOver 26.3.
+were 1.3.2 at the time of that note (now 1.3.3, which adds support for CrossOver Preview
+2026-12-23 / 27.0.0.41531); 1.3.2's `Resources/detour*` bins covered Steam builds 41069,
+41073, 41303 and 41428 plus CrossOver 26.3.
 
-Two runner details still matter in 1.3.2:
+Two runner details still matter:
 
 - `patches/notproton-run-onlinefix.patch` restores the whole-path launch parsing
   (`np_launch_exe`) so a game executable path with spaces stays intact.

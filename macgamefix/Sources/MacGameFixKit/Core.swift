@@ -1042,7 +1042,7 @@ enum CatalogKind: String, CaseIterable {
 
 enum Catalog {
     static var appVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "MacGameFixVersion") as? String ?? "2.1.3"
+        Bundle.main.object(forInfoDictionaryKey: "MacGameFixVersion") as? String ?? "2.1.4"
     }
 
     static func manifest(in dir: URL, _ kind: CatalogKind = .fixes) -> CatalogManifest? {

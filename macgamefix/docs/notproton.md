@@ -340,7 +340,10 @@ front of the script, which stays right before `%command%`, and turning the row
 off gives the options back with the script in them
 (`steam-launch-options.pl --keep`). Only that game's own script counts, at
 that path and in the double quotes its installer writes; any other program is
-refused. A game such a script was refused for before 2026-12-15 is tried once
+refused. Options that are arguments alone, such as `--launcher-skip`, are not a
+program: Steam puts them after the game's command, so the row goes in as
+`NAME=1 %command% --launcher-skip`, and turning it off gives the
+line back. A game such a script was refused for before 2026-12-15 is tried once
 more. With a catalog of fixes whose writer does not know `--keep`, from before
 that day, the two games' rows wait for a newer catalog. The variables before the script reach it and the game, since the script
 hands its own environment on. It is offered for a Steam game on one of the
@@ -465,7 +468,11 @@ One brings a runner variant and nothing else:
   (`VARIANT=audio-rate engine/build.sh`), laid into
   `~/Library/Application Support/MacGameFix/audio-rate/<side>-unix/`. Its
   descriptor names builds `27.0.0.41428` and `27.0.0.41428-fex` alone, so the
-  26.3 runner and older Previews never get it. NotProton lays each file where
+  26.3 runner and older Previews never get it. From 2026-12-24 a second variant,
+  `mgf-audio-rate-41531`, carries the same files built for CrossOver Preview
+  41531 (`mgf-winecoreaudio-41531-*.so`, into `.../MacGameFix/audio-rate-41531/`)
+  and names builds `27.0.0.41531` and `27.0.0.41531-fex`; the row names both
+  variants, and NotProton lays the one whose builds name the game's runner. NotProton lays each file where
   the runner has its folder, over a copy of the runner for a game with the row
   on: an APFS clone, so the copy costs little more than the file it replaces.
   NotProton makes one copy for each set of variants a game has on. With the

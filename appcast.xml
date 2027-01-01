@@ -5,6 +5,24 @@
     <description>Combined macSteam + NotProton releases. Add each one with scripts/appcast-add.sh.</description>
     <language>en</language>
     <item>
+      <title>Version 0.8.63</title>
+      <pubDate>Fri, 01 Jan 2027 05:33:02 GMT</pubDate>
+      <sparkle:version>0.8.63</sparkle:version>
+      <sparkle:shortVersionString>0.8.63</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<div style="white-space: pre-wrap">macSteam 0.8.63
+
+Updated NotProton and MacGameFix to their latest versions.
+
+- NotProton 1.3.3: adds support for CrossOver Preview 2026-12-23 (runner 27.0.0.41531) with updated NTDLL patching, overlay shim and compatibility checks. macSteam&#x27;s OnlineFix, nested-fix scan, whole-path launch fix and Xbox GDK runtime layer remain intact.
+- MacGameFix 2.1.4: new fixes for Atelier Ayesha: The Alchemist of Dusk DX and Stranger of Paradise Final Fantasy Origin; F1 25, EA SPORTS FC 27, Forza Horizon 5, Forza Horizon 6, Phantom Blade Zero and Red Dead Online now install on the 41531 runner; NotProton plugins (including Audio at any output rate) and Wine modules updated for CrossOver Preview 20261223 and 27.0.0.41531; updated game fix and plugin catalogs.
+- Kept macSteam&#x27;s Bluetooth link helper, MacGameFix embedding and all existing OnlineFix/GDK, LuaTools and Store/Games behavior.</div>]]></description>
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.63/macSteam-0.8.63.dmg"
+                 type="application/octet-stream"
+                 sparkle:edSignature="e70swB6Q8OqQ9agG9A/5kVSEFauE+floFxbv+Hcg9nTIjFxGE1zYJPgpx5JjnvUOlhRhv2JDBN7zAqTCg7dgDQ=="
+                 length="116290201" />
+    </item>
+    <item>
       <title>Version 0.8.62</title>
       <pubDate>Sat, 26 Dec 2026 05:17:05 GMT</pubDate>
       <sparkle:version>0.8.62</sparkle:version>

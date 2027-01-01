@@ -52,7 +52,7 @@ APP="$HERE/MacGameFix.app"
 MACOS="$APP/Contents/MacOS"
 RES="$APP/Contents/Resources"
 CACHE="${TMPDIR:-/tmp}/mgf-swift-cache"
-VERSION="2.1.3"
+VERSION="2.1.4"
 PRERELEASE_TAG=""
 # The oldest app that can use the catalogs this build writes. 2.0.0 for the fixes: from it on a
 # NotProton runner of 41303 keeps its own Wine files, and what the modules and the fixes put
@@ -346,8 +346,9 @@ while IFS= read -r n; do PLUGINS+=("$n"); done < <(/usr/bin/python3 -I - "$ROOT/
 import json, sys
 names = set()
 for p in json.load(open(sys.argv[1]))["plugins"]:
-    c = p.get("companion") or {}
-    names.update(n for n in [p.get("library"), c.get("program")] + [f["program"] for f in c.get("also", [])] if n)
+    names.update(n for n in [p.get("library")] if n)
+    for c in ([p["companion"]] if p.get("companion") else []) + p.get("companions", []):
+        names.update([c["program"]] + [f["program"] for f in c.get("also", [])])
     names.update((p.get("codecs") or {}).get("files", []))
 print("\n".join(sorted(names)))
 PY

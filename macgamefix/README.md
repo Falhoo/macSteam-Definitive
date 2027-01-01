@@ -6,6 +6,9 @@ through [NotProton](https://github.com/NotProtonNot/NotProton), the Steam Play
 tool for macOS. NotProton is the recommended way to use MacGameFix: it sets
 things up for each game, and some games work only through it.
 
+> **We are away for the holidays.** Replies to issues, new fixes and releases will
+> be back after the holidays. You can still open an issue, and we will read it then.
+
 **[Download the latest release](https://github.com/MathiasKowoll/MacGameFix/releases/latest)**
 · [Guide](https://macgamefix.app/docs) · [Report a problem](docs/reporting.md)
 
@@ -52,6 +55,7 @@ CrossOver or D3DMetal version.
 | --- | --- | --- |
 | A.O.T. 3 | Its demo's two faults; not tried on the full game, out 2026-12-09 | D3DMetal, CrossOver Preview 27; the freeze is fixed only by NotProton's Game fix row |
 | A.O.T. 3 DEMO | Menu video plays with sound, no picture; in play the picture stops while the sound goes on | D3DMetal, CrossOver Preview 27; the freeze is fixed only by NotProton's Game fix row |
+| Atelier Ayesha: The Alchemist of Dusk DX | Movies are black or skipped; not played by us | DXMT, NotProton |
 | Beast of Reincarnation | Startup video plays with sound, no picture | D3DMetal, CrossOver Preview 27 |
 | Buckshot Roulette | Square tiles of the picture flicker black; the sound crackles | Any backend: the game draws through Vulkan |
 | CONTROL Resonant | Lit rooms behind windows drawn in flat colours | D3DMetal |
@@ -83,6 +87,7 @@ CrossOver or D3DMetal version.
 | RESIDENT EVIL 2 | Crashes when a video plays | D3DMetal |
 | RESIDENT EVIL 3 | Crashes when a video plays | D3DMetal |
 | RESONANCE: A Plague Tale Legacy | "Shader Model 6.7 is not supported" | D3DMetal |
+| STRANGER OF PARADISE FINAL FANTASY ORIGIN | New Game never finishes loading, or a decoder is said to be missing; not played by us | DXMT, NotProton |
 | TMNT: Splintered Fate | Opens a window, then closes | D3DMetal |
 | The Witcher 3: Wild Hunt | Black screen at start; DLSS said to be unsupported | D3DMetal |
 | Tormented Souls 2 | Fatal error before the first frame | D3DMetal |
@@ -180,7 +185,7 @@ MacGameFix stands on other people's work. Thank you to:
   fixes, and everyone who opened an issue:
   1matiasm, 5z6pfz878h-bit, aliafridi666-cmd, AliAnam71, Anger-leleda,
   BagulDemonRules, CrushCil, doniyordevv, eliaaventuri, Finalsoar,
-  fpunch1000, HansenMulia, HarizoR, iAwoo, Kaysocco, liuyahaox,
+  fpunch1000, HansenMulia, HarizoR, iAwoo, Kaysocco, liuyahaox, Lokilittle,
   macsRnot4gaming, nevershow, oluwalonimioyepariola, produceraid, Psicojoey,
   Radek27, sibai2501, suruiij, therealbeastkaya, TimmyTurner51,
   vishaltripathi224-maker, yd5sdjt7s4-collab.

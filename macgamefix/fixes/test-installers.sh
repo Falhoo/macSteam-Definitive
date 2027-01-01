@@ -175,6 +175,52 @@ cp "$FIX/mgvf-asf-reader.dll" "$g/mgvf-asf-reader.dll"; older "$g/dinput8.dll"
 cp "$FIX/dinput8-nier.dll" "$g/dinput8.dll"
 [ "$(MGVF_BOTTLE="$pfx" st install-nier-bridge.sh "$g")" = installed ] && say ok "nier in a Steam Play prefix: the current bridge is installed" \
   || say FAIL "nier prefix: current bridge ($(MGVF_BOTTLE="$pfx" st install-nier-bridge.sh "$g"))"
+# Atelier Ayesha DX: the Strikers bridge on dinput8, with the reader, for two executables.
+g="$W/ayesha"; mkdir -p "$g"; touch "$g/Atelier_Ayesha.exe"
+cp "$FIX/dinput8-ayesha.dll" "$g/dinput8.dll"; older "$g/dinput8.dll"; touch "$g/dinput8_real.dll"
+cp "$FIX/mgvf-asf-reader.dll" "$g/mgvf-asf-reader.dll"
+[ "$(st install-ayesha-bridge.sh "$g")" = outdated ] && say ok "ayesha: an older bridge is outdated" || say FAIL "ayesha: older bridge ($(st install-ayesha-bridge.sh "$g"))"
+rm "$g/mgvf-asf-reader.dll"
+[ "$(st install-ayesha-bridge.sh "$g")" = broken ] && say ok "ayesha: a missing reader is broken" || say FAIL "ayesha: missing reader ($(st install-ayesha-bridge.sh "$g"))"
+rm -f "$g/dinput8.dll" "$g/dinput8_real.dll"
+ap="$W/ayeshapfx"; mkdir -p "$ap/drive_c/windows/system32"; touch "$ap/system.reg"
+printf 'WINE REGISTRY Version 2\n;; All keys relative to \\\\User\\\\S-1-5-21-0-0-0-1000\n\n#arch=win64\n' > "$ap/user.reg"
+cp "$FIX/dinput8-yakuza6.dll" "$ap/drive_c/windows/system32/dinput8.dll"
+ast() { MGVF_BOTTLE="$ap" st install-ayesha-bridge.sh "$g"; }
+ayesha() { MGVF_BOTTLE="$ap" /bin/bash "$FIX/install-ayesha-bridge.sh" "$g" "$@"; }
+akeys() { [ "$(/usr/bin/grep -cE '^\[Software\\\\Wine\\\\AppDefaults\\\\Atelier_Ayesha(_EN)?\.exe\\\\DllOverrides\]' "$ap/user.reg")" = 2 ] \
+  && [ "$(/usr/bin/grep -cF '"dinput8"="native,builtin"' "$ap/user.reg")" = 2 ]; }
+[ "$(ast)" = absent ] && say ok "ayesha in a Steam Play prefix: absent before" || say FAIL "ayesha prefix: absent before ($(ast))"
+ayesha > "$W/ayesha.install.log" 2>&1 && [ "$(ast)" = installed ] && cmp -s "$g/dinput8.dll" "$FIX/dinput8-ayesha.dll" \
+  && cmp -s "$g/mgvf-asf-reader.dll" "$FIX/mgvf-asf-reader.dll" && akeys \
+  && say ok "ayesha in a Steam Play prefix: the bridge, its reader and an override for each of its two executables" \
+  || say FAIL "ayesha prefix: install ($(ast)): $(tail -2 "$W/ayesha.install.log")"
+last="$(ayesha --restore 2>/dev/null | tail -1)"
+[ "$(ast)" = absent ] && ! /usr/bin/grep -qF '"dinput8"' "$ap/user.reg" && [ ! -e "$g/mgvf-asf-reader.dll" ] && [ ! -e "$g/dinput8_real.dll" ] \
+  && say ok "ayesha in a Steam Play prefix: restored, both overrides and the files gone" || say FAIL "ayesha prefix: restore ($last, $(ast))"
+# Stranger of Paradise: the same bridge and reader on dinput8, for its one executable.
+g="$W/sop"; mkdir -p "$g"; touch "$g/SOPFFO.exe"
+cp "$FIX/dinput8-sop.dll" "$g/dinput8.dll"; older "$g/dinput8.dll"; touch "$g/dinput8_real.dll"
+cp "$FIX/mgvf-asf-reader.dll" "$g/mgvf-asf-reader.dll"
+[ "$(st install-sop-bridge.sh "$g")" = outdated ] && say ok "sop: an older bridge is outdated" || say FAIL "sop: older bridge ($(st install-sop-bridge.sh "$g"))"
+rm "$g/mgvf-asf-reader.dll"
+[ "$(st install-sop-bridge.sh "$g")" = broken ] && say ok "sop: a missing reader is broken" || say FAIL "sop: missing reader ($(st install-sop-bridge.sh "$g"))"
+rm -f "$g/dinput8.dll" "$g/dinput8_real.dll"
+sp="$W/soppfx"; mkdir -p "$sp/drive_c/windows/system32"; touch "$sp/system.reg"
+printf 'WINE REGISTRY Version 2\n;; All keys relative to \\\\User\\\\S-1-5-21-0-0-0-1000\n\n#arch=win64\n' > "$sp/user.reg"
+cp "$FIX/dinput8-yakuza6.dll" "$sp/drive_c/windows/system32/dinput8.dll"
+sst() { MGVF_BOTTLE="$sp" st install-sop-bridge.sh "$g"; }
+sop() { MGVF_BOTTLE="$sp" /bin/bash "$FIX/install-sop-bridge.sh" "$g" "$@"; }
+skeys() { [ "$(/usr/bin/grep -cE '^\[Software\\\\Wine\\\\AppDefaults\\\\SOPFFO\.exe\\\\DllOverrides\]' "$sp/user.reg")" = 1 ] \
+  && [ "$(/usr/bin/grep -cF '"dinput8"="native,builtin"' "$sp/user.reg")" = 1 ]; }
+[ "$(sst)" = absent ] && say ok "sop in a Steam Play prefix: absent before" || say FAIL "sop prefix: absent before ($(sst))"
+sop > "$W/sop.install.log" 2>&1 && [ "$(sst)" = installed ] && cmp -s "$g/dinput8.dll" "$FIX/dinput8-sop.dll" \
+  && cmp -s "$g/mgvf-asf-reader.dll" "$FIX/mgvf-asf-reader.dll" && skeys \
+  && say ok "sop in a Steam Play prefix: the bridge, its reader and an override for its executable" \
+  || say FAIL "sop prefix: install ($(sst)): $(tail -2 "$W/sop.install.log")"
+last="$(sop --restore 2>/dev/null | tail -1)"
+[ "$(sst)" = absent ] && ! /usr/bin/grep -qF '"dinput8"' "$sp/user.reg" && [ ! -e "$g/mgvf-asf-reader.dll" ] && [ ! -e "$g/dinput8_real.dll" ] \
+  && say ok "sop in a Steam Play prefix: restored, the override and the files gone" || say FAIL "sop prefix: restore ($last, $(sst))"
 g="$W/yakuza6"; mkdir -p "$g"; touch "$g/Yakuza6.exe"
 cp "$FIX/dinput8-yakuza6.dll" "$g/dinput8.dll"; older "$g/dinput8.dll"; touch "$g/dinput8_real.dll"
 [ "$(st install-yakuza6-fix.sh "$g")" = outdated ] && say ok "yakuza6: an older fix is outdated" || say FAIL "yakuza6: older fix ($(st install-yakuza6-fix.sh "$g"))"
@@ -322,7 +368,7 @@ mv "$rw32.away" "$rw32"
 printf '27.0.0.41303-fex\nCrossOver Preview 27.0.0.41303 - FEX\n' > "$rc/notproton-build"
 rout="$(rdo --status 2>&1)"
 [ "$(rdost)" = blocked ] && ! rdo > /dev/null 2>&1 && [ "$(cat "$rvdf")" = "$rvdf0" ] \
-  && case "$rout" in *"Why: Needs NotProton's runner for CrossOver Preview 41428 or 41303 on Rosetta; the game runs on the one for CrossOver 27.0.0.41303 (FEX). Choose the Rosetta 41428 runner for the game in NotProton, start the game once, then Scan again."*) true ;; *) false ;; esac \
+  && case "$rout" in *"Why: Needs NotProton's runner for CrossOver Preview 41531, 41428 or 41303 on Rosetta; the game runs on the one for CrossOver 27.0.0.41303 (FEX). Choose the Rosetta 41428 runner for the game in NotProton, start the game once, then Scan again."*) true ;; *) false ;; esac \
   && say ok "rdo: the FEX side is blocked, says which runner it needs and what to do, and is refused" || say FAIL "rdo: FEX ($(rdost)): $rout"
 # 41428's runner on Rosetta: its own win32u.so and a variant for that build.
 rw32n="$rfix/engine-27.0.0.41428-x86_64-unix-win32u.so"; echo "ours win32u.so, 41428" > "$rw32n"
@@ -758,7 +804,7 @@ npbzr > /dev/null 2>&1; [ "$(npstr)" = installed ] && [ "$(cat "$nshared")" = "$
 # no NotProton in Steam loaded a Windows DLL from a row, and Steam Play's prefix above has no NotProton: the
 # fix read installed without it, and each install said that it is not put in.
 npraw="$nplug/mgf-game-fixes/4115450"
-/usr/bin/grep -qx "note: the raw-input fix is not put in here: only NotProton's Game fix row loads it, and it goes in with the Engine fixes row: on NotProton's 41303 or 41428 runner on Rosetta, with its plugin host" "$W/pbz.install.log" \
+/usr/bin/grep -qx "note: the raw-input fix is not put in here: only NotProton's Game fix row loads it, and it goes in with the Engine fixes row: on NotProton's 41303, 41428 or 41531 runner on Rosetta, with its plugin host" "$W/pbz.install.log" \
   && /usr/bin/grep -qx 'note: the raw-input fix is not put in here: the NotProton in Steam does not load a Windows DLL from a row: update NotProton' "$W/pbzrows.install.log" \
   && [ ! -e "$nplug/mgf-game-fixes" ] && [ ! -e "$nplug/mgf-game-fixes.dll" ] && ! /usr/bin/grep -q NOTPROTON_MGF_GAME_FIX "$nvdf" \
   && say ok "pbz: where no Game fix row can load it the raw-input fix stays out, the install says so, and the fix reads installed" \
@@ -871,7 +917,7 @@ rm -f "$nconfig"
 # out and says why, and the restore still takes its folder, the loader and the Game fix row out.
 printf '27.0.0.41073-fex\nCrossOver Preview 27.0.0.41073 - Rosetta\n' > "$npc/compatdata/4115450/notproton-build"
 npbzr > "$W/pbzraw.5.log" 2>&1 && [ "$(npstr)" = installed ] && [ -f "$npraw/fix.txt" ] \
-  && /usr/bin/grep -qx "note: the raw-input fix is not put in here: only NotProton's Game fix row loads it, and it goes in with the Engine fixes row: on NotProton's 41303 or 41428 runner on Rosetta, with its plugin host" "$W/pbzraw.5.log" \
+  && /usr/bin/grep -qx "note: the raw-input fix is not put in here: only NotProton's Game fix row loads it, and it goes in with the Engine fixes row: on NotProton's 41303, 41428 or 41531 runner on Rosetta, with its plugin host" "$W/pbzraw.5.log" \
   && last="$(npbzr --restore 2>/dev/null | tail -1)" && [ "$last" = restored ] && [ "$(npstr)" = absent ] && [ "$(cat "$nvdf")" = "$nvdf0" ] \
   && [ ! -e "$nplug/mgf-game-fixes" ] && [ ! -e "$nplug/mgf-game-fixes.dll" ] && [ ! -e "$nplug/mgf-4115450.uses" ] && [ ! -e "$nplug/mgf-shared.conf" ] \
   && say ok "pbz moved off the 41303 Rosetta runner: the install says the raw-input fix is not put in, and the restore still takes its folder and the loader out" \
@@ -1130,7 +1176,7 @@ case "$(npwst)" in *"way: plugin|installed|") true ;; *) false ;; esac && /usr/b
   && ! /usr/bin/grep -q 'native,builtin' "$npfx/user.reg" && ! /usr/bin/grep -q '^# shared rows' "$nplug/mgf-4115450.conf" && ! /usr/bin/grep -q 'NOTPROTON_MGF_ENGINE' "$nvdf" \
   && /usr/bin/grep -q 'note: this runner.s ntdll.so does not read WINE_ROSETTA_CPUID7_OR' "$W/pbzway.3.log" \
   && [ ! -e "$nprow/fix.txt" ] && [ ! -e "$nprow/mgf-rawinput-fix.dll" ] && ! /usr/bin/grep -q 'NOTPROTON_MGF_GAME_FIX' "$nvdf" \
-  && /usr/bin/grep -qx "note: the raw-input fix is not put in here: only NotProton's Game fix row loads it, and it goes in with the Engine fixes row: on NotProton's 41303 or 41428 runner on Rosetta, with its plugin host" "$W/pbzway.3.log" \
+  && /usr/bin/grep -qx "note: the raw-input fix is not put in here: only NotProton's Game fix row loads it, and it goes in with the Engine fixes row: on NotProton's 41303, 41428 or 41531 runner on Rosetta, with its plugin host" "$W/pbzway.3.log" \
   && say ok "pbz by its row on 41073: the CPUID value for PBZ.exe in the registry, no Engine fixes row nor raw-input fix, and the notes that the runner's ntdll.so must read it and why the raw-input fix is not put in" \
   || say FAIL "pbz by its row on 41073 ($(npwst), $(tail -3 "$W/pbzway.3.log" | tr '\n' '|'))"
 MGVF_STEAM_RUNNING=0 HOME="$nhome" MGVF_BOTTLE="$npfx" /bin/bash -c '. "$0/bottles.sh"; user_reg_edit "$1" delete "Software\\Wine\\AppDefaults\\PBZ.exe\\Environment" "WINE_ROSETTA_CPUID7_OR"' "$npc/fixes" "$npfx"
@@ -1458,7 +1504,7 @@ mv "$fsteam/config/loginusers.vdf.away" "$fsteam/config/loginusers.vdf"
 # The FEX side and a CrossOver bottle are blocked, with what to do: no catalog brings either.
 printf '27.0.0.41303-fex\nCrossOver 2026 11 11-ARM64 - FEX\n' > "$fc/compatdata/3059520/notproton-build"
 fout="$(f1 --status 2>&1)"
-[ "$(f1st)" = blocked ] && case "$fout" in *"Why: Needs NotProton's runner for CrossOver Preview 41428 or 41303 on Rosetta; the game runs on the one for CrossOver 27.0.0.41303 (FEX). Choose the Rosetta 41428 runner for the game in NotProton, start the game once, then Scan again."*) true ;; *) false ;; esac \
+[ "$(f1st)" = blocked ] && case "$fout" in *"Why: Needs NotProton's runner for CrossOver Preview 41531, 41428 or 41303 on Rosetta; the game runs on the one for CrossOver 27.0.0.41303 (FEX). Choose the Rosetta 41428 runner for the game in NotProton, start the game once, then Scan again."*) true ;; *) false ;; esac \
   && say ok "f1 25 in NotProton: the FEX side is blocked, and says which runner it needs and what to do" || say FAIL "f1 25: FEX ($(f1st)): $fout"
 printf '27.0.0.41303-fex\nCrossOver 2026 11 11-ARM64 - Rosetta\n' > "$fc/compatdata/3059520/notproton-build"
 # The play script, with a tool that only says what it was given: the rows are variables in its
@@ -1745,7 +1791,7 @@ MGVF_NOTPROTON_GROUPS=1 e1 --restore > "$W/fc27.restore.log" 2>&1
 # What stops it is blocked, with what to do on its "Why:" line: no catalog brings any of it.
 printf '27.0.0.41303-fex\nCrossOver 2026 11 11-ARM64 - FEX\n' > "$ec/compatdata/4080220/notproton-build"
 eout="$(e1 --status 2>&1)"
-[ "$(e1st)" = blocked ] && case "$eout" in *"Why: Needs NotProton's runner for CrossOver Preview 41428 or 41303 on Rosetta; the game runs on the one for CrossOver 27.0.0.41303 (FEX). Choose the Rosetta 41428 runner for the game in NotProton, start the game once, then Scan again."*) true ;; *) false ;; esac \
+[ "$(e1st)" = blocked ] && case "$eout" in *"Why: Needs NotProton's runner for CrossOver Preview 41531, 41428 or 41303 on Rosetta; the game runs on the one for CrossOver 27.0.0.41303 (FEX). Choose the Rosetta 41428 runner for the game in NotProton, start the game once, then Scan again."*) true ;; *) false ;; esac \
   && say ok "fc 27: the FEX side is blocked, and says which runner it needs and what to do" || say FAIL "fc 27: FEX ($(e1st)): $eout"
 printf '27.0.0.41303-fex\nCrossOver 2026 11 11-ARM64 - Rosetta\n' > "$ec/compatdata/4080220/notproton-build"
 touch "$epfx/cxbottle.conf"; eout="$(e1 --status 2>&1)"
@@ -2513,6 +2559,17 @@ printf 'another file\n' > "$f6cw/apd12.dll"
   && [ "$(f6st)" = absent ] && [ ! -e "$f6run/lib/wine/x86_64-windows/apd12.dll" ] && [ "$(cat "$f6cw/apd12.dll")" = "another file" ] \
   && say ok "fh6 on a fake prefix: a copy with another apd12.dll stops the install before anything changes" || say FAIL "fh6: a copy with another file ($(f6st), $(tail -2 "$f6/copy-other.log" | tr '\n' ' '))"
 rm -rf "${f6copy%/CrossOver}"
+# NotProton 1.3.3's copy for a game (launchers/<app id>/runner) links every lib/wine folder but
+# <arch>-unix to the runner's, so its x86_64-windows is the runner's own. Restoring FH6 while FH5
+# still owns the carrier leaves the runner's apd12.dll in place.
+f6clw="$f6clone/lib/wine/x86_64-windows"; f6rw="$f6run/lib/wine/x86_64-windows"
+mv "$f6clw" "$f6/clone-x86_64-windows"; ln -s "$f6rw" "$f6clw"
+f6do --install > "$f6/linked.log" 2>&1 && [ "$(f6st)" = installed ] && printf 'owner=/another/prefix\n' > "$f6rw/.mgf-fh5-d3d12-owners" \
+  && f6do --restore > "$f6/linked-restore.log" 2>&1 && [ -f "$f6rw/apd12.dll" ] && [ -L "$f6run/lib/wine/x86_64-unix/apd12.so" ] \
+  && say ok "fh6 on a fake prefix: a game copy that links the runner's folder keeps the carrier FH5 still owns" \
+  || say FAIL "fh6: a linked game copy ($(f6st), $([ -f "$f6rw/apd12.dll" ] && echo kept || echo deleted), $(tail -2 "$f6/linked-restore.log" | tr '\n' ' '))"
+rm -f "$f6rw/.mgf-fh5-d3d12-owners" "$f6rw/apd12.dll" "$f6run/lib/wine/x86_64-unix/apd12.so" "$f6clw"; mv "$f6/clone-x86_64-windows" "$f6clw"
+[ "$(f6st)" = absent ] && say ok "fh6 on a fake prefix: once FH5 lets the carrier go too, nothing of the fix is left" || say FAIL "fh6: after the linked copy ($(f6st))"
 
 # The priority plugin: an earlier MacGameFix build is replaced by the one beside the installer,
 # a user's own is kept. The fixture's "earlier build" is a fake whose hash stands for 28315251.
@@ -3437,6 +3494,8 @@ rowonly() { # <label> <installer> <app id> <install dir> <exe> <proxy> <fix.txt'
 rowonly kh install-kh-bridge.sh 990010 "KINGDOM HEARTS" "KINGDOM HEARTS HD 1.5+2.5 Launcher.exe" dinput8-kh.dll "KINGDOM HEARTS Dream Drop Distance.exe,KINGDOM HEARTS HD 2.8 Launcher.exe,KINGDOM HEARTS FINAL MIX.exe,KINGDOM HEARTS Re_Chain of Memories.exe,KINGDOM HEARTS II FINAL MIX.exe,KINGDOM HEARTS Birth by Sleep FINAL MIX.exe,KINGDOM HEARTS Theater.exe,KINGDOM HEARTS HD 1.5+2.5 Launcher.exe"
 rowonly nier install-nier-bridge.sh 990011 "NieR Replicant" "NieR Replicant ver.1.22474487139.exe" dinput8-nier.dll "NieR Replicant ver.1.22474487139.exe"
 rowonly yakuza6 install-yakuza6-fix.sh 990040 "Yakuza 6" "Yakuza6.exe" dinput8-yakuza6.dll "Yakuza6.exe"
+rowonly ayesha install-ayesha-bridge.sh 990041 "Atelier Ayesha DX" "Atelier_Ayesha.exe" dinput8-ayesha.dll "Atelier_Ayesha.exe,Atelier_Ayesha_EN.exe"
+rowonly sop install-sop-bridge.sh 990042 "STRANGER OF PARADISE FINAL FANTASY ORIGIN" "SOPFFO.exe" dinput8-sop.dll "SOPFFO.exe"
 # NieR by the row where MacGameFix's Video codecs row can load and is on for the game: the reader stays out. Where the
 # row is switched off, or under NotProton's CrossOver 26 tool, whose GStreamer loads none of the row's plugins, it is back.
 ncg="$gl/common/NieR Replicant"; ncd="$gplug/mgf-game-fixes/990011"
@@ -4020,7 +4079,7 @@ for ahcase in loader host; do
   if [ "$ahcase" = loader ]; then printf 'MZ another loader' > "$ahdp/mgf-game-fixes.dll"
     ahwhy="note: the raw-input fix is not put in here: NotProton's plugins folder has an mgf-game-fixes.dll that MacGameFix did not ship"
   else mv "$ahdh/Library/Application Support/notproton/plugin-host.dylib" "$ahd/plugin-host.dylib.aside"
-    ahwhy="note: the raw-input fix is not put in here: only NotProton's Game fix row loads it, and it goes in with the Engine fixes row: on NotProton's 41303 or 41428 runner on Rosetta, with its plugin host"; fi
+    ahwhy="note: the raw-input fix is not put in here: only NotProton's Game fix row loads it, and it goes in with the Engine fixes row: on NotProton's 41303, 41428 or 41531 runner on Rosetta, with its plugin host"; fi
   ahout="$(ahdfull --install 2>&1)" && ahrc=0 || ahrc=$?
   [ "$ahrc" = 0 ] && [ "$(printf '%s\n' "$ahout" | tail -1)" = installed ] && printf '%s\n' "$ahout" | /usr/bin/grep -qxF "$ahwhy" \
     && [ "$(ahdfull --status 2>/dev/null | tail -1)" = installed ] && [ -f "$ahdpz/row.template" ] && [ ! -e "$ahdpz/fix.txt" ] && [ ! -e "$ahdpz/mgf-rawinput-fix.dll" ] \
@@ -4096,9 +4155,9 @@ fix = pathlib.Path(sys.argv[1])
 plugins = [p for p in json.load(open(fix / "notproton-plugins.json"))["plugins"] if p["id"] == "NOTPROTON_MGF_PIPELINE_CACHE"]
 assert len(plugins) == 1
 p = plugins[0]
-assert p["library"] == "notproton-rosetta-pipeline-cache.dylib" and p["version"] == "1.0.0" and p["label"] == "Pipeline cache"
+assert p["library"] == "notproton-rosetta-pipeline-cache.dylib" and p["version"] == "1.0.1" and p["label"] == "Pipeline cache"
 assert [r for r in p["rest"] if r.startswith("tools")] == ["tools = notproton-fex-rosetta*", "tools = notproton-preview*"]
-assert "notproton" not in p.get("worksWith", {}) and p.get("worksWith", {}).get("crossover") == ["27.0.0.41303", "27.0.0.41428"]
+assert "notproton" not in p.get("worksWith", {}) and p.get("worksWith", {}).get("crossover") == ["27.0.0.41303", "27.0.0.41428", "27.0.0.41531"]
 assert p["description"].count(".") == 1 and "not on D3DMetal are not helped" in p["description"]
 rows = json.load(open(fix / "notproton-rows.json"))["games"]
 on = sorted(g["appid"] for g in rows if "NOTPROTON_MGF_PIPELINE_CACHE" in g["rows"])
@@ -4107,5 +4166,8 @@ for t in list(fix.glob("np-plugin-*.conf")):
     assert "PIPELINE_CACHE" not in t.read_text() and "pipeline-cache" not in t.read_text(), t
 assert b"NOTPROTON_ROSETTA_PIPELINE_CACHE_FULL" in (fix / "notproton-rosetta-pipeline-cache.dylib").read_bytes()
 PYPC
+
+# Steam's launch options, on settings of the test's own (steam-launch-options.pl).
+slo="$(/usr/bin/python3 "$FIX/test-steam-launch-options.py" 2>&1)" && say ok "Steam's launch options: put in, read and given back" || { say FAIL "Steam's launch options"; printf '%s\n' "$slo" | tail -n 5; }
 
 if [ "$fails" = 0 ]; then echo "==> every installer: installed, outdated, updated, restored; Cyberpunk 2077's app patched, signed and put back"; else echo "==> $fails failed"; exit 1; fi
