@@ -7,7 +7,6 @@
 // then quits Steam through its own `steam://exit` (as the menu does, so the client
 // writes its cache on the way out), starts it again and comes back to that page.
 
-import AppKit
 import Foundation
 
 enum SteamRestarter {
@@ -230,37 +229,10 @@ enum SteamRestarter {
         return false
     }
 
-    /// Opens a game's library page when the request comes from Steam's own
-    /// store page. That page only exists inside a running Steam client, so the
-    /// bridge must not probe for or try to launch the client first.
-    @discardableResult
-    static func openLibraryFromSteamStore(appID: Int, name: String = "") async -> Bool {
-        await openLibrary(
-            appID: appID, name: name,
-            isSteamRunning: { true },
-            launchSteam: { false },
-            showPage: { await show(appID: appID, name: name, phase: "open library") },
-            fallback: { url in Subprocess.run("/usr/bin/open", [url]).code == 0 })
-    }
-
     /// Whether the Steam client is running right now. Opening a game's library
     /// page after adding only needs Steam up so its live UI can show the page.
-    ///
-    /// The store bridge is a child of Steam, and `pgrep` there can miss the
-    /// client it was started by, which sent "Open in Library" into a 180-second
-    /// launch wait. Launch Services sees the running app from both processes, so
-    /// ask it first and keep pgrep only as a fallback.
     static func steamIsRunning() -> Bool {
-        if !NSRunningApplication.runningApplications(withBundleIdentifier: "com.valvesoftware.steam").isEmpty {
-            return true
-        }
-        if NSWorkspace.shared.runningApplications.contains(where: {
-            $0.bundleIdentifier == "com.valvesoftware.steam"
-                || $0.executableURL?.lastPathComponent == "steam_osx"
-        }) {
-            return true
-        }
-        return Subprocess.run("/usr/bin/pgrep", ["-x", "steam_osx"]).code == 0
+        Subprocess.run("/usr/bin/pgrep", ["-x", "steam_osx"]).code == 0
     }
 
     private static func waitForExit(seconds: TimeInterval) async -> Bool {

@@ -513,7 +513,7 @@ private final class HubcapStorePage {
                 response = ["restarting": true]
                 restartAfter = { await SteamRestarter.restartOnly() }
             case "open-library":
-                let opened = await SteamRestarter.openLibraryFromSteamStore(
+                let opened = await SteamRestarter.openLibrary(
                     appID: request.appID, name: request.name ?? "")
                 response = opened ? ["opened": true]
                     : ["error": "Steam did not open the game's library page."]
