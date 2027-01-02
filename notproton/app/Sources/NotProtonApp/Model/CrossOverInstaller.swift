@@ -15,6 +15,47 @@ public enum CrossOverInstaller {
     /// newest Preview first and falling back to the newest stable release.
     public static let defaultVersion = "latest"
 
+    /// Skip Preview and install the newest stable release, with no sign-in.
+    public static let stableVersion = "stable"
+
+    /// What the channel prompt asks for.
+    public enum Channel: Sendable {
+        case preview
+        case stable
+    }
+
+    public static func version(for channel: Channel) -> String {
+        switch channel {
+        case .preview: defaultVersion
+        case .stable: stableVersion
+        }
+    }
+
+    /// Asks whether to install CrossOver Preview (which needs a CodeWeavers
+    /// sign-in) or the normal stable release.
+    @MainActor
+    public static func askChannel(present: Bool) -> Channel? {
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = present
+            ? String(localized: "Install CrossOver Preview or Normal CrossOver?")
+            : String(localized: "Which CrossOver should macSteam install?")
+        alert.informativeText = String(
+            localized: "CrossOver Preview is the newest build and requires a CodeWeavers sign-in. Normal CrossOver installs the latest stable release without a sign-in."
+        )
+        alert.addButton(withTitle: String(localized: "Install Preview…"))
+        alert.addButton(withTitle: String(localized: "Install Normal Version…"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            return .preview
+        case .alertSecondButtonReturn:
+            return .stable
+        default:
+            return nil
+        }
+    }
+
     public static let target = URL(filePath: "/Applications/CrossOver.app", directoryHint: .isDirectory)
     public static let previewTarget = URL(
         filePath: "/Applications/CrossOver Preview.app", directoryHint: .isDirectory
@@ -47,6 +88,66 @@ public enum CrossOverInstaller {
         }) else { return nil }
         let parts = newest.bundleVersion.split(separator: ".").prefix(3)
         return parts.count == 3 ? parts.joined(separator: ".") : newest.releaseVersion
+    }
+
+    /// Folders a user-downloaded Preview archive may be sitting in, besides the
+    /// installer's own download folder (`~/cracks`).
+    public static var previewArchiveDirectories: [URL] {
+        let fm = FileManager.default
+        var dirs: [URL] = []
+        for directory in [
+            fm.urls(for: .downloadsDirectory, in: .userDomainMask).first,
+            fm.urls(for: .desktopDirectory, in: .userDomainMask).first,
+            fm.urls(for: .documentDirectory, in: .userDomainMask).first,
+        ] {
+            if let directory { dirs.append(directory) }
+        }
+        dirs.append(fm.homeDirectoryForCurrentUser.appending(path: "cracks", directoryHint: .isDirectory))
+        return dirs
+    }
+
+    /// The best Preview zip already on disk: newest build date, ARM64/FEX ahead
+    /// of the standard branch, then the most recently modified file. This is
+    /// what lets a manually downloaded Preview archive install without sign-in.
+    public static func localPreviewArchive(in directories: [URL] = previewArchiveDirectories) -> URL? {
+        let fm = FileManager.default
+        var best: (url: URL, date: Int, arm: Int, modified: Date)?
+        for directory in directories {
+            let names = (try? fm.contentsOfDirectory(atPath: directory.path)) ?? []
+            for name in names {
+                let lower = name.lowercased()
+                guard lower.hasSuffix(".zip"),
+                      lower.contains("crossover-preview"),
+                      !lower.hasSuffix(".part")
+                else { continue }
+                let url = directory.appending(path: name)
+                var isDirectory: ObjCBool = false
+                guard fm.fileExists(atPath: url.path, isDirectory: &isDirectory), !isDirectory.boolValue
+                else { continue }
+                let attributes = (try? fm.attributesOfItem(atPath: url.path)) ?? [:]
+                let size = (attributes[.size] as? NSNumber)?.int64Value ?? 0
+                guard size > 0 else { continue }
+                let date = Self.newestDate(in: lower)
+                let arm = (lower.contains("arm64") || lower.contains("aarch64")) ? 1 : 0
+                let modified = (attributes[.modificationDate] as? Date) ?? .distantPast
+                let better = best.map { current in
+                    if date != current.date { return date > current.date }
+                    if arm != current.arm { return arm > current.arm }
+                    return modified > current.modified
+                } ?? true
+                if better { best = (url, date, arm, modified) }
+            }
+        }
+        return best?.url
+    }
+
+    private static func newestDate(in text: String) -> Int {
+        guard let regex = try? NSRegularExpression(pattern: "20[0-9]{6}") else { return 0 }
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        return regex.matches(in: text, range: range).compactMap { match -> Int? in
+            guard let found = Range(match.range, in: text) else { return nil }
+            return Int(text[found])
+        }.max() ?? 0
     }
 
     /// The app in /Applications that the last install or activation touched.
@@ -159,12 +260,40 @@ public enum CrossOverInstaller {
     ) async throws -> Outcome {
         let wanted = version.trimmingCharacters(in: .whitespacesAndNewlines)
         var arguments: [String] = []
-        if wanted.isEmpty
+        var cookieFile: URL?
+        defer {
+            if let cookieFile { try? FileManager.default.removeItem(at: cookieFile) }
+        }
+        if wanted.caseInsensitiveCompare(stableVersion) == .orderedSame
+            || wanted.caseInsensitiveCompare("normal") == .orderedSame
+        {
+            arguments = ["--stable"]
+        } else if wanted.isEmpty
             || wanted.caseInsensitiveCompare(defaultVersion) == .orderedSame
             || wanted.caseInsensitiveCompare("latest") == .orderedSame
         {
             if let preview = latestPreview {
                 arguments = ["--preview", preview.date]
+                if let local = localPreviewArchive() {
+                    arguments += ["--preview-zip", local.path(percentEncoded: false)]
+                } else {
+                    // CodeWeavers gates Preview Center downloads behind a
+                    // signed-in account. Reuse the app's persistent WKWebView
+                    // session; if the user closes the sign-in window, the script
+                    // falls back to the latest stable release.
+                    let file = FileManager.default.temporaryDirectory
+                        .appending(
+                            path: "macsteam-codeweavers-cookies-\(UUID().uuidString).txt"
+                        )
+                    phase(String(localized: "Sign in to CodeWeavers to download CrossOver Preview…"))
+                    if let previewURL = await CodeWeaversPreviewAuth.signIn(
+                        cookieFile: file, preferredDate: preview.date
+                    ) {
+                        cookieFile = file
+                        arguments += ["--preview-cookie-file", file.path(percentEncoded: false)]
+                        arguments += ["--preview-url", previewURL.absoluteString]
+                    }
+                }
             }
         } else {
             arguments = ["-v", wanted]

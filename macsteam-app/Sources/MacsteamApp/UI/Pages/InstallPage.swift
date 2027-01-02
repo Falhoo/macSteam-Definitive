@@ -23,7 +23,7 @@ final class InstallModel: ObservableObject {
     /// The CrossOver offer, while the sheet that warns about it is up.
     @Published var crossOverOffer: CrossOverOffer?
 
-    private var crossOverAnswers: CheckedContinuation<Bool, Never>?
+    private var crossOverAnswers: CheckedContinuation<CrossOverInstaller.Channel?, Never>?
     private var progressToken = 0
 
     private var bundledDylib: URL? {
@@ -168,8 +168,8 @@ final class InstallModel: ObservableObject {
                 "There is already \($0.deletingPathExtension().lastPathComponent) on this Mac. macSteam "
                     + "installs vanilla CrossOver beside it and leaves that copy alone."
             }
-            guard await askCrossOver(nearby: nearby) else { return }
-            await runCrossOverDownload()
+            guard let channel = await askCrossOver(nearby: nearby) else { return }
+            await runCrossOverDownload(channel: channel)
             guard CrossOverCrack.isInstalled(CrossOverCrack.locate()) else {
                 refresh()
                 if confirm("CrossOver could not be installed",
@@ -185,22 +185,23 @@ final class InstallModel: ObservableObject {
     }
 
     /// The warning screen, and its answer: the sheet says what CrossOver is for and
-    /// that a licence is still what buys it, before anything is downloaded.
-    private func askCrossOver(nearby: String?) async -> Bool {
+    /// that a licence is still what buys it, then asks Preview or Normal before
+    /// anything is downloaded.
+    private func askCrossOver(nearby: String?) async -> CrossOverInstaller.Channel? {
         await withCheckedContinuation { continuation in
             crossOverAnswers = continuation
-            crossOverOffer = CrossOverOffer(nearby: nearby) { [weak self] yes in
-                self?.answerCrossOver(yes)
+            crossOverOffer = CrossOverOffer(nearby: nearby) { [weak self] channel in
+                self?.answerCrossOver(channel)
             }
         }
     }
 
-    /// The sheet's answer, once: a dismissed sheet is a no.
-    func answerCrossOver(_ yes: Bool) {
+    /// The sheet's answer, once: a dismissed sheet is a cancel.
+    func answerCrossOver(_ channel: CrossOverInstaller.Channel?) {
         guard let waiting = crossOverAnswers else { return }
         crossOverAnswers = nil
         crossOverOffer = nil
-        waiting.resume(returning: yes)
+        waiting.resume(returning: channel)
     }
 
     /// CrossOver's own steps are async: the download is a progress-reporting wait, and
@@ -219,11 +220,14 @@ final class InstallModel: ObservableObject {
         refresh()
     }
 
-    private func runCrossOverDownload() async {
+    private func runCrossOverDownload(channel: CrossOverInstaller.Channel) async {
+        let version = CrossOverInstaller.version(for: channel)
         setWorking("Downloading CrossOver…",
-                   detail: "About 700 MB from CodeWeavers. This takes a few minutes.")
+                   detail: channel == .preview
+                       ? "CrossOver Preview requires a CodeWeavers sign-in. This takes a few minutes."
+                       : "Latest stable CrossOver from CodeWeavers. This takes a few minutes.")
         do {
-            try await CrossOverCrack.install { message in
+            try await CrossOverCrack.install(version: version) { message in
                 Task { @MainActor in self.detail = message }
             }
         } catch {
@@ -257,6 +261,8 @@ final class InstallModel: ObservableObject {
             return
         }
 
+        guard let channel = CrossOverInstaller.askChannel(present: present) else { return }
+        let version = CrossOverInstaller.version(for: channel)
         Task { @MainActor in
             switch CrossOverCrack.locate() {
             case .unactivated(let app):
@@ -270,9 +276,11 @@ final class InstallModel: ObservableObject {
                 }
             case .installed, .missing:
                 setWorking("Installing CrossOver…",
-                           detail: "About 700 MB from CodeWeavers. This takes a few minutes.")
+                           detail: channel == .preview
+                               ? "CrossOver Preview requires a CodeWeavers sign-in."
+                               : "Latest stable CrossOver from CodeWeavers. This takes a few minutes.")
                 do {
-                    _ = try await CrossOverInstaller.install { message in
+                    _ = try await CrossOverInstaller.install(version: version) { message in
                         Task { @MainActor in self.detail = message }
                     }
                 } catch {
@@ -477,7 +485,7 @@ struct InstallPage: View {
                 .disabled(model.isBusy || !model.canInstall)
         }
         .onAppear { model.refresh() }
-        .sheet(item: $model.crossOverOffer, onDismiss: { model.answerCrossOver(false) }) { offer in
+        .sheet(item: $model.crossOverOffer, onDismiss: { model.answerCrossOver(nil) }) { offer in
             CrossOverInstallSheet(offer: offer)
         }
     }

@@ -329,8 +329,8 @@ final class SystemStatus {
         await refresh()
     }
 
-    /// Downloads the latest CrossOver from CodeWeavers (Preview first when
-    /// available, otherwise the newest stable release) and installs it into
+    /// Asks whether to install CrossOver Preview or the normal stable release,
+    /// downloads the chosen one from CodeWeavers, and installs it into
     /// /Applications. The bundled script does the work; macOS asks for the
     /// administrator password once, when it starts.
     func installCrossOver() async {
@@ -363,8 +363,10 @@ final class SystemStatus {
             return
         }
 
+        guard let channel = CrossOverInstaller.askChannel(present: present) else { return }
+        let version = CrossOverInstaller.version(for: channel)
         await perform(from: String(localized: "Installing CrossOver…")) { progress in
-            let outcome = try await CrossOverInstaller.install { label in
+            let outcome = try await CrossOverInstaller.install(version: version) { label in
                 progress(label)
             }
             switch outcome {

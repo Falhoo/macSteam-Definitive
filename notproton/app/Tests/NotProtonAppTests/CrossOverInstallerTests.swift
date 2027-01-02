@@ -31,6 +31,38 @@ struct CrossOverInstallerTests {
         #expect(script.contains("CrossOver*.app"))
         #expect(script.contains("CrossOver Preview.app"))
         #expect(script.contains("--fallback-version"))
+        #expect(script.contains("--preview-cookie-file"))
+        #expect(script.contains("--preview-url"))
+        #expect(script.contains("--stable"))
+        #expect(script.contains("crossover-preview-arm64-$PREVIEW_DATE.zip"))
+        #expect(script.contains("discover_preview_url"))
+    }
+
+    @Test("Normal CrossOver and Preview map to separate channels")
+    func channelVersionsAreDistinct() {
+        #expect(CrossOverInstaller.stableVersion == "stable")
+        #expect(CrossOverInstaller.version(for: .preview) == CrossOverInstaller.defaultVersion)
+        #expect(CrossOverInstaller.version(for: .stable) == CrossOverInstaller.stableVersion)
+    }
+
+    @Test("A locally downloaded Preview archive is picked without signing in")
+    func localPreviewArchiveIsSelected() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appending(path: "preview-archive-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        func put(_ name: String) throws {
+            try Data("preview".utf8).write(to: root.appending(path: name))
+        }
+        try put("crossover-preview-20261211.zip")
+        try put("crossover-preview-20261223.zip")
+        try put("crossover-preview-arm64-20261223.zip")
+        try put("crossover-preview-arm64-20261223.zip.part")
+        try put("unrelated.zip")
+
+        let found = try #require(CrossOverInstaller.localPreviewArchive(in: [root]))
+        #expect(found.lastPathComponent == "crossover-preview-arm64-20261223.zip")
     }
 
     @Test("Latest CrossOver selection is not pinned to 26.3")

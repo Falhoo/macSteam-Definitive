@@ -15,8 +15,8 @@ struct CrossOverOffer: Identifiable {
     /// The CrossOver already on this Mac, when there is one, so the sheet can say
     /// that macSteam installs beside it.
     var nearby: String?
-    /// How the sheet answers.
-    let answer: (Bool) -> Void
+    /// How the sheet answers: Preview, Normal, or nil for Cancel.
+    let answer: (CrossOverInstaller.Channel?) -> Void
 }
 
 struct CrossOverInstallSheet: View {
@@ -32,8 +32,9 @@ struct CrossOverInstallSheet: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Install CrossOver?")
                         .font(.system(size: 22, weight: .bold, design: .rounded))
-                    Text("About 700 MB, from CodeWeavers. macSteam activates it, so there is no "
-                         + "patcher to install and no account to sign in to.")
+                    Text("About 700 MB, from CodeWeavers. macSteam activates it. Choose "
+                         + "CrossOver Preview (requires a CodeWeavers sign-in) or Normal CrossOver "
+                         + "(the latest stable release, no sign-in).")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -74,12 +75,16 @@ struct CrossOverInstallSheet: View {
                 }
                 .buttonStyle(.glass)
                 Spacer()
-                Button("Cancel") { offer.answer(false) }
+                Button("Cancel") { offer.answer(nil) }
                     .buttonStyle(.glass)
                     .keyboardShortcut(.cancelAction)
-                Button("Download CrossOver") { offer.answer(true) }
+                Button("Install Normal Version") { offer.answer(.stable) }
+                    .buttonStyle(.glass)
+                    .help("Latest stable CrossOver release — no sign-in needed.")
+                Button("Install Preview") { offer.answer(.preview) }
                     .buttonStyle(.glassProminent)
                     .keyboardShortcut(.defaultAction)
+                    .help("CrossOver Preview — requires a CodeWeavers sign-in.")
             }
         }
         .padding(24)
