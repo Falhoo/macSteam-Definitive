@@ -35,6 +35,11 @@ final class GamesModel: ObservableObject {
         self.store = store
         let library = library ?? SteamLibraryModel()
         self.library = library
+        library.updateConfiguredAppIDs(from: store.config)
+    }
+
+    func syncLibraryFilter() {
+        library.updateConfiguredAppIDs(from: store.config)
     }
 
     func show(_ tab: GamesTab) {
@@ -43,6 +48,7 @@ final class GamesModel: ObservableObject {
     }
 
     func appearing() {
+        syncLibraryFilter()
         if let asked {
             tab = asked
             self.asked = nil
@@ -82,6 +88,7 @@ struct GamesPage: View {
         .background { AppsResponderBridge(responder: apps.commandResponder) }
         .onAppear {
             apps.reloadFromStore()
+            model.syncLibraryFilter()
             library.appearing()
             installCache.refresh()
         }
@@ -89,6 +96,7 @@ struct GamesPage: View {
             installCache.refresh()
         }
         .onChange(of: apps.games) { _, games in
+            model.syncLibraryFilter()
             if let selectedAppID, !games.contains(where: { $0.appID == selectedAppID }),
                !library.games.contains(where: { $0.appID == selectedAppID }) {
                 self.selectedAppID = nil
@@ -241,6 +249,7 @@ struct GamesPage: View {
             tab: model.tab,
             macGames: macCatalogGames,
             steamGames: library.games,
+            configuredIDs: SteamLibraryModel.configuredAppIDs(from: model.store.config),
             query: model.tab == .macSteamGames ? "" : catalogQuery)
     }
 
@@ -485,9 +494,9 @@ struct GamesPage: View {
                 AchievementLibraryCard(
                     appID: appID,
                     name: name,
-                    owned: library.snapshot?.games.contains {
+                    owned: library.games.contains {
                         $0.appID == appID && !$0.isFamilyShared
-                    } ?? false)
+                    })
                 onlineFixCard(appID: appID, name: name)
                 luaToolsFixCard(appID: appID)
                 macGameFixCard(appID: appID)
@@ -857,6 +866,7 @@ struct GamesPage: View {
         LuaToolsLibraryCard(appID: appID, onChanged: {
             model.store.load()
             apps.reloadFromStore()
+            model.syncLibraryFilter()
             installCache.refresh()
         })
     }
