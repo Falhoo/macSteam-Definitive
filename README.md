@@ -46,13 +46,12 @@ will you get banned?
 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-macSteam Definitive is a fork of [macSteam](https://github.com/crghofficial/macsteam) with NotProton, OnlineFix, MacGameFix and CloudRedirect built in, a Liquid Glass shell, and fixes and performance work on top. 
-
 > [!IMPORTANT]
 > Requires **Apple silicon** and **macOS 26 or later**. A Steam installation at `/Applications/Steam.app` is required for everything macSteam installs into Steam. 
+> ehh to be fair we coulda made an intel version, but i couldnt be the slightest bit bothered, cuz rosseta's being discontinued anyway
 
 > [!WARNING]
->  On first launch macOS may ask you to approve the app in **System Settings → Privacy & Security**. Only approve a download you trust. OnlineFix, CloudRedirect and the CrossOver activation are experimental and not condoned as a replacement for buying the games and CrossOver you use.
+>  On first launch macOS may ask you to approve the app in **System Settings → Privacy & Security**. Only approve a download you trust.
 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -106,7 +105,7 @@ macSteam Definitive is a fork of [macSteam](https://github.com/crghofficial/macs
 ## Get started
 
 1. **Download** `macSteam-0.8.64.dmg` from the [latest release](https://github.com/Falhoo/macSteam-Definitive/releases/latest).
-2. **Install:** open the downloaded file and drag **macSteam.app** into **Applications**. Don't run installation tasks from the mounted disk image.
+2. **Install:** open the downloaded file and drag **macSteam.app** into **Applications**.
 3. **Open it:** the first time, macOS may say it can't verify the app. Open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
 4. **Set up Steam:** macSteam opens on **Install** until its dylibs are in Steam. Click **Install** and approve the macOS prompts. If Steam is on a different build, let macSteam pin the supported one.
 5. **Choose your Lua source** in **Settings**: sign in with **LuaTools** through Discord, or use **Hubcap** with an access key.
@@ -121,11 +120,11 @@ run ./build.sh in terminal (cd to source directory)
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 here are some quick credits, and thanks, not possible without chyall :)
 
-- @Selectively11 (not on git anymore, thanks for cloudredirect and macsteam)
-- @ElfariaKensington (ty for the cloudredirect port)
-- @NotProtonNot (notproton is such a fucking cool software, thank you)
-- @MathiasKowoll (MacGameFix is so so cool thanks for making that)
-- @SkillzNoLogic (i woulda just stopped development if i had no one to talk to about, lmao thanks ag)
+- @Selectively11 (thanks for cloudredirect and macsteam :))
+- @ElfariaKensington (cloudredirect port, awesome)
+- @NotProtonNot (notproton is such a fucking cool software, and its helped out alot lol)
+- @MathiasKowoll (MacGameFix is so so cool, thanks)
+- @SkillzNoLogic (ag is lwk tuff?!??)
 
 thanks guys lmao
 
