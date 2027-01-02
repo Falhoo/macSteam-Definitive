@@ -40,7 +40,9 @@ real quick
 
 will you get banned?
 
-**probably not, everything that gets added is locally on steam, nothing is uploaded to valve, however you are still downloading the game from them, so theres always a risk, but 99.99999999999999999% they dont really care, also you wont get banned from using the onlinefix** (be risk of family bypass, im not sure but messing with that might get you banned, however i havent tested long enough to know)
+**ima be real, yea prolly not, nothing here is uploaded to valve, so if you add a game here it will only be on this device, if you launch steam on another computer, it aint gon be there, however the family bypass may do something?? im not sure, but in my testing you shouldnt be banned with it, however still a risk, so just be ware lmao**
+
+**dont be scared tho, trust me, you wont be banned**
 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
