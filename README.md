@@ -48,26 +48,12 @@ will you get banned?
 
 > [!IMPORTANT]
 > Requires **Apple silicon** and **macOS 26 or later**. A Steam installation at `/Applications/Steam.app` is required for everything macSteam installs into Steam. 
-> ehh to be fair we coulda made an intel version, but i couldnt be the slightest bit bothered, cuz rosseta's being discontinued anyway
 
 > [!WARNING]
 >  On first launch macOS may ask you to approve the app in **System Settings → Privacy & Security**. Only approve a download you trust.
 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-
-## What it does
-
-- **Unlock and add games.** Search Steam with LuaTools or browse Hubcap, add by App ID, or import a `.lua`, `.zip` or folder. The macSteam card on Steam's own store page adds a game with one click.
-- **Play Windows games through NotProton.** Installs and activates CrossOver when available, adds NotProton's Steam Play compatibility tool, and manages prefixes, backups and per-game compatibility options.
-- **Fix games.** MacGameFix installs supported game fixes, NotProton plugins, Wine modules, codecs, DualSense Game Feel, fans and native Apple silicon recomps. LuaTools fixes and OnlineFix routing live in the same app.
-- **OnlineFix built in.** Diagnose, plan, install, test and uninstall OnlineFix patches, including Photon multiplayer routing and per-game **Keep real AppID**.
-- **Achievements and cloud saves.** Refreshes achievement lists for unlocked games and syncs saves through CloudRedirect to local folders, Google Drive, OneDrive, R2 and S3-compatible storage.
-- **Stays out of your way.** One SwiftUI sidebar keeps Library, OnlineFix, macSteam, NotProton and MacGameFix together, with shared state across pages, Sparkle updates and a pinned Steam client build.
-
-> Full walkthrough of every feature and how it works: [docs/how-everything-works.md](docs/how-everything-works.md)
-
-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 ## Screenshots
 
 <p align="center">
@@ -116,6 +102,8 @@ build from source
 run ./build.sh in terminal (cd to source directory)
 
 (if you want a beta version for every build, just download the source of the most recent commit, it gets updated every time i make a change)
+
+> Full walkthrough of every feature and how it works: [docs/how-everything-works.md](docs/how-everything-works.md)
 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 here are some quick credits, and thanks, not possible without chyall :)
