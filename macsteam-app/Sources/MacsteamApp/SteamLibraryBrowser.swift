@@ -185,14 +185,14 @@ final class SteamLibraryModel: ObservableObject {
         }
     }
 
-    /// `Your Games` is the real Steam-owned library, minus family-shared loans.
-    /// A game can also be listed in macSteam's config (unlock data, DLC parents,
-    /// old imports); that must not hide it from its owner. Steam's library list
-    /// does not include macSteam-only unowned apps.
+    /// `Your Games` mirrors the signed-in Steam library: owned games plus Steam
+    /// Families-shared copies. A game can also be listed in macSteam's config
+    /// (unlock data, DLC parents, old imports); that must not hide it from its
+    /// owner. Steam's library list does not include macSteam-only unowned apps.
     var games: [SteamLibraryGame] { visibleGames }
 
     private func rebuildVisibleGames() {
-        visibleGames = (snapshot?.games ?? []).filter { !$0.isFamilyShared }
+        visibleGames = snapshot?.games ?? []
     }
 
     var loadedUsername: String? { snapshot?.username }
@@ -242,7 +242,7 @@ final class SteamLibraryModel: ObservableObject {
         let noun = count == 1 ? "game" : "games"
         let who = loaded.displayName.isEmpty ? loaded.username : loaded.displayName
         let prefix = cached ? "Cached" : "Loaded"
-        statusMessage = "\(prefix) \(count) owned \(noun) from \(who)'s local Steam library."
+        statusMessage = "\(prefix) \(count) \(noun) from \(who)'s local Steam library."
         statusTone = .ok
         errorMessage = nil
     }
@@ -257,10 +257,10 @@ enum GamesCatalog {
         var id: Int { appID }
     }
 
-    /// Builds the rows for a Games tab. `All` keeps macSteam's configured order
-    /// and appends Steam-library games not already in macSteam, de-duplicating
-    /// by AppID; `Your Games` is the Steam library and `macSteam Games` is the
-    /// configured list. Search matches names or App IDs.
+    /// Builds the rows for a Games tab. `Your Games` is the full Steam library
+    /// (owned plus Steam Families-shared copies); `macSteam Games` is macSteam's
+    /// configured list. A game can be in both source lists, so `All` de-duplicates
+    /// by AppID and prefers its Steam-library entry. Search matches names or App IDs.
     static func entries(tab: GamesTab,
                         macGames: [(appID: Int, name: String)],
                         steamGames: [SteamLibraryGame],
@@ -269,31 +269,25 @@ enum GamesCatalog {
         func matches(name: String, appID: Int) -> Bool {
             trimmed.isEmpty || name.lowercased().contains(trimmed) || String(appID).contains(trimmed)
         }
-        // An owned game is always an owned Steam game, even if its App ID is
-        // also present in macSteam's config for unlocks/DLC/import metadata.
-        let ownedIDs = Set(steamGames.filter { !$0.isFamilyShared }.map(\.appID))
-        let macEntries = macGames.filter { !ownedIDs.contains($0.appID) }.map {
+        let macEntries = macGames.map {
             Entry(appID: $0.appID, name: $0.name, isMacSteam: true, isFamilyShared: false)
+        }
+        let steamEntries = steamGames.map {
+            Entry(appID: $0.appID, name: $0.name, isMacSteam: false,
+                  isFamilyShared: $0.isFamilyShared)
         }
         switch tab {
         case .macSteamGames:
             return macEntries.filter { matches(name: $0.name, appID: $0.appID) }
         case .yourGames:
-            let macIDs = Set(macEntries.map(\.appID))
-            return steamGames
-                .filter { !$0.isFamilyShared && !macIDs.contains($0.appID) }
-                .map { Entry(appID: $0.appID, name: $0.name, isMacSteam: false,
-                             isFamilyShared: false) }
-                .filter { matches(name: $0.name, appID: $0.appID) }
+            return steamEntries.filter { matches(name: $0.name, appID: $0.appID) }
         case .all:
-            let macIDs = Set(macEntries.map(\.appID))
-            let macFiltered = macEntries.filter { matches(name: $0.name, appID: $0.appID) }
-            let steamFiltered = steamGames
-                .filter { !$0.isFamilyShared && !macIDs.contains($0.appID) }
-                .map { Entry(appID: $0.appID, name: $0.name, isMacSteam: false,
-                             isFamilyShared: false) }
+            let steamIDs = Set(steamEntries.map(\.appID))
+            let macOnly = macEntries
+                .filter { !steamIDs.contains($0.appID) }
                 .filter { matches(name: $0.name, appID: $0.appID) }
-            return macFiltered + steamFiltered
+            let steamFiltered = steamEntries.filter { matches(name: $0.name, appID: $0.appID) }
+            return macOnly + steamFiltered
         }
     }
 }

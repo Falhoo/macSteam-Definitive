@@ -27,20 +27,22 @@ final class SteamLibraryBrowserParsingTests: XCTestCase {
         ]
         XCTAssertEqual(GamesTab.allCases.map(\.title), ["All", "Your Games", "macSteam Games"])
         let all = GamesCatalog.entries(tab: .all, macGames: mac, steamGames: steam, query: "")
-        // 400 is both configured and owned, so it stays an owned Steam game.
-        // 620 is only a family-shared copy, so its configured entry stays macSteam.
+        // All de-duplicates and prefers the Steam library entry for overlaps.
         XCTAssertEqual(all.map(\.appID), [620, 730, 400])
-        XCTAssertEqual(all.map(\.isMacSteam), [true, false, false])
-        XCTAssertEqual(all.first(where: { $0.appID == 620 })?.isFamilyShared, false)
+        XCTAssertEqual(all.map(\.isMacSteam), [false, false, false])
+        XCTAssertEqual(all.first(where: { $0.appID == 620 })?.isFamilyShared, true)
+        XCTAssertEqual(all.first(where: { $0.appID == 400 })?.isFamilyShared, false)
 
-        // Your Games is owned-only: configured-and-owned 400 is included;
-        // family-shared copies and unowned macSteam entries are not.
+        // Your Games is the full Steam library: owned plus family-shared copies.
         let yours = GamesCatalog.entries(tab: .yourGames, macGames: mac, steamGames: steam, query: "")
-        XCTAssertEqual(yours.map(\.appID), [730, 400])
-        XCTAssertTrue(yours.allSatisfy { !$0.isMacSteam && !$0.isFamilyShared })
+        XCTAssertEqual(yours.map(\.appID), [620, 730, 400])
+        XCTAssertTrue(yours.allSatisfy { !$0.isMacSteam })
+        XCTAssertEqual(yours.first(where: { $0.appID == 620 })?.isFamilyShared, true)
+        XCTAssertEqual(yours.first(where: { $0.appID == 730 })?.isFamilyShared, false)
 
+        // macSteam Games keeps the configured list separate, even for owned games.
         let mine = GamesCatalog.entries(tab: .macSteamGames, macGames: mac, steamGames: steam, query: "por")
-        XCTAssertEqual(mine.map(\.appID), [620])
+        XCTAssertEqual(mine.map(\.appID), [620, 400])
         XCTAssertTrue(mine.allSatisfy(\.isMacSteam))
 
         XCTAssertEqual(GamesCatalog.entries(tab: .all, macGames: mac, steamGames: steam, query: " 730 ").map(\.appID), [730])
@@ -121,12 +123,13 @@ final class SteamLibraryClientTests: XCTestCase {
         XCTAssertTrue(model.isLoading)
         await waitUntilLoaded(model)
         XCTAssertFalse(model.isLoading)
-        // 400 is family-shared in the local fixture, so owned-only filtering keeps 620.
-        XCTAssertEqual(model.games.map(\.appID), [620])
+        // 400 is family-shared in the local fixture and stays in Your Games.
+        XCTAssertEqual(model.games.map(\.appID), [400, 620])
+        XCTAssertEqual(model.games.first?.isFamilyShared, true)
         XCTAssertEqual(model.loadedUsername, "falhoo")
         XCTAssertEqual(model.sourceLabel, "Steam client")
         XCTAssertNil(model.errorMessage)
-        XCTAssertEqual(model.statusMessage, "Loaded 1 owned game from Falhoo's local Steam library.")
+        XCTAssertEqual(model.statusMessage, "Loaded 2 games from Falhoo's local Steam library.")
         XCTAssertFalse(model.showingCache)
     }
 
@@ -141,7 +144,7 @@ final class SteamLibraryClientTests: XCTestCase {
         await waitUntilLoaded(model)
         XCTAssertFalse(model.isLoading)
         XCTAssertEqual(model.games.map(\.appID), [730, 400, 620])
-        XCTAssertEqual(model.statusMessage, "Loaded 3 owned games from Falhoo's local Steam library.")
+        XCTAssertEqual(model.statusMessage, "Loaded 3 games from Falhoo's local Steam library.")
     }
 
     func testCachedLibraryStaysVisibleWhenSteamIsUnavailable() async throws {
@@ -155,7 +158,7 @@ final class SteamLibraryClientTests: XCTestCase {
         model.load()
         await waitUntilLoaded(model)
         XCTAssertFalse(model.isLoading)
-        XCTAssertEqual(model.games.map(\.appID), [620])
+        XCTAssertEqual(model.games.map(\.appID), [400, 620])
         XCTAssertTrue(model.errorMessage?.contains("Steam isn’t running") ?? false)
         XCTAssertTrue(model.showingCache)
     }
@@ -176,7 +179,7 @@ final class SteamLibraryClientTests: XCTestCase {
         let model = SteamLibraryModel(client: client)
         model.appearing()
         await waitUntilLoaded(model)
-        XCTAssertEqual(model.games.map(\.appID), [620])
+        XCTAssertEqual(model.games.map(\.appID), [400, 620])
         XCTAssertNil(model.errorMessage)
     }
 }

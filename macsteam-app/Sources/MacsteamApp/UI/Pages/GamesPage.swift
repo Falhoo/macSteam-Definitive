@@ -171,15 +171,10 @@ struct GamesPage: View {
         }
     }
 
-    private var macSteamOnlyCount: Int {
-        let owned = Set(library.games.map(\.appID))
-        return apps.games.reduce(0) { $0 + (owned.contains($1.appID) ? 0 : 1) }
-    }
-
     private var headerCount: Int {
         switch model.tab {
         case .macSteamGames:
-            macSteamOnlyCount
+            apps.games.count
         case .yourGames:
             library.games.count
         case .all:
@@ -266,11 +261,6 @@ struct GamesPage: View {
                 GlassEmptyState(symbol: "square.stack.3d.up", title: "No macSteam games yet",
                                 message: "Add games from the Store or import a game to build your macSteam library.")
                     .frame(minHeight: 260)
-            } else if macSteamOnlyCount == 0 {
-                GlassEmptyState(symbol: "checkmark.circle",
-                                title: "No macSteam-only games",
-                                message: "Games you own on Steam stay in Your Games and All.")
-                    .frame(minHeight: 220)
             } else {
                 GlassEmptyState(symbol: "magnifyingglass", title: "No matching games",
                                 message: "Try another name or App ID.")
@@ -283,11 +273,11 @@ struct GamesPage: View {
                 if library.snapshot == nil {
                     GlassEmptyState(symbol: "gamecontroller",
                                     title: "Open Steam to load your library",
-                                    message: library.errorMessage ?? "Your Games reads the games owned by the Steam client signed in on this Mac. Open Steam and sign in, then press Refresh from Steam.")
+                                    message: library.errorMessage ?? "Your Games reads the games owned by or shared with the Steam client signed in on this Mac. Open Steam and sign in, then press Refresh from Steam.")
                         .frame(minHeight: 240)
                 } else {
                     GlassEmptyState(symbol: "gamecontroller", title: "No games found",
-                                    message: "Steam didn’t return any owned games for \(library.displayName ?? library.loadedUsername ?? "this account").")
+                                    message: "Steam didn’t return any owned or family-shared games for \(library.displayName ?? library.loadedUsername ?? "this account").")
                         .frame(minHeight: 240)
                 }
             } else {
@@ -300,7 +290,7 @@ struct GamesPage: View {
                 StoreLoadingState(text: "Loading your Steam library…")
             } else if apps.games.isEmpty && library.games.isEmpty {
                 GlassEmptyState(symbol: "square.stack.3d.up", title: "No games yet",
-                                message: "Add games from the Store or open Steam to load your owned library.")
+                                message: "Add games from the Store or open Steam to load your Steam library.")
                     .frame(minHeight: 260)
             } else {
                 GlassEmptyState(symbol: "magnifyingglass", title: "No matching games",
