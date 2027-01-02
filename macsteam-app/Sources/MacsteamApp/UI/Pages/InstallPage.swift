@@ -237,12 +237,11 @@ final class InstallModel: ObservableObject {
     /// matches the one NotProton's Status page shows.
     func installCrossOver() {
         guard !isBusy else { return }
-        let present = FileManager.default.fileExists(
-            atPath: CrossOverInstaller.target.path(percentEncoded: false))
+        let present = CrossOverInstaller.installedApplication != nil
         let alert = NSAlert()
         alert.alertStyle = .informational
         alert.messageText = present
-            ? "Install CrossOver \(CrossOverInstaller.defaultVersion) again?"
+            ? "Install the latest CrossOver again?"
             : "Install CrossOver?"
         alert.informativeText = CrossOverInstaller.purchaseMessage
         alert.addButton(withTitle: present ? "Install Again…" : "Download CrossOver…")

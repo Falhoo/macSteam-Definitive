@@ -32,24 +32,40 @@ enum CrossOverCrack {
         URL(filePath: NSHomeDirectory()).appending(path: "Library/Preferences")
     }
 
-    /// The vanilla copy the installer puts down, and whether it would start
-    /// activated. Nothing repackaged counts here: macSteam installs CrossOver,
-    /// not somebody's patched rebuild.
+    /// The copy macSteam should use: a usable Preview is preferred ahead of
+    /// stable CrossOver, matching NotProton's own runner preference. The state
+    /// follows that preferred copy so an unactivated Preview gets activated
+    /// instead of being shadowed by an older activated stable install.
     static func locate(directories: [String] = searchDirectories) -> Located {
-        guard let app = vanilla(in: directories) else { return .missing }
+        guard let app = preferredCandidate(in: directories) else { return .missing }
         return isActivated(app) ? .installed(app) : .unactivated(app)
     }
 
-    /// Any CrossOver on the machine, vanilla first. Used when activating what a
-    /// player already has rather than installing a second copy beside it.
+    /// Any CrossOver on the machine, with Preview preferred ahead of stable.
     static func locateAny(directories: [String] = searchDirectories) -> Located {
-        if case .missing = locate(directories: directories) {
-            for app in variants(in: directories) {
-                return isActivated(app) ? .installed(app) : .unactivated(app)
-            }
-            return .missing
-        }
-        return locate(directories: directories)
+        locate(directories: directories)
+    }
+
+    static func candidates(in directories: [String] = searchDirectories) -> [URL] {
+        var found = variants(in: directories)
+        if let stable = vanilla(in: directories) { found.append(stable) }
+        return found.sorted(by: prefers)
+    }
+
+    static func preferredCandidate(in directories: [String] = searchDirectories) -> URL? {
+        candidates(in: directories).first
+    }
+
+    private static func isPreview(_ app: URL) -> Bool {
+        app.deletingPathExtension().lastPathComponent.localizedCaseInsensitiveContains("Preview")
+    }
+
+    /// Preview builds outrank stable builds; otherwise keep a stable order.
+    private static func prefers(_ a: URL, _ b: URL) -> Bool {
+        let aPreview = isPreview(a)
+        let bPreview = isPreview(b)
+        if aPreview != bPreview { return aPreview }
+        return a.lastPathComponent.localizedStandardCompare(b.lastPathComponent) == .orderedAscending
     }
 
     static func vanilla(in directories: [String] = searchDirectories) -> URL? {

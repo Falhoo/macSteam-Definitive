@@ -5,6 +5,26 @@
     <description>Combined macSteam + NotProton releases. Add each one with scripts/appcast-add.sh.</description>
     <language>en</language>
     <item>
+      <title>Version 0.8.64</title>
+      <pubDate>Sat, 02 Jan 2027 06:10:05 GMT</pubDate>
+      <sparkle:version>0.8.64</sparkle:version>
+      <sparkle:shortVersionString>0.8.64</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<div style="white-space: pre-wrap">macSteam 0.8.64
+
+CrossOver installation now follows the latest release instead of being pinned to 26.3.
+
+- The bundled installer resolves the newest stable CrossOver from CodeWeavers&#x27; change log (falling back to the Sparkle appcast) instead of hardcoding 26.3.
+- It tries the newest Preview build supported by NotProton first (using the Preview date from the supported runner list), installing Preview beside stable CrossOver under its official /Applications/CrossOver Preview.app name when the archive is available.
+- Preview downloads are normally account-gated by CodeWeavers; when the Preview URL is not publicly downloadable the installer falls back to the latest stable release. A matching crossover-preview-*.zip already in Downloads/Desktop/Documents is picked up automatically.
+- The chosen CrossOver or Preview bundle is activated by the same sealed licence patch.
+- CrossOver discovery and launch-time activation now prefer a usable CrossOver Preview ahead of stable CrossOver, and the Install/Status prompts say &quot;latest CrossOver&quot; rather than 26.3.</div>]]></description>
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.64/macSteam-0.8.64.dmg"
+                 type="application/octet-stream"
+                 sparkle:edSignature="l81hJSQCRgiLOFXrGKzHpRa33SV5gHBc49CVZ9aslV5u4XE7Oix01SLxpQ/Q+SGfDGjNQu1p34t2i0wm7yXHDw=="
+                 length="116308776" />
+    </item>
+    <item>
       <title>Version 0.8.63</title>
       <pubDate>Fri, 01 Jan 2027 05:33:02 GMT</pubDate>
       <sparkle:version>0.8.63</sparkle:version>

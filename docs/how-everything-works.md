@@ -1,7 +1,7 @@
 # How macSteam Definitive Works
 
-**Version covered:** 0.8.63 (`main`)
-**Last reviewed:** 1 January 2027
+**Version covered:** 0.8.64 (`main`)
+**Last reviewed:** 2 January 2027
 **Scope:** the native companion app, the libraries it injects into Steam, and the embedded NotProton, OnlineFix, MacGameFix and CloudRedirect components.
 
 This is the “everything in one place” explanation. It covers what each feature looks like in the app, what happens behind the scenes, where files live, and where the sharp edges are.
@@ -75,7 +75,7 @@ OnlineFix’s active runtime is **inside `macsteam.dylib`**. A separate `onlinef
 
 ## 2. What the app window contains
 
-The app is a Liquid Glass `NavigationSplitView` shell with a fixed sidebar. The sidebar has these sections in 0.8.63:
+The app is a Liquid Glass `NavigationSplitView` shell with a fixed sidebar. The sidebar has these sections in 0.8.64:
 
 | Section | Pages |
 |---|---|
@@ -964,8 +964,8 @@ Components:
 
 ### Install and CrossOver activation
 
-- `CrossOverCrack` checks for a CrossOver install. If present and unactivated, it activates it by writing the required file; the app also re-applies this at launch when available.
-- If CrossOver is missing, the Install page asks before downloading vanilla CrossOver and installs it beside any other CrossOver copy already on the Mac.
+- `CrossOverCrack` checks for a CrossOver install, preferring a usable `CrossOver Preview.app` ahead of stable `CrossOver.app` just like NotProton's runner preference. If present and unactivated, it activates it by writing the required files; the app also re-applies this at launch when available.
+- If CrossOver is missing, the Install page asks before downloading CrossOver. The bundled installer resolves the newest stable release from CodeWeavers (change log, falling back to the Sparkle appcast) instead of pinning 26.3, and tries the newest Preview build supported by NotProton first (`--preview YYYYMMDD`). Preview archives are normally account-gated by CodeWeavers; if the Preview URL is not publicly downloadable, the installer falls back to the latest stable release. A preview-dated `crossover-preview-*.zip` already in Downloads/Desktop/Documents, or one passed with `--preview-zip`, is used automatically. Preview keeps its official bundle name `/Applications/CrossOver Preview.app` beside stable CrossOver; the chosen app is activated by the sealed script.
 - Activation/download is explicit in the UI. The README and app warn that this is experimental and not a substitute for buying CrossOver.
 - NotProton installation refuses without an activated CrossOver compatibility tool unless the user chooses to install macSteam without it.
 
@@ -1434,7 +1434,7 @@ zsh macgamefix/app/test-btlink.sh
 - `./build.sh` builds the integrated app at `dist/macSteam.app` using the pinned NotProton components, stages the GDK payload, rebuilds the Bluetooth link helper for macSteam (`SMAuthorizedClients` naming `com.macsteam.app`) and signs the app with the stable `identifier "com.macsteam.app"` designated requirement.
 - `./scripts/make-dmg.sh` creates the DMG.
 - `./scripts/appcast-add.sh` signs/prepends the advisory to `appcast.xml`.
-- Version is defined in `src/version.h`; 0.8.63 is the current release.
+- Version is defined in `src/version.h`; 0.8.64 is the current release.
 
 ---
 

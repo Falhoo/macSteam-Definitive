@@ -98,12 +98,12 @@ macSteam Definitive is a fork of [macSteam](https://github.com/crghofficial/macs
 - A Mac with Apple Silicon (M1 or later)
 - macOS 26 or later
 - [Steam](https://store.steampowered.com/about/) installed in your Applications folder
-- CrossOver 26.3 or a supported build for NotProton's Windows games (dw if u dont it auto installs for you)
+- CrossOver or a supported build for NotProton's Windows games (the app auto-installs the latest CrossOver, trying a supported Preview build first when available)
 - LuaTools Discord sign-in or a Hubcap access key for the Store
 
 ## Get started
 
-1. **Download** `macSteam-0.8.63.dmg` from the [latest release](https://github.com/Falhoo/macSteam-Definitive/releases/latest).
+1. **Download** `macSteam-0.8.64.dmg` from the [latest release](https://github.com/Falhoo/macSteam-Definitive/releases/latest).
 2. **Install:** open the downloaded file and drag **macSteam.app** into **Applications**. Don't run installation tasks from the mounted disk image.
 3. **Open it:** the first time, macOS may say it can't verify the app. Open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
 4. **Set up Steam:** macSteam opens on **Install** until its dylibs are in Steam. Click **Install** and approve the macOS prompts. If Steam is on a different build, let macSteam pin the supported one.

@@ -232,7 +232,7 @@ final class SystemStatus {
             : String(localized: "No usable copy of CrossOver was found.")
         alert.informativeText = [
             String(localized: "NotProton runs Windows games through CrossOver. Installing it without CrossOver finishes, but nothing can start afterwards."),
-            String(localized: "CrossOver is paid software with a 14-day trial. The first button downloads 26.3 from CodeWeavers, installs it into /Applications, and replaces the tie.pub and licence files it ships with. That download is close to a gigabyte, and macOS asks for your administrator password."),
+            String(localized: "CrossOver is paid software with a 14-day trial. The first button downloads the latest CrossOver from CodeWeavers (trying Preview first when available), installs it into /Applications, and replaces the tie.pub and licence files it ships with. That download is close to a gigabyte, and macOS asks for your administrator password."),
             String(localized: "Choose Install NotProton Anyway only if you plan to add CrossOver yourself."),
         ].joined(separator: "\n\n")
         alert.addButton(withTitle: String(localized: "Install CrossOver…"))
@@ -329,7 +329,8 @@ final class SystemStatus {
         await refresh()
     }
 
-    /// Downloads CrossOver 26.3.x from CodeWeavers and installs it into
+    /// Downloads the latest CrossOver from CodeWeavers (Preview first when
+    /// available, otherwise the newest stable release) and installs it into
     /// /Applications. The bundled script does the work; macOS asks for the
     /// administrator password once, when it starts.
     func installCrossOver() async {
@@ -340,12 +341,11 @@ final class SystemStatus {
         // licence bought at their store is what keeps CrossOver coming. The
         // button that says so is not a formality, so it comes before the
         // download in both cases: a fresh install and a replacement.
-        let target = CrossOverInstaller.target
-        let present = FileManager.default.fileExists(atPath: target.path(percentEncoded: false))
+        let present = CrossOverInstaller.installedApplication != nil
         let alert = NSAlert()
         alert.alertStyle = .informational
         alert.messageText = present
-            ? String(localized: "Install CrossOver \(CrossOverInstaller.defaultVersion) again?")
+            ? String(localized: "Install the latest CrossOver again?")
             : String(localized: "Install CrossOver?")
         alert.informativeText = CrossOverInstaller.purchaseMessage
         alert.addButton(withTitle: present
@@ -369,8 +369,9 @@ final class SystemStatus {
             }
             switch outcome {
             case .installed:
-                NSWorkspace.shared.open(target)
-                return String(localized: "CrossOver \(CrossOverInstaller.defaultVersion) installed in /Applications.")
+                let installed = CrossOverInstaller.installedApplication ?? CrossOverInstaller.target
+                NSWorkspace.shared.open(installed)
+                return String(localized: "CrossOver installed in /Applications.")
             case .cancelled:
                 return String(localized: "CrossOver install cancelled.")
             }

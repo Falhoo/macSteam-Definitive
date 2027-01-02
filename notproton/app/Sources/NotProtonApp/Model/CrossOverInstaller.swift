@@ -11,11 +11,50 @@ import Foundation
 /// privileges`.
 public enum CrossOverInstaller {
 
-    /// The release the Install button asks for: the newest 26.3.x. The script
-    /// resolves the exact build from CodeWeavers' change log.
-    public static let defaultVersion = "26.3"
+    /// The Install button asks for the latest supported CrossOver, trying the
+    /// newest Preview first and falling back to the newest stable release.
+    public static let defaultVersion = "latest"
 
     public static let target = URL(filePath: "/Applications/CrossOver.app", directoryHint: .isDirectory)
+    public static let previewTarget = URL(
+        filePath: "/Applications/CrossOver Preview.app", directoryHint: .isDirectory
+    )
+
+    /// The newest Preview build NotProton supports, derived from its pinned
+    /// runner builds. Its releaseVersion is the Preview date (YYYYMMDD), while
+    /// bundleVersion is the 27.x build number shown in About CrossOver.
+    public static var latestPreview: (version: String, date: String)? {
+        let previews = SupportedRunners.all.filter { build in
+            build.releaseVersion.count == 8 && build.releaseVersion.allSatisfy(\.isNumber)
+        }
+        guard let newest = previews.max(by: { $0.releaseVersion < $1.releaseVersion }) else {
+            return nil
+        }
+        return (newest.bundleVersion, newest.releaseVersion)
+    }
+
+    public static var latestPreviewDate: String? { latestPreview?.date }
+
+    /// The app in /Applications that the last install or activation touched.
+    /// Preview keeps its own bundle name beside stable CrossOver.
+    public static var installedApplication: URL? {
+        let files = FileManager.default
+        if hasCrossOverBundle(previewTarget) { return previewTarget }
+        if hasCrossOverBundle(target) { return target }
+        let applications = URL(filePath: "/Applications", directoryHint: .isDirectory)
+        let names = ((try? files.contentsOfDirectory(atPath: applications.path)) ?? []).sorted()
+        for name in names where name.hasPrefix("CrossOver") && name.hasSuffix(".app") {
+            let app = applications.appending(path: name)
+            if hasCrossOverBundle(app) { return app }
+        }
+        return nil
+    }
+
+    private static func hasCrossOverBundle(_ app: URL) -> Bool {
+        FileManager.default.fileExists(
+            atPath: app.appending(path: "Contents/SharedSupport/CrossOver/share/crossover/data/tie.pub").path
+        )
+    }
 
     /// The notice shown before CrossOver is downloaded: it says the licence is
     /// activated without buying one, asks the player to buy CrossOver if they
@@ -104,14 +143,27 @@ public enum CrossOverInstaller {
         version: String = defaultVersion,
         phase: @escaping @Sendable (String) -> Void = { _ in }
     ) async throws -> Outcome {
+        let wanted = version.trimmingCharacters(in: .whitespacesAndNewlines)
+        var arguments: [String] = []
+        if wanted.isEmpty
+            || wanted.caseInsensitiveCompare(defaultVersion) == .orderedSame
+            || wanted.caseInsensitiveCompare("latest") == .orderedSame
+        {
+            if let preview = latestPreview {
+                arguments = ["--preview", preview.date]
+            }
+        } else {
+            arguments = ["-v", wanted]
+        }
+
         if case .cancelled = try await runAskingOnlyWhenNeeded(
-            script: scriptText(), arguments: ["-v", version], phase: phase
+            script: scriptText(), arguments: arguments, phase: phase
         ) {
             return .cancelled
         }
 
-        guard FileManager.default.fileExists(atPath: target.path(percentEncoded: false)) else {
-            throw Failure(detail: String(localized: "The installer finished but /Applications/CrossOver.app is not there."))
+        guard installedApplication != nil else {
+            throw Failure(detail: String(localized: "The installer finished but CrossOver is not in /Applications."))
         }
         return .installed
     }

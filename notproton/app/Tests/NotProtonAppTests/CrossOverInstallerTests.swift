@@ -23,6 +23,23 @@ struct CrossOverInstallerTests {
         #expect(script.contains("tie.pub"))
     }
 
+    @Test("The bundled script knows how to fetch Preview builds and install them beside stable")
+    func bundledScriptPrefersLatestPreview() throws {
+        let script = try CrossOverInstaller.scriptText()
+        #expect(script.contains("www.codeweavers.com/preview/download"))
+        #expect(script.contains("crossover-preview-$PREVIEW_DATE.zip"))
+        #expect(script.contains("CrossOver*.app"))
+        #expect(script.contains("CrossOver Preview.app"))
+    }
+
+    @Test("Latest CrossOver selection is not pinned to 26.3")
+    func latestCrossOverIsNotPinned() throws {
+        #expect(CrossOverInstaller.defaultVersion == "latest")
+        let preview = try #require(CrossOverInstaller.latestPreview)
+        #expect(preview.date.count == 8)
+        #expect(preview.version.hasPrefix("27."))
+    }
+
     @Test("A changed authentication tag is rejected")
     func tamperedPayloadIsRejected() throws {
         var sealed = try Self.sealedBox()
