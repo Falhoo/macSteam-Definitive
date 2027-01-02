@@ -5,6 +5,27 @@
     <description>Combined macSteam + NotProton releases. Add each one with scripts/appcast-add.sh.</description>
     <language>en</language>
     <item>
+      <title>Version 0.8.65</title>
+      <pubDate>Sat, 02 Jan 2027 12:03:56 GMT</pubDate>
+      <sparkle:version>0.8.65</sparkle:version>
+      <sparkle:shortVersionString>0.8.65</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<div style="white-space: pre-wrap">macSteam 0.8.65
+
+Achievements, Steam Family games, and cleaner Games tabs.
+
+- Added an Achievement editor to each game&#x27;s Games page, above OnlineFix. Edit unlocks locally for any game, or turn on Steam profile upload for owned games.
+- Uploading to the Steam profile now locks and unlocks achievements for real: it waits for Steamworks&#x27; stored callback, reads the result back, retries once on a mismatch, and reports rejections/timeouts instead of silently staying at 100%.
+- Steam Family shared games now appear in Your Games and All with the Family badge, and can also change achievements and upload them to your Steam profile.
+- Fixed Games tab separation: Your Games is the real Steam library (owned + Steam Family shared), macSteam Games is the configured macSteam list, and All de-duplicates them without treating macSteam-configured games as Steam-owned.
+- Owned games stay classified as owned Steam games after achievement edits.
+- Family bypass is unchanged and still works alongside the new library and achievement behavior.</div>]]></description>
+      <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.65/macSteam-0.8.65.dmg"
+                 type="application/octet-stream"
+                 sparkle:edSignature="yHG7Qn9fUlFZctf1nVrh8v/yTamPBiLr0bzWtlkuQ8uhGNa+iVihughd5coH5pPGZl1fpdgsX1KJn/UCtcc8AA=="
+                 length="116514139" />
+    </item>
+    <item>
       <title>Version 0.8.64</title>
       <pubDate>Sat, 02 Jan 2027 06:10:05 GMT</pubDate>
       <sparkle:version>0.8.64</sparkle:version>
