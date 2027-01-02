@@ -20,6 +20,8 @@ heres a quick list of features!
 - liquid glass ui
 - store page cards
 
+> Full walkthrough of every feature and how it works: [docs/how-everything-works.md](docs/how-everything-works.md)
+
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 alr the rest is kinda boring heres some quick steps
 
@@ -102,8 +104,6 @@ build from source
 run ./build.sh in terminal (cd to source directory)
 
 (if you want a beta version for every build, just download the source of the most recent commit, it gets updated every time i make a change)
-
-> Full walkthrough of every feature and how it works: [docs/how-everything-works.md](docs/how-everything-works.md)
 
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 here are some quick credits, and thanks, not possible without chyall :)
