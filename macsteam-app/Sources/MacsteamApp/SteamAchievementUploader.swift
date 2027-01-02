@@ -67,7 +67,7 @@ enum SteamAchievementUploader {
                     if process.isRunning { process.terminate() }
                 }
                 DispatchQueue.global(qos: .utility).asyncAfter(
-                    deadline: .now() + 25, execute: watchdog)
+                    deadline: .now() + 40, execute: watchdog)
                 defer { watchdog.cancel() }
                 do {
                     try process.run()
@@ -155,6 +155,13 @@ enum AchievementUploadSupport {
     private typealias ClearAchievementFn = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<CChar>?) -> Bool
     private typealias StoreStatsFn = @convention(c) (UnsafeMutableRawPointer?) -> Bool
     private typealias SubscribedFn = @convention(c) (UnsafeMutableRawPointer?, UInt32) -> Bool
+    private typealias NumAchievementsFn = @convention(c) (UnsafeMutableRawPointer?) -> UInt32
+    private typealias GetAchievementFn = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<CChar>?, UnsafeMutablePointer<Bool>?) -> Bool
+    private typealias ManualInitFn = @convention(c) () -> Void
+    private typealias GetPipeFn = @convention(c) () -> Int32
+    private typealias ManualRunFrameFn = @convention(c) (Int32) -> Void
+    private typealias ManualGetNextFn = @convention(c) (Int32, UnsafeMutableRawPointer) -> Bool
+    private typealias ManualFreeLastFn = @convention(c) (Int32) -> Void
 
     struct Answer: Encodable {
         let ok: Bool
@@ -221,6 +228,13 @@ enum AchievementUploadSupport {
         let clearAchievement = symbol("SteamAPI_ISteamUserStats_ClearAchievement", as: ClearAchievementFn.self)
         let storeStats = symbol("SteamAPI_ISteamUserStats_StoreStats", as: StoreStatsFn.self)
         let isSubscribed = symbol("SteamAPI_ISteamApps_BIsSubscribedApp", as: SubscribedFn.self)
+        let getNumAchievements = symbol("SteamAPI_ISteamUserStats_GetNumAchievements", as: NumAchievementsFn.self)
+        let getAchievement = symbol("SteamAPI_ISteamUserStats_GetAchievement", as: GetAchievementFn.self)
+        let manualInit = symbol("SteamAPI_ManualDispatch_Init", as: ManualInitFn.self)
+        let getHSteamPipe = symbol("SteamAPI_GetHSteamPipe", as: GetPipeFn.self)
+        let manualRunFrame = symbol("SteamAPI_ManualDispatch_RunFrame", as: ManualRunFrameFn.self)
+        let manualGetNext = symbol("SteamAPI_ManualDispatch_GetNextCallback", as: ManualGetNextFn.self)
+        let manualFreeLast = symbol("SteamAPI_ManualDispatch_FreeLastCallback", as: ManualFreeLastFn.self)
 
         guard let userStats, let apps, let setAchievement, let storeStats, let isSubscribed else {
             return emit(Answer(ok: false, owned: nil,
@@ -251,16 +265,61 @@ enum AchievementUploadSupport {
         }
 
         _ = requestStats?(statsInterface)
-        for _ in 0..<10 {
-            runCallbacks?()
-            usleep(100_000)
+        let useManualDispatch = manualInit != nil && getHSteamPipe != nil
+            && manualRunFrame != nil && manualGetNext != nil && manualFreeLast != nil
+        if useManualDispatch { manualInit?() }
+        let hSteamPipe = getHSteamPipe?() ?? 0
+        let callbackBuffer = UnsafeMutableRawPointer.allocate(byteCount: 64, alignment: 8)
+        defer { callbackBuffer.deallocate() }
+        var lastStoreResult: Int32?
+        var storeCallbackSeen = false
+
+        func pump(_ attempts: Int) {
+            for _ in 0..<attempts {
+                if useManualDispatch, let manualRunFrame, let manualGetNext, let manualFreeLast {
+                    manualRunFrame(hSteamPipe)
+                    while manualGetNext(hSteamPipe, callbackBuffer) {
+                        let callbackID = callbackBuffer.load(fromByteOffset: 4, as: Int32.self)
+                        let param = callbackBuffer.load(fromByteOffset: 8,
+                                                        as: UnsafeMutableRawPointer?.self)
+                        let size = callbackBuffer.load(fromByteOffset: 16, as: Int32.self)
+                        if callbackID == 1102, let param, size >= 12 {
+                            lastStoreResult = param.load(fromByteOffset: 8, as: Int32.self)
+                            storeCallbackSeen = true
+                        }
+                        manualFreeLast(hSteamPipe)
+                    }
+                } else {
+                    runCallbacks?()
+                }
+                usleep(100_000)
+            }
+        }
+        func waitForStore(_ attempts: Int) -> Int32? {
+            if !useManualDispatch {
+                pump(attempts < 80 ? attempts : 80)
+                return nil
+            }
+            for _ in 0..<attempts {
+                if storeCallbackSeen { return lastStoreResult }
+                pump(1)
+            }
+            return lastStoreResult
+        }
+
+        // Give the client time to load its cached stats before touching bits.
+        if let getNumAchievements {
+            var attempts = 0
+            while attempts < 30 && getNumAchievements(statsInterface) == 0 {
+                pump(1)
+                attempts += 1
+            }
+        } else {
+            pump(10)
         }
 
         let selectedSet = Set(selected)
         let allSet = Set(all)
-        var stored = 0
-        var cleared = 0
-        var clearAttempts = 0
         func set(_ id: String) -> Bool {
             id.withCString { setAchievement(statsInterface, $0) }
         }
@@ -268,12 +327,24 @@ enum AchievementUploadSupport {
             guard let clearAchievement else { return false }
             return id.withCString { clearAchievement(statsInterface, $0) }
         }
+        func isAchieved(_ id: String) -> Bool? {
+            guard let getAchievement else { return nil }
+            var achieved = false
+            let ok = id.withCString { getAchievement(statsInterface, $0, &achieved) }
+            return ok ? achieved : nil
+        }
 
-        if all.isEmpty {
-            for id in selected {
-                if set(id) { stored += 1 }
+        var stored = 0
+        var cleared = 0
+        var clearAttempts = 0
+        func applySelection() {
+            stored = 0
+            cleared = 0
+            clearAttempts = 0
+            if all.isEmpty {
+                for id in selected where set(id) { stored += 1 }
+                return
             }
-        } else {
             for id in all {
                 if selectedSet.contains(id) {
                     if set(id) { stored += 1 }
@@ -286,44 +357,112 @@ enum AchievementUploadSupport {
                 if set(id) { stored += 1 }
             }
         }
-
-        let queued = storeStats(statsInterface)
-        for _ in 0..<20 {
-            runCallbacks?()
-            usleep(100_000)
+        func stateMismatches() -> [String]? {
+            guard getAchievement != nil else { return nil }
+            var wrong: [String] = []
+            let expectedUnlocked = selectedSet.union(selected)
+            let expectedLocked = allSet.subtracting(expectedUnlocked)
+            for id in expectedUnlocked where isAchieved(id) != true { wrong.append(id) }
+            for id in expectedLocked where isAchieved(id) != false { wrong.append(id) }
+            return wrong
         }
-        guard queued else {
+        var beforeAchieved = Set<String>()
+        if getAchievement != nil {
+            for id in allSet.union(selectedSet) where isAchieved(id) == true {
+                beforeAchieved.insert(id)
+            }
+        }
+
+        applySelection()
+        storeCallbackSeen = false
+        lastStoreResult = nil
+        guard storeStats(statsInterface) else {
             return emit(Answer(ok: false, owned: true,
                                message: "Steam rejected the achievement update. Make sure you are signed in to the account that owns this game."), code: 1)
         }
-        var message: String
-        if selected.isEmpty {
-            guard cleared > 0 else {
+        var storeResult = waitForStore(150)
+        if useManualDispatch, storeResult == nil {
+            return emit(Answer(ok: false, owned: true,
+                               message: "Steam did not confirm the achievement update in time. Close any running game, keep Steam open, and try again."), code: 1)
+        }
+        if let storeResult, storeResult != 1 {
+            return emit(Answer(ok: false, owned: true,
+                               message: "Steam rejected the achievement update (result \(storeResult)). Restart Steam and try again."), code: 1)
+        }
+        pump(5)
+
+        // Steam can occasionally ignore a clear/set while its stats are still
+        // loading. Verify the local state and retry the wrong bits once before
+        // telling the user the profile was updated.
+        var wrong = stateMismatches() ?? []
+        if !wrong.isEmpty {
+            for id in wrong {
+                if selectedSet.contains(id) || selected.contains(id) { _ = set(id) }
+                else if clearAchievement != nil { _ = clear(id) }
+            }
+            storeCallbackSeen = false
+            lastStoreResult = nil
+            guard storeStats(statsInterface) else {
                 return emit(Answer(ok: false, owned: true,
-                                   message: "Steam did not clear any achievements from your profile. Try again after starting a game once or restarting Steam."), code: 1)
+                                   message: "Steam rejected the retried achievement update. Restart Steam and try again."), code: 1)
             }
-            if cleared < clearAttempts {
-                message = "Steam cleared \(cleared) of \(clearAttempts) achievements from your Steam profile."
-            } else {
-                message = "Cleared \(cleared) achievement\(cleared == 1 ? "" : "s") from your Steam profile."
+            storeResult = waitForStore(120)
+            if useManualDispatch, storeResult == nil {
+                return emit(Answer(ok: false, owned: true,
+                                   message: "Steam did not confirm the retried achievement update in time. Restart Steam and try again."), code: 1)
             }
-            message += " It can take a few minutes for your profile to refresh."
-            return emit(Answer(ok: cleared == clearAttempts, owned: true, message: message),
-                        code: cleared == clearAttempts ? 0 : 1)
+            if let storeResult, storeResult != 1 {
+                return emit(Answer(ok: false, owned: true,
+                                   message: "Steam rejected the retried achievement update (result \(storeResult)). Restart Steam and try again."), code: 1)
+            }
+            wrong = stateMismatches() ?? []
+        }
+        if !wrong.isEmpty {
+            return emit(Answer(ok: false, owned: true,
+                               message: "Steam did not apply \(wrong.count) achievement change\(wrong.count == 1 ? "" : "s"). Close the game, restart Steam, and try again."), code: 1)
         }
 
-        guard stored > 0 else {
+        if selected.isEmpty {
+            if getAchievement == nil, clearAttempts > 0 {
+                if cleared == 0 {
+                    return emit(Answer(ok: false, owned: true,
+                                       message: "Steam did not clear any achievements from your profile. Try again after starting a game once or restarting Steam."), code: 1)
+                }
+                if cleared < clearAttempts {
+                    return emit(Answer(ok: false, owned: true,
+                                       message: "Steam cleared \(cleared) of \(clearAttempts) achievements from your Steam profile. Try again after restarting Steam."), code: 1)
+                }
+            }
+            let clearedNow = getAchievement != nil ? beforeAchieved.count : cleared
+            var message: String
+            if clearedNow > 0 {
+                message = "Cleared \(clearedNow) achievement\(clearedNow == 1 ? "" : "s") from your Steam profile."
+            } else {
+                message = "All of these achievements were already locked on your Steam profile."
+            }
+            message += " It can take a few minutes for your profile to refresh."
+            return emit(Answer(ok: true, owned: true, message: message), code: 0)
+        }
+
+        if stored == 0 && getAchievement == nil {
             return emit(Answer(ok: false, owned: true,
                                message: "Steam did not accept any of the selected achievement IDs. Make sure the game has been opened once and Steam is signed in to the owner account."), code: 1)
         }
-        let allStored = stored == selected.count
+        let allStored = stored == selected.count || getAchievement != nil
+        var message: String
         if allStored {
-            message = "Uploaded \(stored) of \(selected.count) selected achievement\(selected.count == 1 ? "" : "s") to your Steam profile."
+            message = "Uploaded \(selected.count) of \(selected.count) selected achievement\(selected.count == 1 ? "" : "s") to your Steam profile."
         } else {
             message = "Steam accepted \(stored) of \(selected.count) selected achievements."
         }
-        if clearAttempts > 0 {
-            message += " Locked \(cleared) of \(clearAttempts) unselected achievement\(clearAttempts == 1 ? "" : "s")."
+        let unselected = allSet.subtracting(selectedSet)
+        let newlyLocked = getAchievement != nil
+            ? beforeAchieved.intersection(unselected).count
+            : cleared
+        if getAchievement == nil, clearAttempts > 0, cleared < clearAttempts {
+            message += " Steam locked \(cleared) of \(clearAttempts) unselected achievements."
+        } else if newlyLocked > 0 {
+            message += " Locked \(newlyLocked) unselected achievement\(newlyLocked == 1 ? "" : "s")."
         }
         message += " It can take a few minutes for your profile to refresh."
         return emit(Answer(ok: allStored, owned: true, message: message), code: allStored ? 0 : 1)

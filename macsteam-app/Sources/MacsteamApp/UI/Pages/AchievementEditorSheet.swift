@@ -490,7 +490,7 @@ private struct AchievementEditorSheet: View {
             if owned {
                 Toggle(isOn: $model.uploadToProfile) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Upload to Steam profile")
+                        Text("Upload to Steam profile (owned games only)")
                             .font(.callout.weight(.semibold))
                         Text("Stores this selection on your Steam account. Unselected achievements are also locked on your profile.")
                             .font(.caption)

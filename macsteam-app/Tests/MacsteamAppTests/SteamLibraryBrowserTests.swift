@@ -27,18 +27,20 @@ final class SteamLibraryBrowserParsingTests: XCTestCase {
         ]
         XCTAssertEqual(GamesTab.allCases.map(\.title), ["All", "Your Games", "macSteam Games"])
         let all = GamesCatalog.entries(tab: .all, macGames: mac, steamGames: steam, query: "")
-        XCTAssertEqual(all.map(\.appID), [620, 400, 730])
-        XCTAssertEqual(all.map(\.isMacSteam), [true, true, false])
+        // 400 is both configured and owned, so it stays an owned Steam game.
+        // 620 is only a family-shared copy, so its configured entry stays macSteam.
+        XCTAssertEqual(all.map(\.appID), [620, 730, 400])
+        XCTAssertEqual(all.map(\.isMacSteam), [true, false, false])
         XCTAssertEqual(all.first(where: { $0.appID == 620 })?.isFamilyShared, false)
 
-        // Your Games is owned-only: configured macSteam games (620, 400) and
-        // Steam Families-shared copies are not listed, even if the client reports them.
+        // Your Games is owned-only: configured-and-owned 400 is included;
+        // family-shared copies and unowned macSteam entries are not.
         let yours = GamesCatalog.entries(tab: .yourGames, macGames: mac, steamGames: steam, query: "")
-        XCTAssertEqual(yours.map(\.appID), [730])
+        XCTAssertEqual(yours.map(\.appID), [730, 400])
         XCTAssertTrue(yours.allSatisfy { !$0.isMacSteam && !$0.isFamilyShared })
 
         let mine = GamesCatalog.entries(tab: .macSteamGames, macGames: mac, steamGames: steam, query: "por")
-        XCTAssertEqual(mine.map(\.appID), [620, 400])
+        XCTAssertEqual(mine.map(\.appID), [620])
         XCTAssertTrue(mine.allSatisfy(\.isMacSteam))
 
         XCTAssertEqual(GamesCatalog.entries(tab: .all, macGames: mac, steamGames: steam, query: " 730 ").map(\.appID), [730])
@@ -46,12 +48,6 @@ final class SteamLibraryBrowserParsingTests: XCTestCase {
         XCTAssertEqual(GamesCatalog.entries(tab: .all, macGames: mac, steamGames: steam, query: "none").count, 0)
     }
 
-    func testMacSteamAddedAppIDsIncludeAppsAndNestedDLC() {
-        var config = MacsteamConfig()
-        config.apps = [620, 400]
-        config.appParents = [999: 400]
-        XCTAssertEqual(SteamLibraryModel.macSteamAddedAppIDs(from: config), [620, 400, 999])
-    }
 }
 
 @MainActor
@@ -134,19 +130,18 @@ final class SteamLibraryClientTests: XCTestCase {
         XCTAssertFalse(model.showingCache)
     }
 
-    func testModelExcludesMacSteamAddedGamesFromYourGames() async {
+    func testModelKeepsConfiguredOwnedGamesVisible() async {
         let json = """
         {"accountName":"falhoo","personaName":"Falhoo","steamID64":"76561198000000000",
          "games":[[620,"Portal 2",0],[730,"Counter-Strike 2",0],[400,"Portal",0]]}
         """
         let client = makeClient(local: { json })
         let model = SteamLibraryModel(client: client)
-        model.updateExcludedAppIDs([400, 730])
         model.load()
         await waitUntilLoaded(model)
         XCTAssertFalse(model.isLoading)
-        XCTAssertEqual(model.games.map(\.appID), [620])
-        XCTAssertEqual(model.statusMessage, "Loaded 1 owned game from Falhoo's local Steam library.")
+        XCTAssertEqual(model.games.map(\.appID), [730, 400, 620])
+        XCTAssertEqual(model.statusMessage, "Loaded 3 owned games from Falhoo's local Steam library.")
     }
 
     func testCachedLibraryStaysVisibleWhenSteamIsUnavailable() async throws {

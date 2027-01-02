@@ -35,7 +35,6 @@ final class GamesModel: ObservableObject {
         self.store = store
         let library = library ?? SteamLibraryModel()
         self.library = library
-        library.updateExcludedAppIDs(SteamLibraryModel.macSteamAddedAppIDs(from: store.config))
     }
 
     func show(_ tab: GamesTab) {
@@ -44,7 +43,6 @@ final class GamesModel: ObservableObject {
     }
 
     func appearing() {
-        library.updateExcludedAppIDs(SteamLibraryModel.macSteamAddedAppIDs(from: store.config))
         if let asked {
             tab = asked
             self.asked = nil
@@ -69,12 +67,10 @@ struct GamesPage: View {
     var body: some View {
         Group {
             if let appID = selectedAppID {
-                if selectedFromSteam, let game = library.games.first(where: { $0.appID == appID }) {
+                if let game = library.games.first(where: { $0.appID == appID }) {
                     steamDetail(game)
                 } else if apps.games.contains(where: { $0.appID == appID }) {
                     libraryDetail(appID: appID)
-                } else if let game = library.games.first(where: { $0.appID == appID }) {
-                    steamDetail(game)
                 } else {
                     libraryBrowse
                 }
@@ -86,7 +82,6 @@ struct GamesPage: View {
         .background { AppsResponderBridge(responder: apps.commandResponder) }
         .onAppear {
             apps.reloadFromStore()
-            library.updateExcludedAppIDs(SteamLibraryModel.macSteamAddedAppIDs(from: model.store.config))
             library.appearing()
             installCache.refresh()
         }
@@ -94,7 +89,6 @@ struct GamesPage: View {
             installCache.refresh()
         }
         .onChange(of: apps.games) { _, games in
-            library.updateExcludedAppIDs(SteamLibraryModel.macSteamAddedAppIDs(from: model.store.config))
             if let selectedAppID, !games.contains(where: { $0.appID == selectedAppID }),
                !library.games.contains(where: { $0.appID == selectedAppID }) {
                 self.selectedAppID = nil
@@ -177,10 +171,15 @@ struct GamesPage: View {
         }
     }
 
+    private var macSteamOnlyCount: Int {
+        let owned = Set(library.games.map(\.appID))
+        return apps.games.reduce(0) { $0 + (owned.contains($1.appID) ? 0 : 1) }
+    }
+
     private var headerCount: Int {
         switch model.tab {
         case .macSteamGames:
-            apps.games.count
+            macSteamOnlyCount
         case .yourGames:
             library.games.count
         case .all:
@@ -267,6 +266,11 @@ struct GamesPage: View {
                 GlassEmptyState(symbol: "square.stack.3d.up", title: "No macSteam games yet",
                                 message: "Add games from the Store or import a game to build your macSteam library.")
                     .frame(minHeight: 260)
+            } else if macSteamOnlyCount == 0 {
+                GlassEmptyState(symbol: "checkmark.circle",
+                                title: "No macSteam-only games",
+                                message: "Games you own on Steam stay in Your Games and All.")
+                    .frame(minHeight: 220)
             } else {
                 GlassEmptyState(symbol: "magnifyingglass", title: "No matching games",
                                 message: "Try another name or App ID.")
@@ -583,7 +587,8 @@ struct GamesPage: View {
     }
 
     private func steamDetail(_ game: SteamLibraryGame) -> some View {
-        ScrollView {
+        let configured = apps.games.first { $0.appID == game.appID }
+        return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 detailTopBar
                 GlassCard(cornerRadius: 28) {
@@ -664,12 +669,21 @@ struct GamesPage: View {
                     }
                     .padding(16)
                 }
+                if let configured {
+                    if !configured.dlc.isEmpty {
+                        dlcCard(configured)
+                    }
+                    actionCard(appID: game.appID, name: game.name, game: configured)
+                }
                 AchievementLibraryCard(
                     appID: game.appID,
                     name: game.name,
                     owned: !game.isFamilyShared)
                 onlineFixCard(appID: game.appID, name: game.name)
                 luaToolsFixCard(appID: game.appID)
+                if configured != nil {
+                    macGameFixCard(appID: game.appID)
+                }
             }
             .frame(maxWidth: 1120, alignment: .leading)
             .padding(.horizontal, 32)
@@ -681,6 +695,10 @@ struct GamesPage: View {
         .onExitCommand {
             selectedAppID = nil
             selectedFromSteam = false
+        }
+        .task(id: game.appID) {
+            guard configured != nil else { return }
+            await storeFix.look(appID: game.appID)
         }
     }
 
@@ -849,7 +867,6 @@ struct GamesPage: View {
         LuaToolsLibraryCard(appID: appID, onChanged: {
             model.store.load()
             apps.reloadFromStore()
-            library.updateExcludedAppIDs(SteamLibraryModel.macSteamAddedAppIDs(from: model.store.config))
             installCache.refresh()
         })
     }

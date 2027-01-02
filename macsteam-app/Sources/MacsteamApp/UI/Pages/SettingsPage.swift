@@ -32,7 +32,6 @@ final class SettingsModel: ObservableObject {
     init(store: ConfigStore, steamLibrary: SteamLibraryModel = SteamLibraryModel()) {
         self.store = store
         self.steamLibrary = steamLibrary
-        steamLibrary.updateExcludedAppIDs(SteamLibraryModel.macSteamAddedAppIDs(from: store.config))
         NotificationCenter.default.publisher(for: LuaProvider.didChange)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.provider = LuaProvider.current }
@@ -60,7 +59,6 @@ final class SettingsModel: ObservableObject {
         hideCloudErrors = store.config.hideCloudErrors
         autoCheckForUpdates = UpdaterManager.shared.automaticallyChecksForUpdates
         autoDownloadUpdates = UpdaterManager.shared.automaticallyDownloadsUpdates
-        steamLibrary.updateExcludedAppIDs(SteamLibraryModel.macSteamAddedAppIDs(from: store.config))
         refreshLuaToolsAuth()
     }
 
