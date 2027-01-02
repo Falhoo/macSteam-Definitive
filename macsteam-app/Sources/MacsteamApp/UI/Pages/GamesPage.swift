@@ -488,6 +488,12 @@ struct GamesPage: View {
                     dlcCard(game)
                 }
                 actionCard(appID: appID, name: name, game: game)
+                AchievementLibraryCard(
+                    appID: appID,
+                    name: name,
+                    owned: library.snapshot?.games.contains {
+                        $0.appID == appID && !$0.isFamilyShared
+                    } ?? false)
                 onlineFixCard(appID: appID, name: name)
                 luaToolsFixCard(appID: appID)
                 macGameFixCard(appID: appID)
@@ -658,6 +664,10 @@ struct GamesPage: View {
                     }
                     .padding(16)
                 }
+                AchievementLibraryCard(
+                    appID: game.appID,
+                    name: game.name,
+                    owned: !game.isFamilyShared)
                 onlineFixCard(appID: game.appID, name: game.name)
                 luaToolsFixCard(appID: game.appID)
             }

@@ -8,6 +8,7 @@ Tests/
 !Tests/MacsteamAppTests/
 Tests/MacsteamAppTests/*
 !Tests/MacsteamAppTests/SteamStoreClientTests.swift
+!Tests/MacsteamAppTests/AchievementStoreTests.swift
 !Tests/MacsteamAppTests/RecoveryTests.swift
 !Tests/MacsteamAppTests/SteamUICompatTests.swift
 !Tests/MacsteamAppTests/SteamInstallStateTests.swift

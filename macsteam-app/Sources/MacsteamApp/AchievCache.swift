@@ -19,6 +19,12 @@ enum AchievCache {
         return unsafeBitCast(symbol, to: Sync.self)
     }()
 
+    private static let syncEdited: Sync? = {
+        guard let handle,
+              let symbol = dlsym(handle, "sx_achiev_cache_sync_app_edited") else { return nil }
+        return unsafeBitCast(symbol, to: Sync.self)
+    }()
+
     /// Writes the app's achievement list into Steam's library cache now.
     /// Returns false when the dylib is not installed or has no schema for the
     /// game yet, which is the caller's cue to wait for one.
@@ -26,6 +32,16 @@ enum AchievCache {
     static func syncNow(appID: Int) -> Bool {
         guard appID > 0, appID <= Int32.max, let sync else { return false }
         return sync(Int32(appID)) != 0
+    }
+
+    /// Sync after an explicit local edit. Unlike `syncNow`, this updates the
+    /// progress badge when achievements are locked as well as unlocked, and
+    /// invalidates Steam's cached user-achievements reply for the app.
+    @discardableResult
+    static func syncEditedNow(appID: Int) -> Bool {
+        guard appID > 0, appID <= Int32.max else { return false }
+        if let syncEdited { return syncEdited(Int32(appID)) != 0 }
+        return syncNow(appID: appID)
     }
 
     /// Whether the library cache entry already carries a non-empty achievement

@@ -9,6 +9,10 @@
 // rewritten when its contents change.
 int sx_achiev_cache_sync_app(int app_id);
 
+// Same as above after an explicit local achievement edit: updates the progress
+// count in both directions and drops the stale user-achievements querycache.
+int sx_achiev_cache_sync_app_edited(int app_id);
+
 // Write the small Steam UI script that watches for cache updates, into the
 // current account's librarycache so sp.js can fetch it.
 void sx_achiev_cache_install_ui(void);

@@ -5,6 +5,12 @@ import NotProtonApp
 import OnlineFixApp
 import MacGameFixKit
 
+// Child-process mode used by SteamAchievementUploader to talk to Steamworks
+// without starting the windowed app.
+if CommandLine.arguments.contains("--achievement-upload") {
+    exit(AchievementUploadSupport.run(CommandLine.arguments))
+}
+
 // NotProton can be started by Steam with command-line flags (rebuild a game's prefix, remove
 // everything). This handles those and exits; for a normal launch it returns straight away.
 NotProtonLaunch.handleCommandLineModes()

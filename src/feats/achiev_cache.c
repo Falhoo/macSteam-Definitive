@@ -428,6 +428,12 @@ static int load_schema_querycache(const char *userdir, int app_id,
 
                 sx_achiev_t *a = &out[count];
                 memset(a, 0, sizeof(*a));
+                cJSON *ik = cJSON_GetObjectItemCaseSensitive(entry, "internal_key");
+                if (cJSON_IsNumber(ik)) {
+                    uint32_t key = (uint32_t)ik->valuedouble;
+                    a->stat = key >> 8;
+                    a->bit = key & 0xFF;
+                }
                 copy_str(a->api, sizeof(a->api),
                          cJSON_IsString(api) ? api->valuestring : "");
                 copy_str(a->name, sizeof(a->name),
@@ -458,8 +464,11 @@ static uint32_t achievement_unlock_time(const sx_stats_snapshot_t *snap,
     for (int i = 0; i < snap->stat_count; i++) {
         const sx_stat_entry_t *s = &snap->stats[i];
         if (s->stat_id != stat) continue;
-        if (!s->has_ach_times) return 0;
-        return s->unlock_time[bit];
+        if (s->has_ach_times && s->unlock_time[bit] != 0)
+            return s->unlock_time[bit];
+        if (s->value & (1u << bit))
+            return SX_ACH_FALLBACK_UNLOCK_TIME;
+        return 0;
     }
     return 0;
 }
@@ -804,6 +813,7 @@ static cJSON *build_achievement(const sx_achiev_t *a, int app_id,
     }
     cJSON_AddBoolToObject(item, "bAchieved", unlocked != 0);
     cJSON_AddNumberToObject(item, "rtUnlocked", (double)unlocked);
+    cJSON_AddBoolToObject(item, "bHidden", a->hidden != 0);
     cJSON_AddNumberToObject(item, "flAchieved", 0);
     cJSON_AddNumberToObject(item, "flMinProgress", 0);
     cJSON_AddNumberToObject(item, "flCurrentProgress", 0);
@@ -838,12 +848,18 @@ static cJSON *build_entry(const sx_achiev_t *list, int count, int app_id,
     cJSON *all = cJSON_AddArrayToObject(data, "vecAll");
     if (!highlight || !unachieved || !hidden || !all) return pair;
 
-    int achieved = 0, shown_highlight = 0, shown_unachieved = 0;
+    int achieved = 0, shown_highlight = 0, shown_unachieved = 0, shown_hidden = 0;
     for (int i = 0; i < count; i++) {
         cJSON *item = build_achievement(&list[i], app_id, snap);
         if (item) cJSON_AddItemToArray(all, item);
         if (achievement_unlock_time(snap, list[i].stat, list[i].bit)) {
             achieved++;
+            if (list[i].hidden) {
+                if (shown_hidden >= ACHIEV_SHOWN) continue;
+                cJSON *shown = build_achievement(&list[i], app_id, snap);
+                if (shown) { cJSON_AddItemToArray(hidden, shown); shown_hidden++; }
+                continue;
+            }
             if (shown_highlight >= ACHIEV_SHOWN) continue;
             cJSON *shown = build_achievement(&list[i], app_id, snap);
             if (shown) { cJSON_AddItemToArray(highlight, shown); shown_highlight++; }
@@ -861,7 +877,7 @@ static cJSON *build_entry(const sx_achiev_t *list, int count, int app_id,
 
 static int write_bytes_atomic(const char *path, const void *data, size_t len) {
     char tmp[2304];
-    int n = snprintf(tmp, sizeof(tmp), "%s.macsteam-new", path);
+    int n = snprintf(tmp, sizeof(tmp), "%s.macsteam-new.%d", path, (int)getpid());
     if (n < 0 || (size_t)n >= sizeof(tmp)) return -1;
 
     mode_t mode = 0644;
@@ -881,7 +897,7 @@ static int write_bytes_atomic(const char *path, const void *data, size_t len) {
 
 static int write_file_atomic(const char *path, const char *text, mode_t mode) {
     char tmp[2304];
-    int n = snprintf(tmp, sizeof(tmp), "%s.macsteam-new", path);
+    int n = snprintf(tmp, sizeof(tmp), "%s.macsteam-new.%d", path, (int)getpid());
     if (n < 0 || (size_t)n >= sizeof(tmp)) return -1;
 
     FILE *f = fopen(tmp, "wb");
@@ -1362,13 +1378,13 @@ static void write_live_marker(const char *cache_dir, int app_id) {
     int n = snprintf(path, sizeof(path), "%s/macsteam_achiev_live.json", cache_dir);
     if (n < 0 || (size_t)n >= sizeof(path)) return;
     unsigned seq = __sync_add_and_fetch(&g_live_marker_seq, 1);
-    snprintf(text, sizeof(text), "{\"app\":%d,\"seq\":%u,\"t\":%lld}",
-             app_id, seq, (long long)time(NULL));
+    snprintf(text, sizeof(text), "{\"app\":%d,\"seq\":%u,\"t\":%lld,\"pid\":%d}",
+             app_id, seq, (long long)time(NULL), (int)getpid());
     write_file_atomic(path, text, 0644);
 }
 
 static int write_progress_cache(const char *cache_dir, int app_id,
-                                int total, int achieved) {
+                                int total, int achieved, int force) {
     if (!cache_dir || total <= 0) return 0;
 
     char path[1500];
@@ -1417,10 +1433,16 @@ static int write_progress_cache(const char *cache_dir, int app_id,
     if (entry) {
         int cached = json_int(entry, "total");
         if (cached > 0) {
-            // Steam's own count (an owned game). Refresh it only when the local
-            // stats know more than that cached reply does: progress a game saved
-            // while Steam was not running never reaches the CM cache.
-            if (json_int(entry, "unlocked") >= achieved) { cJSON_Delete(doc); return 0; }
+            // Steam's own count (an owned game). Normally refresh it only when
+            // the local stats know more than that cached reply does: progress a
+            // game saved while Steam was not running never reaches the CM cache.
+            // An explicit achievement edit can also lock achievements, so that
+            // path updates the count whenever it differs.
+            int cached_unlocked = json_int(entry, "unlocked");
+            if (force ? cached_unlocked == achieved : cached_unlocked >= achieved) {
+                cJSON_Delete(doc);
+                return 0;
+            }
             cached_total = cached;
         }
     } else {
@@ -1530,7 +1552,7 @@ static void retry_done(int app_id) {
 // Returns 1 when the file was rewritten, 2 when it already held the list, and 0
 // when there was no schema to build one from.
 static int sync_app(int app_id, const char *root, const char *cache_dir,
-                    const char *userdir) {
+                    const char *userdir, int force_progress) {
     sx_achiev_t *list = calloc(ACHIEV_MAX, sizeof(*list));
     if (!list) return 0;
 
@@ -1618,7 +1640,7 @@ static int sync_app(int app_id, const char *root, const char *cache_dir,
     if (!entry) { cJSON_Delete(doc); free(before); return 0; }
 
     // The grid badge reads this, whether or not the library cache changed.
-    int progress_written = write_progress_cache(cache_dir, app_id, count, achieved);
+    int progress_written = write_progress_cache(cache_dir, app_id, count, achieved, force_progress);
 
     if (at >= 0)
         cJSON_ReplaceItemInArray(doc, at, entry);
@@ -1639,7 +1661,26 @@ static int sync_app(int app_id, const char *root, const char *cache_dir,
     return rc;
 }
 
-int sx_achiev_cache_sync_app(int app_id) {
+static void invalidate_user_achievements_cache(const char *userdir, int app_id) {
+    if (!userdir) return;
+    char qdir[1400];
+    snprintf(qdir, sizeof(qdir), "%s/querycache/achievements", userdir);
+    DIR *d = opendir(qdir);
+    if (!d) return;
+    char prefix[64];
+    snprintf(prefix, sizeof(prefix), "achievements_%d_user_achievements_", app_id);
+    size_t pl = strlen(prefix);
+    struct dirent *ent;
+    while ((ent = readdir(d)) != NULL) {
+        if (strncmp(ent->d_name, prefix, pl) != 0) continue;
+        char path[1500];
+        snprintf(path, sizeof(path), "%s/%s", qdir, ent->d_name);
+        unlink(path);
+    }
+    closedir(d);
+}
+
+static int sync_app_common(int app_id, int edited) {
     char root[1024], cache_dir[1400], userdir[1400];
     steam_root_path(root, sizeof(root));
     if (!find_librarycache(cache_dir, sizeof(cache_dir), userdir, sizeof(userdir))) {
@@ -1647,10 +1688,19 @@ int sx_achiev_cache_sync_app(int app_id) {
         return 0;
     }
     install_live_script(cache_dir);
-    int rc = sync_app(app_id, root, cache_dir, userdir);
+    if (edited) invalidate_user_achievements_cache(userdir, app_id);
+    int rc = sync_app(app_id, root, cache_dir, userdir, edited);
     if (rc == 1)
         SX_LOG("[achiev] app %d: achievement list written to the library cache", app_id);
     return rc;
+}
+
+int sx_achiev_cache_sync_app(int app_id) {
+    return sync_app_common(app_id, 0);
+}
+
+int sx_achiev_cache_sync_app_edited(int app_id) {
+    return sync_app_common(app_id, 1);
 }
 
 void sx_achiev_cache_sync(sx_config_t *cfg) {
@@ -1664,7 +1714,7 @@ void sx_achiev_cache_sync(sx_config_t *cfg) {
     }
     int filled = 0;
     for (int i = 0; i < cfg->app_count; i++)
-        if (sync_app(cfg->app_ids[i], root, cache_dir, userdir) == 1) filled++;
+        if (sync_app(cfg->app_ids[i], root, cache_dir, userdir, 0) == 1) filled++;
     if (filled)
         SX_LOG("[achiev] %d app(s): achievement lists written to the library cache", filled);
 }
@@ -1796,7 +1846,7 @@ void sx_achiev_cache_watch(sx_config_t *cfg) {
                 for (int i = 0; i < live_count; i++)
                     if (live[i] == (int)app) { configured = 1; break; }
                 if (!configured) continue;
-                int src = sync_app((int)app, root, cache_dir, userdir);
+                int src = sync_app((int)app, root, cache_dir, userdir, 0);
                 if (src == 1) {
                     SX_LOG("[achiev] app %ld: stats updated, achievement list refreshed", app);
                     sx_reconcile_arm_library_refresh_app((int)app);
@@ -1817,7 +1867,7 @@ void sx_achiev_cache_watch(sx_config_t *cfg) {
             for (int k = 0; k < done_count; k++)
                 if (done[k] == app) { known = 1; break; }
             if (known) continue;
-            if (sync_app(app, root, cache_dir, userdir) != 0 && done_count < WATCH_MAX)
+            if (sync_app(app, root, cache_dir, userdir, 0) != 0 && done_count < WATCH_MAX)
                 done[done_count++] = app;
         }
 
@@ -1827,7 +1877,7 @@ void sx_achiev_cache_watch(sx_config_t *cfg) {
         int retries[ACHIEV_RETRY_MAX];
         int retry_count = take_retries(retries, ACHIEV_RETRY_MAX);
         for (int i = 0; i < retry_count; i++) {
-            int rc = sync_app(retries[i], root, cache_dir, userdir);
+            int rc = sync_app(retries[i], root, cache_dir, userdir, 0);
             if (rc == 0) continue;             // still no schema: keep trying
             retry_done(retries[i]);
             SX_LOG("[achiev] retry: app %d synced (rc=%d)", retries[i], rc);

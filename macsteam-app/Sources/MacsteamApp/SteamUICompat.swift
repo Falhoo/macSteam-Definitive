@@ -135,6 +135,13 @@ enum SteamUICompat {
         return text
     }
 
+    /// Evaluates an expression in Steam's shared UI realm (the same realm the
+    /// library page and settings use). Returned values must be JSON-friendly.
+    static func evaluateInSharedContext(_ expression: String,
+                                        awaitPromise: Bool = true) async -> String? {
+        await evaluateString(expression, awaitPromise: awaitPromise)
+    }
+
     /// Asks Steam's own UI to open the game's Properties, on the Compatibility page
     /// when it can. That dialog has no `steam://` URL: the library page opens it
     /// through an internal message the UI listens for.
