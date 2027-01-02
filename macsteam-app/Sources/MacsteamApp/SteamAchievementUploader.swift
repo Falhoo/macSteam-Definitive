@@ -155,6 +155,7 @@ enum AchievementUploadSupport {
     private typealias ClearAchievementFn = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<CChar>?) -> Bool
     private typealias StoreStatsFn = @convention(c) (UnsafeMutableRawPointer?) -> Bool
     private typealias SubscribedFn = @convention(c) (UnsafeMutableRawPointer?, UInt32) -> Bool
+    private typealias FamilySharedFn = @convention(c) (UnsafeMutableRawPointer?, UInt32) -> Bool
     private typealias NumAchievementsFn = @convention(c) (UnsafeMutableRawPointer?) -> UInt32
     private typealias GetAchievementFn = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<CChar>?, UnsafeMutablePointer<Bool>?) -> Bool
     private typealias ManualInitFn = @convention(c) () -> Void
@@ -228,6 +229,7 @@ enum AchievementUploadSupport {
         let clearAchievement = symbol("SteamAPI_ISteamUserStats_ClearAchievement", as: ClearAchievementFn.self)
         let storeStats = symbol("SteamAPI_ISteamUserStats_StoreStats", as: StoreStatsFn.self)
         let isSubscribed = symbol("SteamAPI_ISteamApps_BIsSubscribedApp", as: SubscribedFn.self)
+        let isFamilyShared = symbol("SteamAPI_ISteamApps_BIsSubscribedFromFamilySharing", as: FamilySharedFn.self)
         let getNumAchievements = symbol("SteamAPI_ISteamUserStats_GetNumAchievements", as: NumAchievementsFn.self)
         let getAchievement = symbol("SteamAPI_ISteamUserStats_GetAchievement", as: GetAchievementFn.self)
         let manualInit = symbol("SteamAPI_ManualDispatch_Init", as: ManualInitFn.self)
@@ -251,7 +253,7 @@ enum AchievementUploadSupport {
         }
         guard initialized else {
             return emit(Answer(ok: false, owned: true,
-                               message: "SteamAPI_Init failed. Start Steam, sign in as the game's owner, then try again."), code: 1)
+                               message: "SteamAPI_Init failed. Start Steam, sign in to an account that owns or shares this game, then try again."), code: 1)
         }
         defer { shutdown?() }
 
@@ -259,9 +261,10 @@ enum AchievementUploadSupport {
             return emit(Answer(ok: false, owned: nil,
                                message: "Steamworks did not return the stats interface."), code: 1)
         }
-        guard isSubscribed(appsInterface, appID) else {
+        let familyShared = isFamilyShared?(appsInterface, appID) ?? false
+        guard isSubscribed(appsInterface, appID) || familyShared else {
             return emit(Answer(ok: false, owned: false,
-                               message: "This game is not on your Steam account, so its achievements cannot be uploaded to your profile."), code: 1)
+                               message: "This game is not owned or shared with you through Steam Families, so its achievements cannot be uploaded to your profile."), code: 1)
         }
 
         _ = requestStats?(statsInterface)

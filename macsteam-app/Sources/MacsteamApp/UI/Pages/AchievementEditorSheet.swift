@@ -1,6 +1,6 @@
 // Achievement control for a game's page in the Games tab: a summary card and a
 // sheet for editing any game's unlocks, with optional Steam profile upload for
-// owned games.
+// owned and Steam Family shared games.
 
 import Combine
 import GlassUI
@@ -492,7 +492,7 @@ private struct AchievementEditorSheet: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Upload to Steam profile (owned games only)")
                             .font(.callout.weight(.semibold))
-                        Text("Stores this selection on your Steam account. Unselected achievements are also locked on your profile.")
+                        Text("Stores this selection on your Steam account. Unselected achievements are also locked on your profile. Works for owned and Steam Family shared games.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)

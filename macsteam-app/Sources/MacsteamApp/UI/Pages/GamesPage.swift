@@ -494,9 +494,7 @@ struct GamesPage: View {
                 AchievementLibraryCard(
                     appID: appID,
                     name: name,
-                    owned: library.games.contains {
-                        $0.appID == appID && !$0.isFamilyShared
-                    })
+                    owned: library.games.contains { $0.appID == appID })
                 onlineFixCard(appID: appID, name: name)
                 luaToolsFixCard(appID: appID)
                 macGameFixCard(appID: appID)
@@ -677,7 +675,7 @@ struct GamesPage: View {
                 AchievementLibraryCard(
                     appID: game.appID,
                     name: game.name,
-                    owned: !game.isFamilyShared)
+                    owned: true)
                 onlineFixCard(appID: game.appID, name: game.name)
                 luaToolsFixCard(appID: game.appID)
                 if configured != nil {
