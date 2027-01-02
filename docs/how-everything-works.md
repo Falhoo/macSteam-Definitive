@@ -1,6 +1,6 @@
 # How macSteam Definitive Works
 
-**Version covered:** 0.8.64 (`main`)
+**Version covered:** 0.8.65 (`main`)
 **Last reviewed:** 2 January 2027
 **Scope:** the native companion app, the libraries it injects into Steam, and the embedded NotProton, OnlineFix, MacGameFix and CloudRedirect components.
 
@@ -75,7 +75,7 @@ OnlineFix’s active runtime is **inside `macsteam.dylib`**. A separate `onlinef
 
 ## 2. What the app window contains
 
-The app is a Liquid Glass `NavigationSplitView` shell with a fixed sidebar. The sidebar has these sections in 0.8.64:
+The app is a Liquid Glass `NavigationSplitView` shell with a fixed sidebar. The sidebar has these sections in 0.8.65:
 
 | Section | Pages |
 |---|---|
@@ -103,11 +103,11 @@ On launch, `InstallGate` checks whether a usable `macsteam.dylib` is deployed in
 
 The single Games page has three tabs:
 
-- **All** — macSteam-configured games first, then owned Steam games not already in that list, de-duplicated by App ID.
-- **Your Games** — only real, owned games from the Steam client currently signed in on this Mac. Family-shared copies and games added by macSteam are filtered out.
+- **All** — macSteam-only configured games first, then the Steam library list, de-duplicated by App ID. Family-shared overlaps keep their Steam Family entry.
+- **Your Games** — the real Steam library for the account signed in on this Mac: genuinely owned games plus Steam Families-shared copies (marked with a Family badge). Games only configured in macSteam are filtered out because macSteam’s ownership hooks make them look owned to Steam’s UI.
 - **macSteam Games** — the configured `Apps` list, including DLC nested under parents.
 
-Each tab has search by name or App ID, install-state pills, Play/Install buttons, detail pages and right-click actions. The macSteam detail page shows the header art, DLC list, Play/Open in Library/Properties/Remove actions, an **OnlineFix** card, a **LuaTools Fixes** card, and a **MacGameFix** card if the game has a matching fix/recomp. Steam-owned game detail pages include the **OnlineFix** card and the **LuaTools Fixes** card, so both kinds of fix can be installed from **Your Games** as well as from the Store. The LuaTools card lists the game’s fixes, shows Applied/Changed pills and **Install manifest**, **Install fix**/**Reinstall fix** and **Uninstall** buttons, and refreshes the game/store state after a change.
+Each tab has search by name or App ID, install-state pills, Play/Install buttons, detail pages and right-click actions. The macSteam detail page shows the header art, DLC list, Play/Open in Library/Properties/Remove actions, an **Achievements** card, an **OnlineFix** card, a **LuaTools Fixes** card, and a **MacGameFix** card if the game has a matching fix/recomp. Steam-owned and Steam Family shared game detail pages include the **Achievements** card, **OnlineFix** card and **LuaTools Fixes** card, so achievements and both kinds of fix can be managed from **Your Games** as well as from the Store. The LuaTools card lists the game’s fixes, shows Applied/Changed pills and **Install manifest**, **Install fix**/**Reinstall fix** and **Uninstall** buttons, and refreshes the game/store state after a change.
 
 ### Settings
 
@@ -570,11 +570,13 @@ The app can also augment Steam’s own Store pages:
 - The snapshot is cached in `~/Library/Application Support/macsteam/steam-library.json`, so the Games page paints immediately on next open and then refreshes from Steam.
 - No username entry, profile link or SteamDB request is involved. Settings has a **Load/Refresh from Steam** button.
 
-`Your Games` is filtered:
+`Your Games` is built as follows:
 
-- `borrowed == true` (family-shared) is removed.
-- App IDs present in macSteam’s `Apps` or `appParents` are removed, so a macSteam-added game is not misrepresented as owned.
-- `All` combines the configured macSteam list first, then Steam-owned games not already listed, deduplicated by AppID.
+- Steam’s appStore reports configured macSteam apps as owned because of macSteam’s ownership hooks, so non-family App IDs present in macSteam’s `Apps` or `appParents` are filtered out of the Steam library list.
+- Genuinely owned Steam games are kept.
+- `borrowed == true` (Steam Families-shared copies) are kept and marked with a Family badge; configured family-shared IDs stay in Your Games.
+- `macSteam Games` always shows the configured list separately (including configured games that Steam reports as owned).
+- `All` combines macSteam-only configured entries first, then the filtered Steam library, deduplicated by AppID; family-shared overlaps prefer the Steam Family entry.
 
 ### Install state and Play/Install
 
@@ -614,9 +616,10 @@ A macSteam game detail page contains:
 - The library action card: Play/Install, Open in Library, Properties, Remove from Library.
 - **OnlineFix** card (`OnlineFixLibraryCard`): current state, install/reinstall/uninstall, progress and messages, native-Mac note.
 - **LuaTools Fixes** card (`LuaToolsLibraryCard`): lists the game’s LuaTools fixes (including an OnlineFix pill for OnlineFix-tagged rows), Install manifest / Manifest installed, Install fix / Reinstall fix, Uninstall, Open permission pane, native-Mac message and status. A successful manifest/fix action refreshes the Store, config, apps and library state.
+- **Achievements** card (`AchievementLibraryCard`), above OnlineFix, for editing local unlocks and (when Steam-licensed) uploading to the Steam profile.
 - **MacGameFix** card when the catalog has a fix or recomp for that AppID.
 
-A Steam-owned game detail page contains Play/Install, Open in Steam, View on Steam, family-shared badge when applicable, refresh, a note that the library comes directly from the local Steam client, an **OnlineFix** card with install/reinstall/uninstall and progress, and a **LuaTools Fixes** card with the same fix/manifest/uninstall controls.
+A Steam-owned or Steam Family shared game detail page contains Play/Install, Open in Steam, View on Steam, family-shared badge when applicable, refresh, a note that the library comes directly from the local Steam client, the **Achievements** card (uploads allowed for owned and Steam Family shared games), an **OnlineFix** card with install/reinstall/uninstall and progress, and a **LuaTools Fixes** card with the same fix/manifest/uninstall controls. If a Steam game is also present in macSteam’s config, its DLC/config management cards remain available below the Steam library card.
 
 ---
 
@@ -696,9 +699,19 @@ The patches preserve byte length and keep recovery copies/hashes so a Steam bund
 
 ### What this does and does not mean
 
-- It reconstructs the **client-side achievement UI and local stats cache** from schema/local stats. It is not a server-side achievement grant.
+- It reconstructs the **client-side achievement UI and local stats cache** from schema/local stats for games that Steam does not license locally.
 - Unlocks you earn locally are stored in the client stats files and can be synced by CloudRedirect/stats redirection like other local stats.
 - A game that does not reveal a schema in querycache/appcache or through an owner lookup will show no achievement list until Steam fetches one.
+
+### Achievement editor and Steam profile upload
+
+The Games page achievement card opens an editor that works for any game in the library:
+
+- Local editing rewrites `appcache/stats/UserGameStats_<account>_<appid>.bin` through the BKV wrapper, creates the `achiev-cleared/<appid>` protection marker, and calls the native achievement cache sync so Steam’s library card, progress cache and live UI update.
+- For Steam-licensed games (owned or shared through Steam Families) the sheet shows the **Upload to Steam profile (owned games only)** switch. Turning it on saves locally and then launches the same executable with `--achievement-upload`, which loads Steam’s own arm64 `libsteam_api.dylib` and uses Steamworks `ISteamUserStats` to set/clear achievements and `StoreStats()`.
+- The uploader initializes Steamworks manual dispatch and waits for the real `UserStatsStored_t` callback (result 1 = OK), then reads back every achievement with `GetAchievement` to verify the selected IDs are unlocked and the unselected IDs are locked. A mismatch retries once; rejections and timeouts are reported instead of false success. This is what makes locking/unlocking on the Steam profile persistent and reversible.
+- The helper accepts a game when `BIsSubscribedApp` is true or `BIsSubscribedFromFamilySharing` is true, so Steam Family shared games can upload to their own Steam profile too. MacSteam-only configured games remain local-only in the editor.
+- Owned and family-shared games keep their own local progress when edited; the native borrowed-progress purge path is only used for unowned macSteam-only entries.
 
 ---
 
@@ -1434,7 +1447,7 @@ zsh macgamefix/app/test-btlink.sh
 - `./build.sh` builds the integrated app at `dist/macSteam.app` using the pinned NotProton components, stages the GDK payload, rebuilds the Bluetooth link helper for macSteam (`SMAuthorizedClients` naming `com.macsteam.app`) and signs the app with the stable `identifier "com.macsteam.app"` designated requirement.
 - `./scripts/make-dmg.sh` creates the DMG.
 - `./scripts/appcast-add.sh` signs/prepends the advisory to `appcast.xml`.
-- Version is defined in `src/version.h`; 0.8.64 is the current release.
+- Version is defined in `src/version.h`; 0.8.65 is the current release.
 
 ---
 

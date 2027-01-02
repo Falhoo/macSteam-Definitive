@@ -10,6 +10,7 @@ macSteam Definitive works with the native steam app for mac. use lua games and a
 heres a quick list of features!
 
 - adding lua games to library (achivements work perfectly, so cool)
+- achievement editor with Steam profile uploads for owned and Steam Family shared games
 - cloud saves
 - notproton (play windows games on the naitive steam client!)
 - macgamefix (fix games that dont work properly, e.g dmc 5, buckshot roulette, Drunken Godess Reflux)
@@ -90,7 +91,7 @@ will you get banned?
 
 ## Get started
 
-1. **Download** `macSteam-0.8.64.dmg` from the [latest release](https://github.com/Falhoo/macSteam-Definitive/releases/latest).
+1. **Download** `macSteam-0.8.65.dmg` from the [latest release](https://github.com/Falhoo/macSteam-Definitive/releases/latest).
 2. **Install:** open the downloaded file and drag **macSteam.app** into **Applications**.
 3. **Open it:** the first time, macOS may say it can't verify the app. Open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
 4. **Set up Steam:** macSteam opens on **Install** until its dylibs are in Steam. Click **Install** and approve the macOS prompts. If Steam is on a different build, let macSteam pin the supported one.
