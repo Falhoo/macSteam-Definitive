@@ -35,6 +35,20 @@ public enum CrossOverInstaller {
 
     public static var latestPreviewDate: String? { latestPreview?.date }
 
+    /// Stable archive to install when CodeWeavers' version feed is unreachable
+    /// (for example when Cloudflare challenges the installer's curl). Derived
+    /// from NotProton's pinned stable build, e.g. 26.3.0.39832 -> 26.3.0.
+    public static var latestStableFallback: String? {
+        let stable = SupportedRunners.all.filter { build in
+            !(build.releaseVersion.count == 8 && build.releaseVersion.allSatisfy(\.isNumber))
+        }
+        guard let newest = stable.max(by: {
+            $0.bundleVersion.compare($1.bundleVersion, options: .numeric) == .orderedAscending
+        }) else { return nil }
+        let parts = newest.bundleVersion.split(separator: ".").prefix(3)
+        return parts.count == 3 ? parts.joined(separator: ".") : newest.releaseVersion
+    }
+
     /// The app in /Applications that the last install or activation touched.
     /// Preview keeps its own bundle name beside stable CrossOver.
     public static var installedApplication: URL? {
@@ -154,6 +168,9 @@ public enum CrossOverInstaller {
             }
         } else {
             arguments = ["-v", wanted]
+        }
+        if let fallback = latestStableFallback {
+            arguments += ["--fallback-version", fallback]
         }
 
         if case .cancelled = try await runAskingOnlyWhenNeeded(

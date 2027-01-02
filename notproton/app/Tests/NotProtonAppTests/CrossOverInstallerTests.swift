@@ -30,6 +30,7 @@ struct CrossOverInstallerTests {
         #expect(script.contains("crossover-preview-$PREVIEW_DATE.zip"))
         #expect(script.contains("CrossOver*.app"))
         #expect(script.contains("CrossOver Preview.app"))
+        #expect(script.contains("--fallback-version"))
     }
 
     @Test("Latest CrossOver selection is not pinned to 26.3")
@@ -38,6 +39,8 @@ struct CrossOverInstallerTests {
         let preview = try #require(CrossOverInstaller.latestPreview)
         #expect(preview.date.count == 8)
         #expect(preview.version.hasPrefix("27."))
+        let fallback = try #require(CrossOverInstaller.latestStableFallback)
+        #expect(fallback.split(separator: ".").count == 3)
     }
 
     @Test("A changed authentication tag is rejected")

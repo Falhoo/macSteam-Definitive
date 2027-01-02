@@ -21,8 +21,8 @@ CrossOver installation now follows the latest release instead of being pinned to
 - CrossOver discovery and launch-time activation now prefer a usable CrossOver Preview ahead of stable CrossOver, and the Install/Status prompts say &quot;latest CrossOver&quot; rather than 26.3.</div>]]></description>
       <enclosure url="https://github.com/Falhoo/macSteam-Definitive/releases/download/v0.8.64/macSteam-0.8.64.dmg"
                  type="application/octet-stream"
-                 sparkle:edSignature="l81hJSQCRgiLOFXrGKzHpRa33SV5gHBc49CVZ9aslV5u4XE7Oix01SLxpQ/Q+SGfDGjNQu1p34t2i0wm7yXHDw=="
-                 length="116308776" />
+                 sparkle:edSignature="jVHoIqHVBWQ3fUhGmrbm6FC59sASd8gnbbmYJf5ypyeX7knUyHHvcGc1rbE1b36kobpGQuSysPLoZLm5aIsiBA=="
+                 length="116308217" />
     </item>
     <item>
       <title>Version 0.8.63</title>
