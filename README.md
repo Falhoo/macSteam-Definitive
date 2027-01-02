@@ -11,8 +11,8 @@ heres a quick list of features!
 
 - adding lua games to library (achivements work perfectly, so cool)
 - cloud saves
-- notproton
-- macgamefix
+- notproton (play windows games on the naitive steam client!)
+- macgamefix (fix games that dont work properly, e.g dmc 5, buckshot roulette, Drunken Godess Reflux)
 - steam family bypassing (you can play your families games at the same time as them)
 - crossover licence crack
 - complete onlinefix (archives from online-fix.me (everything works))
